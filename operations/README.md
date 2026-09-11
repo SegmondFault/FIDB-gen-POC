@@ -154,10 +154,14 @@ The reviewed schedule admits ordered short chunks between 00:00 and 05:30
 Europe/Luxembourg. With `finish_started_batch = true`, 05:30 closes admission
 for the night but does not kill a cell or strand the rest of that batch:
 workers keep claiming from the durable active-batch identity until it drains.
-While the window remains open, `chain_batches = true` admits the next ordered
-chunk; after 05:30 it waits for the next window. Worker services must already be
-running for automatic admission; their polling loops sleep harmlessly while
-there is no active or admissible block.
+While the window remains open, `chain_batches = true` admits ordered chunks.
+With `[schedule.tail_fill].enabled = true`, the claim frontier may advance once
+its current chunk has no queued work and the configured number of worker slots
+is idle. Earlier long-running cells remain visible as ordered draining tails;
+the global worker and resource limits remain unchanged. After the window closes
+the frontier no longer advances. Worker services must already be running for
+automatic admission; their polling loops sleep harmlessly while there is no
+active or admissible block.
 
 Inspect that decision without mutating the ledger:
 
@@ -295,11 +299,13 @@ gate still checks available memory, disk, load and temperature before each new
 claim.
 
 `[schedule].chain_batches = true` is enabled for the active short,
-pre-materialized chunks and requires `finish_started_batch = true`. After one
-chunk drains, a worker may admit the next only if the claim window is still
-open. At 05:30 no new chunk starts, while the current chunk continues until it
-drains. The generated queue remains disarmed; its reviewed active copy is
-`plans/priority-queue.toml`.
+pre-materialized chunks and requires `finish_started_batch = true`. Tail fill
+keeps one ordered claim frontier ahead of any earlier draining tails, so a few
+pathological cells cannot idle the rest of the pool. A worker advances that
+frontier only while the claim window remains open and the conservative fit gate
+passes. When the window closes no new chunk starts, while already admitted work
+continues until it drains. The generated queue remains disarmed; its reviewed
+active copy is `plans/priority-queue.toml`.
 
 When only the measured runtime envelope changes during a partially completed
 generation, do not regenerate and resynchronize its plans. Pause the queue,

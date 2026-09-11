@@ -30,7 +30,8 @@ remains disabled. Active quarantine counts are exposed in queue status.
 
 ## Bounded cross-block tail filling
 
-Status: implemented behind reviewed TOML; production observation pending.
+Status: rolling claim frontier implemented behind reviewed TOML; production
+observation pending.
 
 ### Problem
 
@@ -52,18 +53,18 @@ Musl and Protobuf runs also showed that calendar admission-to-drain time is a
 poor throughput measure unless paused periods and discarded attempts are
 removed.
 
-### Proposed execution model
+### Execution model
 
 Keep batches atomic for evidence, validation, retention and export, but allow a
 bounded amount of execution overlap:
 
 1. Admit and preflight blocks in strict campaign order.
 2. Continue claiming from the current block normally.
-3. When its claimable tail cannot fill the global worker pool, allow unused
-   slots to claim from the immediately following fully resolved and qualified
-   block.
-4. Permit at most two active blocks initially: the draining block and one
-   look-ahead block.
+3. When the current claim frontier has handed out all queued work and enough
+   global worker slots are idle, advance the frontier to the immediately
+   following fully resolved and qualified block.
+4. Keep earlier in-flight blocks as ordered draining tails. They retain their
+   original batch identities but cannot prevent the frontier from advancing.
 5. Keep every job attached to its original batch identity and provenance.
 6. Drain, seal, validate, retain and export each batch independently.
 
@@ -79,7 +80,8 @@ analysis, FID generation or the resulting evidence.
 - The configured worker limit and memory, temperature, load and disk gates are
   global across all active blocks.
 - A failure or pause in one block must not corrupt, relabel or silently discard
-  work belonging to another block.
+  work belonging to another block. An operator stop spanning multiple admitted
+  batches is recovered only by an exact, evidence-preserving per-batch set.
 - Validation and export eligibility remain per fully drained and sealed block;
   partial execution is never presented as complete evidence.
 - Retention must not collect an active or partially completed block.
@@ -108,9 +110,9 @@ rather than being added as an unrelated configuration source.
 
 ### Control-panel visibility
 
-The operations and matrix views should show:
+The operations and matrix views show:
 
-- the primary draining block and any look-ahead block separately;
+- the primary block, ordered draining tails and current claim frontier;
 - running, queued and completed cells for each block;
 - workers occupied per block and globally;
 - why tail filling is active, disabled or inhibited;
@@ -121,16 +123,16 @@ some of its cells are running.
 
 ### Validation plan
 
-1. Add deterministic scheduler tests with one deliberately slow tail and a
-   ready successor block.
+1. Deterministic scheduler tests cover multiple deliberately slow tails and a
+   rolling ready frontier.
 2. Assert strict admission order, global worker limits, pause behaviour,
    circuit-breaker behaviour and cutoff-fit handling.
 3. Run the same small mixed-duration canary with tail filling disabled and
    enabled.
 4. Confirm identical resolved identities, artifacts, FID populations, seals
    and provenance between both modes.
-5. Interrupt and recover the overlapping canary to prove that leases and
-   evidence remain isolated by batch.
+5. Exact multi-batch interruption tests prove that leases and evidence remain
+   isolated by batch.
 6. Benchmark hashes or sealed cells per wall-clock hour, peak resident memory,
    retries, failures and post-drain retention behaviour.
 

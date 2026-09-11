@@ -1108,6 +1108,8 @@ export function TimeBlockPlanPanel({ factory }: { factory: FactoryApiState }) {
   const finishStarted = schedule?.finish_started_batch === true;
   const chainBatches = schedule?.chain_batches === true;
   const active = factory.snapshot?.execution_block;
+  const drainingTails = active?.tails?.length ?? 0;
+  const frontier = active?.lookahead?.active ? active.lookahead.batch_id : null;
   const materializedReady = materialized?.readiness.ready === true;
   const candidate = factory.authority?.auto_batch_campaigns[0];
   return <section className="panel time-block-panel">
@@ -1118,7 +1120,7 @@ export function TimeBlockPlanPanel({ factory }: { factory: FactoryApiState }) {
       <article><span>EXACT WIDTH</span><strong>{plan.summary.executions.toLocaleString()}</strong><small>{plan.summary.android_executions.toLocaleString()} Android executions included</small></article>
       <article><span>MEASURED BASIS</span><strong>{plan.reference.estimated_cells_per_wall_hour.toFixed(1)} cells/h</strong><small>{plan.performance_profile.label} · {plan.reference.case_id}</small></article>
     </div>
-    <div className="time-block-schedule"><div><span>AUTOMATIC ADMISSION</span><strong>{start}–{stop} · Europe/Luxembourg</strong><small>{chainBatches ? 'Drained chunks chain while the window remains open.' : 'At most one ordered block starts per window.'} {finishStarted ? 'A started block drains completely after the window closes.' : 'Finish-started policy is not active.'}</small></div><div><span>CURRENT ADMISSION</span><strong>{active?.active ? active.batch_id : 'No block active'}</strong><small>{active?.active ? `${active.remaining ?? '—'} jobs remain · ${active.admission_id}` : 'No block is currently admitted'}</small></div><div><span>MANUAL TIMER BYPASS</span><code>fidb-poc queue start-block --project-root .</code><small>Requires an armed queue; admits one block but executes nothing itself.</small></div></div>
+    <div className="time-block-schedule"><div><span>AUTOMATIC ADMISSION</span><strong>{start}–{stop} · Europe/Luxembourg</strong><small>{chainBatches ? 'Ordered chunks roll forward while the window remains open.' : 'At most one ordered block starts per window.'} {finishStarted ? 'Started work drains completely after the window closes.' : 'Finish-started policy is not active.'}</small></div><div><span>CLAIM FRONTIER</span><strong>{active?.active ? (frontier ?? active.batch_id) : 'No block active'}</strong><small>{active?.active ? `${active.remaining ?? '—'} primary jobs remain · ${drainingTails} earlier tail${drainingTails === 1 ? '' : 's'} draining` : 'No block is currently admitted'}</small></div><div><span>MANUAL TIMER BYPASS</span><code>fidb-poc queue start-block --project-root .</code><small>Requires an armed queue; admits one block but executes nothing itself.</small></div></div>
     {candidate && <>
       <div className="time-block-summary">
         <article><span>AUTO-BUILT CHUNKS</span><strong>{candidate.summary.chunks}</strong><small>{candidate.policy.target_minutes} min target · {candidate.policy.max_minutes} min central ceiling</small></article>

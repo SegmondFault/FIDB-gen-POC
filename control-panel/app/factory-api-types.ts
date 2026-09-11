@@ -157,6 +157,14 @@ export type CoordinatorWorker = {
   last_seen_at: string;
 };
 
+export type CoordinatorExecutionBatch = {
+  active: boolean;
+  batch_id: string | null;
+  admission_id: string | null;
+  counts?: CoordinatorCounts;
+  remaining?: number;
+};
+
 export type CoordinatorSnapshot = {
   schema_version: string;
   status: 'disarmed' | 'paused' | 'ready' | 'active' | 'idle';
@@ -178,13 +186,11 @@ export type CoordinatorSnapshot = {
   claimable: number;
   retry_wait?: number;
   operations?: Record<string, unknown>;
-  execution_block?: {
-    active: boolean;
-    batch_id: string | null;
-    admission_id: string | null;
+  execution_block?: CoordinatorExecutionBatch & {
     last_schedule_admission_id: string | null;
-    counts?: CoordinatorCounts;
-    remaining?: number;
+    lookahead?: CoordinatorExecutionBatch;
+    tails?: CoordinatorExecutionBatch[];
+    claim_batch_ids?: string[];
   };
   last_event_id: number;
   batches: CoordinatorBatch[];

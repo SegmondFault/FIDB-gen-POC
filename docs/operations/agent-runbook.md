@@ -389,10 +389,13 @@ input to `fidb-poc auto-batches`. The generated candidate remains disarmed under
 chunks, targets about 60 minutes, caps the central estimate at 85 minutes, and
 keeps all six treatments for a library/route together.
 
-The window is `00:00–05:30 Europe/Luxembourg`. `chain_batches=true` admits the
-next ordered chunk only after the current one drains and only while the window
-is open. `finish_started_batch=true` lets a started chunk finish after 05:30.
-Manual `queue start-block` admits exactly one chunk outside the timer.
+The normal reviewed window and any local date override come from queue TOML.
+`chain_batches=true` admits ordered chunks only while that claim window is
+open. When tail fill is enabled, the claim frontier may advance after its
+current queue is handed out while earlier cells remain ordered draining tails;
+global worker and resource ceilings still apply. `finish_started_batch=true`
+lets admitted work finish after the window closes. Manual `queue start-block`
+admits exactly one chunk outside the timer.
 
 One-day operational extensions belong in `[[schedule.date_overrides]]` TOML
 tables, not in a permanent edit to the normal window. A named local date may
@@ -609,7 +612,21 @@ uv run fidb-poc queue disarm-for-recovery \
 It requires a paused queue, exact generation and counts, exact queue identity
 and unchanged ordered batch/job structure. It only clears durable admission
 and records `queue.recovery-disarmed`; then use the supported
-`requeue-interrupted` transition to preserve attempt evidence.
+`requeue-interrupted` transition to preserve attempt evidence. If a stopped
+worker set spans the primary block and one or more rolling-frontier tails, use
+one exact scope per affected batch instead:
+
+```sh
+uv run fidb-poc queue requeue-interrupted-set \
+  --scope '<batch-a>=<live-count>' \
+  --scope '<batch-b>=<live-count>' \
+  --reason '<reviewed operator-stop reason>'
+```
+
+The transition fails closed unless the per-batch scopes cover the complete
+global live set. It terminalises each interrupted attempt, closes its open
+stage spans, fences stale workers and requeues the jobs without deleting
+attempt or artifact evidence.
 
 ## Protobuf/MIPS LSDA diagnostic storm
 
