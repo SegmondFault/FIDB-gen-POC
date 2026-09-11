@@ -1,0 +1,173 @@
+schema_version = "fidb-performance-evidence/v1"
+id = "protobuf-mips-object-recovery-2026-09-11"
+host = "reference-host"
+subject = "protobuf-36.1-mips32-relocatable-object-recovery"
+ghidra_version = "12.1.2"
+java_major = 21
+decision = "Use the canonical FID analysis policy for every object except eight exact content-addressed Protobuf/MIPS objects whose GCC exception analysis did not converge. Apply the existing analyzer-disable fallback only to those digests, and preserve its identity in each cell seal. Treat four optimized quarantine records as healthy retries after their complete canonical object sets finished."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the eight fallbacks. The alternative is to omit the object entirely. The object digest, route, treatment, fallback policy and reason remain explicit provenance; every other object retains canonical analysis."
+
+[diagnostic]
+compile_only_tool = "scripts/prepare_fid_objects.py"
+object_set_oracle = "scripts/fid_build_object_set_oracle.py"
+single_object_oracle = "scripts/fid_build_policy_oracle.py"
+objects_per_cell = 86
+canonical_policy = "ghidra-fid-safe-analysis-v1"
+fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc-12"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "796607f1a9f3944bd13b7762f73ae054fab6b440a010632393b6ddfc3bb85964"
+object_bytes = 2475992
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 125828406341
+fallback_attempted = 3282
+fallback_added = 2587
+fallback_excluded = 695
+fallback_semantic_records = 2442
+fallback_semantic_sha256 = "3a07f639b202eb970671837959415becbf9ce4af240b1b5fe2e0243bfb8f2b32"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc-13"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "5bda553ac16b885a96206bed46cb8b43ab08adcb7765bb028952cd9766403dd3"
+object_bytes = 2410572
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 122130314015
+fallback_attempted = 3145
+fallback_added = 2493
+fallback_excluded = 652
+fallback_semantic_records = 2357
+fallback_semantic_sha256 = "52e18305c2cdbdfdeb5a7d7fe92c7ff27dd86c355f811fef12d695633ec50bcb"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "8aad3e0f63c07c092f4b032c64d85ade0bcaa813896c1eb117be1e7de378bb3d"
+object_bytes = 2412160
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 125697209356
+fallback_attempted = 3150
+fallback_added = 2495
+fallback_excluded = 655
+fallback_semantic_records = 2359
+fallback_semantic_sha256 = "767163ba13108d478a21706f1ca3f937a000b8a8a7f959dd73d53ddd5a978be9"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "7181c3fa393f5c31e93dc9da79e822c9ac97b6469f64367ce15b8870d9b5103f"
+object_bytes = 2474368
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 128569402718
+fallback_attempted = 3864
+fallback_added = 2586
+fallback_excluded = 1278
+fallback_semantic_records = 1858
+fallback_semantic_sha256 = "c94d41ab122e8fcdfcaa45cb963f82d42770aed4b752694fa992f3e299ecc9ae"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "0935c828ea5625ad001fb126b0e41566629f2c869c2d86b19a1074eacfa2167b"
+object_bytes = 2408936
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 124475398076
+fallback_attempted = 3700
+fallback_added = 2492
+fallback_excluded = 1208
+fallback_semantic_records = 1800
+fallback_semantic_sha256 = "6463717b584724ee34aa6db1eddcd793c14884791e95c20e77d5dc3b18ac755e"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "9297ffc9981aa03b0ea60ab935f83b7bd3d5ab041567c5be8f8d5fd655e1b1dd"
+object_bytes = 2410492
+canonical_cutoff_seconds = 180
+canonical_completed = false
+fallback_wall_time_ns = 94400456868
+fallback_attempted = 3705
+fallback_added = 2494
+fallback_excluded = 1211
+fallback_semantic_records = 1802
+fallback_semantic_sha256 = "4e72130d82e50a3c3a2436a37ddd44377265ae332ca5dd148292640fc0225970"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "baseline_o2"
+name = "descriptor.cc.o"
+object_sha256 = "d20fbc8b4fbd7497e9ea8260cd03f9101a579e9fb3709824e52596fa6992d83c"
+object_bytes = 1854888
+canonical_cutoff_seconds = 180
+canonical_completed = false
+fallback_wall_time_ns = 35150932523
+fallback_attempted = 1202
+fallback_added = 1175
+fallback_excluded = 27
+fallback_semantic_records = 1171
+fallback_semantic_sha256 = "1c80b1bcd956858b100acd5a4b199f9058afa4506ae580ab10d78a6b5e9f05eb"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-12"
+treatment = "baseline_o2"
+name = "descriptor.cc.o"
+object_sha256 = "56b93c7ec99b08dfe7c85da78e1b6f7c0bcdae4d93f91ecb260f7a94897f32d7"
+object_bytes = 1862384
+canonical_cutoff_seconds = 150
+canonical_completed = false
+fallback_wall_time_ns = 35366737337
+fallback_attempted = 1409
+fallback_added = 1183
+fallback_excluded = 226
+fallback_semantic_records = 982
+fallback_semantic_sha256 = "3cc5f078fd570cc30216eba8a59d955620f39820c6d1a420f2971bc60611ee58"
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-12"
+treatment = "frame_pointer_omitted"
+wall_time_ns = 306035289791
+programs = 86
+attempted = 10658
+added = 7611
+excluded = 3047
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-12"
+treatment = "stack_protector_strong"
+wall_time_ns = 364167323482
+programs = 86
+attempted = 11668
+added = 7704
+excluded = 3964
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-13"
+treatment = "frame_pointer_omitted"
+wall_time_ns = 299982949340
+programs = 86
+attempted = 10559
+added = 7515
+excluded = 3044
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-13"
+treatment = "stack_protector_strong"
+wall_time_ns = 360902195883
+programs = 86
+attempted = 11649
+added = 7643
+excluded = 4006
