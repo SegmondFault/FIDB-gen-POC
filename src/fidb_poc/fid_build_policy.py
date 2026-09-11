@@ -15,13 +15,14 @@ from .validation_analysis import (
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
 
-SCHEMA = "fidb-fid-build-policy/v1"
+SCHEMA = "fidb-fid-build-policy/v2"
 DEFAULT_PATH = Path("performance/fid-build-analysis.toml")
 _TOP_LEVEL_FIELDS = {
     "schema_version",
     "default_analysis_policy",
     "default_diagnostic_policy",
     "rule",
+    "object_override",
 }
 _RULE_FIELDS = {
     "id",
@@ -31,6 +32,17 @@ _RULE_FIELDS = {
     "artifact_shapes",
     "analysis_policy",
     "diagnostic_policy",
+}
+_OBJECT_OVERRIDE_FIELDS = {
+    "id",
+    "enabled",
+    "libraries",
+    "routes",
+    "treatments",
+    "artifact_shapes",
+    "object_sha256",
+    "analysis_policy",
+    "reason",
 }
 _ANALYSIS_POLICIES = {
     FID_BUILD_ANALYSIS_POLICY,
@@ -62,12 +74,35 @@ class FidBuildPolicyRule:
 
 
 @dataclass(frozen=True)
+class FidBuildObjectOverride:
+    id: str
+    enabled: bool
+    libraries: tuple[str, ...]
+    routes: tuple[str, ...]
+    treatments: tuple[str, ...]
+    artifact_shapes: tuple[str, ...]
+    object_sha256: str
+    analysis_policy: str
+    reason: str
+
+    def matches(self, library: Library, route: Route, treatment: Treatment) -> bool:
+        return (
+            self.enabled
+            and (library.name in self.libraries or library.identifier in self.libraries)
+            and route.id in self.routes
+            and treatment.id in self.treatments
+            and treatment.artifact_shape in self.artifact_shapes
+        )
+
+
+@dataclass(frozen=True)
 class FidBuildPolicySelection:
     rule_id: str
     analysis_policy: str
     diagnostic_policy: str
     authority_path: str
     authority_sha256: str
+    object_overrides: tuple[FidBuildObjectOverride, ...]
 
 
 @dataclass(frozen=True)
@@ -75,6 +110,7 @@ class FidBuildPolicyAuthority:
     default_analysis_policy: str
     default_diagnostic_policy: str
     rules: tuple[FidBuildPolicyRule, ...]
+    object_overrides: tuple[FidBuildObjectOverride, ...]
     authority_path: str
     authority_sha256: str
 
@@ -91,6 +127,17 @@ class FidBuildPolicyAuthority:
                 + ", ".join(rule.id for rule in matches)
             )
         rule = matches[0] if matches else None
+        object_overrides = tuple(
+            override
+            for override in self.object_overrides
+            if override.matches(library, route, treatment)
+        )
+        digests = [override.object_sha256 for override in object_overrides]
+        if len(set(digests)) != len(digests):
+            raise ValueError(
+                "multiple FID-build object overrides match the same digest for "
+                f"{library.identifier}/{route.id}/{treatment.id}"
+            )
         return FidBuildPolicySelection(
             rule_id=rule.id if rule else "default",
             analysis_policy=(
@@ -101,6 +148,7 @@ class FidBuildPolicyAuthority:
             ),
             authority_path=self.authority_path,
             authority_sha256=self.authority_sha256,
+            object_overrides=object_overrides,
         )
 
 
@@ -184,10 +232,64 @@ def load_fid_build_policy(
                 ),
             )
         )
+    object_rows = raw["object_override"]
+    if not isinstance(object_rows, list):
+        raise ValueError("FID-build policy object_override must be an array of tables")
+    object_overrides = []
+    for index, row in enumerate(object_rows, start=1):
+        if not isinstance(row, dict) or set(row) != _OBJECT_OVERRIDE_FIELDS:
+            raise ValueError(
+                f"FID-build object override {index} is incomplete or unsupported"
+            )
+        identifier = str(row["id"])
+        if not identifier or identifier in identifiers:
+            raise ValueError(
+                "FID-build rules and object overrides need unique non-empty ids"
+            )
+        if not isinstance(row["enabled"], bool):
+            raise ValueError(
+                f"FID-build object override {identifier} enabled must be boolean"
+            )
+        digest = str(row["object_sha256"])
+        if len(digest) != 64 or any(
+            character not in "0123456789abcdef" for character in digest
+        ):
+            raise ValueError(
+                f"FID-build object override {identifier} has an invalid SHA-256"
+            )
+        reason = str(row["reason"]).strip()
+        if not reason:
+            raise ValueError(
+                f"FID-build object override {identifier} reason must be non-empty"
+            )
+        identifiers.add(identifier)
+        object_overrides.append(
+            FidBuildObjectOverride(
+                id=identifier,
+                enabled=row["enabled"],
+                libraries=_strings(
+                    row["libraries"], f"object override {identifier} libraries"
+                ),
+                routes=_strings(row["routes"], f"object override {identifier} routes"),
+                treatments=_strings(
+                    row["treatments"], f"object override {identifier} treatments"
+                ),
+                artifact_shapes=_strings(
+                    row["artifact_shapes"],
+                    f"object override {identifier} artifact_shapes",
+                ),
+                object_sha256=digest,
+                analysis_policy=_validate_policy(
+                    row["analysis_policy"], _ANALYSIS_POLICIES, "analysis policy"
+                ),
+                reason=reason,
+            )
+        )
     return FidBuildPolicyAuthority(
         default_analysis_policy=default_analysis,
         default_diagnostic_policy=default_diagnostics,
         rules=tuple(rules),
+        object_overrides=tuple(object_overrides),
         authority_path=str(relative),
         authority_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
     )

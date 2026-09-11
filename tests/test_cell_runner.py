@@ -242,6 +242,7 @@ class CellRunnerTests(unittest.TestCase):
                 (
                     "ghidra-fid-safe-analysis-v1",
                     "ghidra-default-diagnostics-v1",
+                    {},
                 ),
             )
             if progress is not None:

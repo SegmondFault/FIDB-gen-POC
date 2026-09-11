@@ -17,6 +17,7 @@ from fidb_poc.ghidra_fid import (
     _safe_project_name,
     _safe_project_location,
     _set_registered_analysis_boolean_option,
+    _write_object_analysis_progress,
 )
 from fidb_poc.timing import CellStage
 from fidb_poc.validation_analysis import (
@@ -64,6 +65,17 @@ class _LogDelegate:
 
 
 class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
+    def test_object_analysis_progress_is_atomic_and_replaced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "progress.json"
+            _write_object_analysis_progress(path, {"status": "analyzing"})
+            _write_object_analysis_progress(path, {"status": "complete"})
+
+            self.assertEqual(
+                path.read_text(encoding="utf-8"), '{\n  "status": "complete"\n}\n'
+            )
+            self.assertFalse(path.with_suffix(".json.tmp").exists())
+
     def test_active_task_monitor_exposes_only_the_live_cancellation_target(self):
         monitor = Mock()
 
@@ -81,19 +93,21 @@ class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
 
     def test_fid_build_policy_context_restores_nested_policy(self):
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
-        with ghidra_fid_module.fid_build_policy_context("analysis-a", "logging-a"):
+        with ghidra_fid_module.fid_build_policy_context(
+            "analysis-a", "logging-a", {"a" * 64: "object-a"}
+        ):
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a"),
+                ("analysis-a", "logging-a", {"a" * 64: "object-a"}),
             )
             with ghidra_fid_module.fid_build_policy_context("analysis-b", "logging-b"):
                 self.assertEqual(
                     ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                    ("analysis-b", "logging-b"),
+                    ("analysis-b", "logging-b", {}),
                 )
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a"),
+                ("analysis-a", "logging-a", {"a" * 64: "object-a"}),
             )
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
 

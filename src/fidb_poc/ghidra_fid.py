@@ -38,7 +38,7 @@ LSDA_LOGGER_NAME = (
 
 _BASE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_GHIDRA_ERROR_LOGGER = None
-_ACTIVE_FID_BUILD_POLICY: tuple[str, str] | None = None
+_ACTIVE_FID_BUILD_POLICY: tuple[str, str, dict[str, str]] | None = None
 _ACTIVE_TASK_MONITOR = None
 _ACTIVE_TASK_MONITOR_LOCK = threading.Lock()
 
@@ -48,7 +48,11 @@ TimingFactory = Callable[
 
 
 @contextmanager
-def fid_build_policy_context(analysis_policy: str, diagnostic_policy: str):
+def fid_build_policy_context(
+    analysis_policy: str,
+    diagnostic_policy: str,
+    object_analysis_overrides: Mapping[str, str] | None = None,
+):
     """Apply one cell's reviewed post-compilation FID policy.
 
     Coordinator workers execute one cell at a time in a dedicated process.
@@ -60,7 +64,11 @@ def fid_build_policy_context(analysis_policy: str, diagnostic_policy: str):
     global _ACTIVE_FID_BUILD_POLICY
 
     previous = _ACTIVE_FID_BUILD_POLICY
-    _ACTIVE_FID_BUILD_POLICY = (analysis_policy, diagnostic_policy)
+    _ACTIVE_FID_BUILD_POLICY = (
+        analysis_policy,
+        diagnostic_policy,
+        dict(object_analysis_overrides or {}),
+    )
     try:
         yield
     finally:
@@ -94,6 +102,16 @@ def cancel_active_task() -> bool:
         return False
     monitor.cancel()
     return True
+
+
+def _write_object_analysis_progress(path: Path, payload: Mapping[str, object]) -> None:
+    """Atomically retain the current object for bounded analyzer diagnosis."""
+
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    temporary.replace(path)
 
 
 def _safe_project_name(value: str) -> str:
@@ -407,6 +425,7 @@ def build_library_fidb(
     compiler_spec: str,
     analysis_policy: str = FID_BUILD_ANALYSIS_POLICY,
     diagnostic_policy: str = GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
+    object_analysis_overrides: Mapping[str, str] | None = None,
     timing: TimingFactory | None = None,
 ) -> dict[str, int]:
     """Import+analyze every object into one fresh Ghidra project, then build
@@ -422,8 +441,9 @@ def build_library_fidb(
     if not objects:
         raise ValueError(f"no objects submitted for {library}")
 
+    object_overrides = dict(object_analysis_overrides or {})
     if _ACTIVE_FID_BUILD_POLICY is not None:
-        analysis_policy, diagnostic_policy = _ACTIVE_FID_BUILD_POLICY
+        analysis_policy, diagnostic_policy, object_overrides = _ACTIVE_FID_BUILD_POLICY
     with _timed(
         timing,
         "ghidra-diagnostic-policy",
@@ -436,10 +456,22 @@ def build_library_fidb(
     project_dir.mkdir(parents=True, exist_ok=True)
     project_name = _safe_project_name(project_name)
     monitor = pyghidra.task_monitor()
-
-    def _prepare_and_analyze(program) -> None:
-        _configure_fid_build_analysis(program, analysis_policy)
-        pyghidra.analyze(program, monitor)
+    progress_path = (
+        project_dir / "fidb-object-analysis-progress.json"
+        if diagnostic_policy == GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY
+        else None
+    )
+    object_digests: dict[Path, str] = {}
+    if object_overrides or progress_path is not None:
+        for obj in objects:
+            with obj.open("rb") as stream:
+                object_digests[obj] = hashlib.file_digest(stream, "sha256").hexdigest()
+    missing_overrides = set(object_overrides) - set(object_digests.values())
+    if missing_overrides:
+        raise ValueError(
+            "reviewed FID object overrides did not match the submitted object set: "
+            + ", ".join(sorted(missing_overrides))
+        )
 
     with pyghidra.open_project(project_dir, project_name, create=True) as project:
         with (
@@ -455,16 +487,61 @@ def build_library_fidb(
                     "language": language,
                     "compiler_spec": compiler_spec,
                     "analysis_policy": analysis_policy,
+                    "object_override_count": len(object_overrides),
                 },
             ) as import_metrics,
         ):
-            for obj in objects:
+            applied_overrides = []
+            for position, obj in enumerate(objects, start=1):
+                object_sha256 = object_digests.get(obj)
+                object_policy = analysis_policy
+                if object_overrides:
+                    object_policy = object_overrides.get(object_sha256, analysis_policy)
+                if object_policy != analysis_policy:
+                    applied_overrides.append(
+                        {
+                            "position": position,
+                            "name": obj.name,
+                            "sha256": object_sha256,
+                            "analysis_policy": object_policy,
+                        }
+                    )
+                if progress_path is not None:
+                    _write_object_analysis_progress(
+                        progress_path,
+                        {
+                            "schema_version": "fidb-object-analysis-progress/v1",
+                            "status": "analyzing",
+                            "position": position,
+                            "object_count": len(objects),
+                            "name": obj.name,
+                            "bytes": obj.stat().st_size,
+                            "sha256": object_sha256,
+                            "analysis_policy": object_policy,
+                        },
+                    )
+
+                def _prepare_and_analyze(program) -> None:
+                    _configure_fid_build_analysis(program, object_policy)
+                    pyghidra.analyze(program, monitor)
+
                 loader = pyghidra.program_loader().project(project).source(str(obj))
                 loader = loader.language(language).compiler(compiler_spec)
                 with loader.load() as loaded:
                     for item in loaded:
                         item.apply(_prepare_and_analyze)
                     loaded.save(monitor)
+            import_metrics["object_overrides_applied"] = applied_overrides
+            if progress_path is not None:
+                _write_object_analysis_progress(
+                    progress_path,
+                    {
+                        "schema_version": "fidb-object-analysis-progress/v1",
+                        "status": "complete",
+                        "position": len(objects),
+                        "object_count": len(objects),
+                    },
+                )
 
             programs = ArrayList()
             pyghidra.walk_project(

@@ -1128,7 +1128,12 @@ def _native_outputs(
         configuration.treatments[0],
     )
     with ghidra_fid.fid_build_policy_context(
-        selection.analysis_policy, selection.diagnostic_policy
+        selection.analysis_policy,
+        selection.diagnostic_policy,
+        {
+            override.object_sha256: override.analysis_policy
+            for override in selection.object_overrides
+        },
     ):
         manifest = pipeline.execute(
             configuration,
@@ -1195,6 +1200,15 @@ def _native_outputs(
             "rule": selection.rule_id,
             "analysis_policy": selection.analysis_policy,
             "diagnostic_policy": selection.diagnostic_policy,
+            "object_overrides": [
+                {
+                    "rule": override.id,
+                    "object_sha256": override.object_sha256,
+                    "analysis_policy": override.analysis_policy,
+                    "reason": override.reason,
+                }
+                for override in selection.object_overrides
+            ],
             "authority_path": selection.authority_path,
             "authority_sha256": selection.authority_sha256,
         },
