@@ -411,6 +411,23 @@ def parser() -> argparse.ArgumentParser:
         "--reason", required=True, help="durable operator rationale"
     )
 
+    interrupted_set = commands.add_parser(
+        "requeue-interrupted-set",
+        parents=[_common_parser(queue=False)],
+        help=(
+            "fence and requeue an exact stopped-worker set spanning admitted batches"
+        ),
+    )
+    interrupted_set.add_argument(
+        "--scope",
+        action="append",
+        required=True,
+        help="exact BATCH=COUNT live-job scope; repeat for each admitted batch",
+    )
+    interrupted_set.add_argument(
+        "--reason", required=True, help="durable operator rationale"
+    )
+
     quarantine = commands.add_parser(
         "quarantine-pathological",
         parents=[_common_parser(queue=False)],
@@ -1382,6 +1399,33 @@ def _requeue_interrupted(arguments: argparse.Namespace) -> int:
     return 0
 
 
+def _requeue_interrupted_set(arguments: argparse.Namespace) -> int:
+    root, state, _ = _paths(arguments, require_queue=False)
+    _existing_state(state)
+    expected: dict[str, int] = {}
+    for value in arguments.scope:
+        batch_id, separator, raw_count = value.rpartition("=")
+        if (
+            not separator
+            or not batch_id
+            or not raw_count.isascii()
+            or not raw_count.isdigit()
+        ):
+            raise QueueCliError("interrupted scope must use exact BATCH=COUNT syntax")
+        if batch_id in expected:
+            raise QueueCliError(f"duplicate interrupted batch scope: {batch_id}")
+        expected[batch_id] = int(raw_count)
+    with Coordinator(state, root) as coordinator:
+        result = coordinator.requeue_interrupted_batches(
+            expected,
+            arguments.reason,
+            actor="operator",
+        )
+        result["queue"] = coordinator.status()
+        _print_json(result)
+    return 0
+
+
 def _quarantine_pathological(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
@@ -1849,6 +1893,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "resume": _resume,
         "requeue-failed": _requeue_failed,
         "requeue-interrupted": _requeue_interrupted,
+        "requeue-interrupted-set": _requeue_interrupted_set,
         "quarantine-pathological": _quarantine_pathological,
         "release-pathological": _release_pathological,
         "preflight": _preflight,

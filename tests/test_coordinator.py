@@ -1209,6 +1209,58 @@ matrices = ["tier0-uclibc-powerpc"]
                     "batch-baseline", 2, "incorrect recovery set", now=24
                 )
 
+    def test_operator_requeues_exact_interrupted_set_across_admitted_batches(self):
+        batches = (
+            ("batch-mirai", "mirai", "plans/mirai-baseline.toml"),
+            ("batch-bzip2", "bzip2", "plans/bzip2-native.toml"),
+        )
+        armed_path = self.write_queue(
+            filename="armed.toml", batches=batches, batch_extra="executions = 1"
+        )
+        disarmed_path = self.write_queue(
+            filename="disarmed.toml",
+            batches=batches,
+            armed=False,
+            batch_extra="executions = 1",
+        )
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(armed_path), now=10)
+            block = coordinator.start_next_block(
+                "manual:multi-batch-interruption", scheduled=False, now=11
+            )
+            primary = coordinator.claim(
+                "primary-worker", batch_id="batch-mirai", now=12
+            )
+            self.assertIsNotNone(primary)
+            block = coordinator.admit_lookahead_block(
+                "manual:multi-batch-interruption:lookahead",
+                minimum_idle_slots=1,
+                now=13,
+            )
+            self.assertEqual(block["lookahead"]["batch_id"], "batch-bzip2")
+            lookahead = coordinator.claim(
+                "lookahead-worker", batch_id="batch-bzip2", now=14
+            )
+            self.assertIsNotNone(lookahead)
+            coordinator.sync(self.config(disarmed_path), now=15)
+            coordinator.pause("worker pool stopped", now=16)
+
+            result = coordinator.requeue_interrupted_batches(
+                {"batch-mirai": 1, "batch-bzip2": 1},
+                "reviewed multi-batch operator stop",
+                now=17,
+            )
+            snapshot = coordinator.snapshot()
+
+        self.assertEqual(result["requeued"], 2)
+        self.assertEqual(
+            [row["batch_id"] for row in result["batches"]],
+            ["batch-mirai", "batch-bzip2"],
+        )
+        self.assertEqual(snapshot["counts"]["queued"], 2)
+        self.assertEqual(snapshot["counts"]["running"], 0)
+        self.assertTrue(all(row["state"] == "failed" for row in snapshot["attempts"]))
+
     def test_operator_requeue_fails_closed_on_state_or_count_drift(self):
         armed_path = self.write_queue(filename="armed.toml", armed=True)
         disarmed_path = self.write_queue(filename="disarmed.toml", armed=False)

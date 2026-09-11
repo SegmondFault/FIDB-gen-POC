@@ -1366,6 +1366,74 @@ finish_started_batch = true
         self.assertEqual(document["queue"]["active_workers"], 0)
         self.assertEqual(document["queue"]["counts"]["queued"], 1)
 
+    def test_requeue_interrupted_set_fences_exact_multi_batch_live_set(self) -> None:
+        queue = self._queue(armed=True)
+        queue.write_text(
+            queue.read_text(encoding="utf-8")
+            .replace(
+                'batch_order = ["batch-mirai"]',
+                'batch_order = ["batch-mirai", "batch-bzip2"]',
+            )
+            .replace(
+                'plan = "plans/mirai-baseline.toml"',
+                'plan = "plans/mirai-baseline.toml"\nexecutions = 1',
+            )
+            + "\n".join(
+                (
+                    "[[batch]]",
+                    'id = "batch-bzip2"',
+                    'name = "bzip2 native"',
+                    'plan = "plans/bzip2-native.toml"',
+                    "executions = 1",
+                    "",
+                )
+            ),
+            encoding="utf-8",
+        )
+        with Coordinator(self.database, self.project_root) as coordinator:
+            coordinator.sync(queue, now=10)
+            coordinator.start_next_block(
+                "manual:interrupted-set", scheduled=False, now=11
+            )
+            coordinator.claim("primary-worker", batch_id="batch-mirai", now=12)
+            coordinator.admit_lookahead_block(
+                "manual:interrupted-set:lookahead", minimum_idle_slots=1, now=13
+            )
+            coordinator.claim("lookahead-worker", batch_id="batch-bzip2", now=14)
+            queue.write_text(
+                queue.read_text(encoding="utf-8").replace(
+                    "armed = true", "armed = false"
+                ),
+                encoding="utf-8",
+            )
+            coordinator.sync(queue, now=15)
+            coordinator.pause("worker pool stopped", now=16)
+
+        output = io.StringIO()
+        arguments = self._arguments("requeue-interrupted-set")
+        arguments.extend(
+            (
+                "--scope",
+                "batch-mirai=1",
+                "--scope",
+                "batch-bzip2=1",
+                "--reason",
+                "reviewed multi-batch operator stop",
+            )
+        )
+        with contextlib.redirect_stdout(output):
+            status = main(arguments)
+
+        self.assertEqual(status, 0)
+        document = json.loads(output.getvalue())
+        self.assertEqual(document["requeued"], 2)
+        self.assertEqual(document["queue"]["active_workers"], 0)
+        self.assertEqual(document["queue"]["counts"]["queued"], 2)
+        self.assertEqual(
+            [batch["batch_id"] for batch in document["batches"]],
+            ["batch-mirai", "batch-bzip2"],
+        )
+
     def test_disarm_for_recovery_command_preserves_live_set(self) -> None:
         queue = self._queue(armed=True)
         queue.write_text(

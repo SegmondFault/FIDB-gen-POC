@@ -3015,16 +3015,54 @@ class Coordinator:
         actor: str = "operator",
         now: float | datetime | None = None,
     ) -> dict[str, object]:
-        """Fence and requeue an exact stopped-worker set without losing evidence.
+        """Fence one exact stopped-worker batch without losing evidence."""
+
+        selected_batch = _identifier(batch_id, "interrupted batch id")
+        result = self.requeue_interrupted_batches(
+            {selected_batch: expected_count},
+            reason,
+            actor=actor,
+            now=now,
+        )
+        batch_result = result["batches"][0]
+        return {
+            "batch_id": selected_batch,
+            "requeued": batch_result["requeued"],
+            "job_ids_sha256": batch_result["job_ids_sha256"],
+            "reason": result["reason"],
+            "attempt_evidence_preserved": True,
+            "stale_workers_fenced": True,
+        }
+
+    def requeue_interrupted_batches(
+        self,
+        expected_by_batch: Mapping[str, int],
+        reason: str,
+        *,
+        actor: str = "operator",
+        now: float | datetime | None = None,
+    ) -> dict[str, object]:
+        """Fence an exact stopped-worker set spanning admitted batches.
 
         A service-manager stop can terminate workers before they return a
         fenced result, leaving otherwise healthy leases live until their
         expiry. This guarded transition closes open stage spans, terminalises
         their attempts, and preserves every attempt and event before requeueing.
+        Every live job must be covered by an exact per-batch count.
         """
 
-        selected_batch = _identifier(batch_id, "interrupted batch id")
-        count = _positive_integer(expected_count, "interrupted expected count")
+        if not expected_by_batch:
+            raise CoordinatorError("interrupted recovery requires at least one batch")
+        expected: dict[str, int] = {}
+        for raw_batch, raw_count in expected_by_batch.items():
+            selected_batch = _identifier(raw_batch, "interrupted batch id")
+            if selected_batch in expected:
+                raise CoordinatorError(
+                    f"duplicate interrupted batch scope: {selected_batch}"
+                )
+            expected[selected_batch] = _positive_integer(
+                raw_count, f"interrupted expected count for {selected_batch}"
+            )
         reason_text = _text(reason, "interrupted reason")
         timestamp = self._now(now)
         interruption = f"operator interrupted: {reason_text}"
@@ -3038,32 +3076,74 @@ class Coordinator:
                 raise CoordinatorError(
                     "interrupted-job recovery requires a paused queue"
                 )
-            if state["active_batch_id"] not in (None, selected_batch):
+            primary_id = state["active_batch_id"]
+            frontier_id = state["lookahead_batch_id"] or primary_id
+            admitted_ids: set[str] = set(expected) if primary_id is None else set()
+            if primary_id is not None and frontier_id is not None:
+                positions = self._connection.execute(
+                    "SELECT position FROM batches WHERE batch_id IN (?, ?) "
+                    "AND active = 1 ORDER BY position",
+                    (primary_id, frontier_id),
+                ).fetchall()
+                if len(positions) != (1 if primary_id == frontier_id else 2):
+                    raise CoordinatorError("interrupted recovery admission is invalid")
+                lower = int(positions[0]["position"])
+                upper = int(positions[-1]["position"])
+                admitted_ids = {
+                    str(row["batch_id"])
+                    for row in self._connection.execute(
+                        "SELECT batch_id FROM batches WHERE active = 1 "
+                        "AND position BETWEEN ? AND ?",
+                        (lower, upper),
+                    ).fetchall()
+                }
+            if not set(expected).issubset(admitted_ids):
                 raise CoordinatorError(
-                    "interrupted-job recovery cannot cross an active batch admission"
+                    "interrupted-job recovery cannot cross the admitted batch frontier"
                 )
             all_live = self._connection.execute(
                 "SELECT * FROM jobs WHERE state IN ('leased', 'running') "
                 "ORDER BY batch_id, position, job_id"
             ).fetchall()
-            rows = [row for row in all_live if row["batch_id"] == selected_batch]
-            if len(rows) != count or len(all_live) != count:
+            found = {
+                batch_id: sum(1 for row in all_live if str(row["batch_id"]) == batch_id)
+                for batch_id in expected
+            }
+            if found != expected or len(all_live) != sum(expected.values()):
+                if len(expected) == 1:
+                    selected_batch, count = next(iter(expected.items()))
+                    raise CoordinatorError(
+                        "interrupted-job recovery count mismatch for "
+                        f"{selected_batch}: expected {count}, found "
+                        f"{found[selected_batch]} in batch and {len(all_live)} globally"
+                    )
                 raise CoordinatorError(
-                    f"interrupted-job recovery count mismatch for {selected_batch}: "
-                    f"expected {count}, found {len(rows)} in batch and "
-                    f"{len(all_live)} globally"
+                    "interrupted-job recovery count mismatch: "
+                    f"expected {expected}, found {found} and {len(all_live)} globally"
                 )
-            batch = self._connection.execute(
-                "SELECT * FROM batches WHERE batch_id = ? AND active = 1",
-                (selected_batch,),
-            ).fetchone()
-            if batch is None:
-                raise CoordinatorError(f"unknown active batch: {selected_batch}")
-            digest = hashlib.sha256()
-            for row in rows:
+            batches = {
+                batch_id: self._connection.execute(
+                    "SELECT * FROM batches WHERE batch_id = ? AND active = 1",
+                    (batch_id,),
+                ).fetchone()
+                for batch_id in expected
+            }
+            if any(batch is None for batch in batches.values()):
+                raise CoordinatorError(
+                    "interrupted recovery contains an inactive batch"
+                )
+
+            digests = {batch_id: hashlib.sha256() for batch_id in expected}
+            total_digest = hashlib.sha256()
+            for row in all_live:
+                selected_batch = str(row["batch_id"])
                 job_id = str(row["job_id"])
-                digest.update(job_id.encode("ascii"))
-                digest.update(b"\n")
+                digests[selected_batch].update(job_id.encode("ascii"))
+                digests[selected_batch].update(b"\n")
+                total_digest.update(selected_batch.encode("ascii"))
+                total_digest.update(b"\0")
+                total_digest.update(job_id.encode("ascii"))
+                total_digest.update(b"\n")
                 self._close_open_stage_attempts_locked(
                     row,
                     now=timestamp,
@@ -3114,20 +3194,41 @@ class Coordinator:
                         "interrupted_worker": str(row["leased_by"]),
                     },
                 )
+            batch_summaries = []
+            for selected_batch, count in expected.items():
+                batch = batches[selected_batch]
+                assert batch is not None
+                batch_summary = {
+                    "batch_id": selected_batch,
+                    "requeued": count,
+                    "job_ids_sha256": digests[selected_batch].hexdigest(),
+                }
+                batch_summaries.append(batch_summary)
+                self._event_locked(
+                    "batch.interrupted-jobs-requeued",
+                    now=timestamp,
+                    actor=actor,
+                    batch_id=selected_batch,
+                    plan_digest=str(batch["plan_digest"]),
+                    payload={
+                        **batch_summary,
+                        "reason": reason_text,
+                        "attempt_evidence_preserved": True,
+                        "stale_workers_fenced": True,
+                    },
+                )
             summary = {
-                "batch_id": selected_batch,
-                "requeued": len(rows),
-                "job_ids_sha256": digest.hexdigest(),
+                "batches": batch_summaries,
+                "requeued": len(all_live),
+                "job_ids_sha256": total_digest.hexdigest(),
                 "reason": reason_text,
                 "attempt_evidence_preserved": True,
                 "stale_workers_fenced": True,
             }
             self._event_locked(
-                "batch.interrupted-jobs-requeued",
+                "queue.interrupted-jobs-requeued",
                 now=timestamp,
                 actor=actor,
-                batch_id=selected_batch,
-                plan_digest=str(batch["plan_digest"]),
                 payload=summary,
             )
         return summary
