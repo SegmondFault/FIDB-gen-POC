@@ -59,6 +59,19 @@ class LeaseConflictError(CoordinatorError):
     """Raised when a worker presents an expired or stale lease fence."""
 
 
+def _is_sqlite_lock_contention(error: sqlite3.OperationalError) -> bool:
+    """Recognise only SQLite's transient writer-contention result classes."""
+
+    code = getattr(error, "sqlite_errorcode", None)
+    if isinstance(code, int) and code & 0xFF in (
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_LOCKED,
+    ):
+        return True
+    message = str(error).lower()
+    return "database is locked" in message or "database table is locked" in message
+
+
 def _canonical_json(value: object) -> str:
     try:
         return json.dumps(
@@ -219,17 +232,34 @@ class Coordinator:
         project_root: str | Path | None = None,
         *,
         busy_timeout_ms: int = 5_000,
+        transaction_retry_seconds: float = 30.0,
+        initialize_schema: bool = True,
         clock: Callable[[], float] = time.time,
     ) -> None:
         if not isinstance(busy_timeout_ms, int) or busy_timeout_ms < 1:
             raise ValueError("busy_timeout_ms must be a positive integer")
+        if (
+            isinstance(transaction_retry_seconds, bool)
+            or not isinstance(transaction_retry_seconds, (int, float))
+            or transaction_retry_seconds < 0
+        ):
+            raise ValueError("transaction_retry_seconds must be non-negative")
+        if not isinstance(initialize_schema, bool):
+            raise ValueError("initialize_schema must be a boolean")
         self.database_path = database_path
         self.project_root = (
             Path(project_root).resolve() if project_root is not None else None
         )
         self._clock = clock
+        self._transaction_retry_seconds = float(transaction_retry_seconds)
         if str(database_path) != ":memory:":
-            Path(database_path).resolve().parent.mkdir(parents=True, exist_ok=True)
+            resolved_database = Path(database_path).resolve()
+            if initialize_schema:
+                resolved_database.parent.mkdir(parents=True, exist_ok=True)
+            elif not resolved_database.is_file():
+                raise CoordinatorError(
+                    f"runtime coordinator ledger does not exist: {resolved_database}"
+                )
         self._connection = sqlite3.connect(
             str(database_path),
             timeout=busy_timeout_ms / 1_000,
@@ -238,9 +268,29 @@ class Coordinator:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
         self._connection.execute("PRAGMA foreign_keys=ON")
-        self._connection.execute("PRAGMA journal_mode=WAL")
         self._connection.execute("PRAGMA synchronous=FULL")
-        self._create_schema()
+        if initialize_schema:
+            self._connection.execute("PRAGMA journal_mode=WAL")
+            self._create_schema()
+        else:
+            journal = self._connection.execute("PRAGMA journal_mode").fetchone()
+            if journal is None or str(journal[0]).lower() != "wal":
+                self._connection.close()
+                raise CoordinatorError("runtime coordinator ledger is not in WAL mode")
+            try:
+                state = self._connection.execute(
+                    "SELECT singleton FROM coordinator_state WHERE singleton = 1"
+                ).fetchone()
+            except sqlite3.OperationalError as error:
+                self._connection.close()
+                raise CoordinatorError(
+                    "runtime coordinator ledger schema is unavailable"
+                ) from error
+            if state is None:
+                self._connection.close()
+                raise CoordinatorError(
+                    "runtime coordinator ledger has no initialized state"
+                )
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -618,7 +668,20 @@ class Coordinator:
 
     @contextmanager
     def _transaction(self) -> Iterator[None]:
-        self._connection.execute("BEGIN IMMEDIATE")
+        deadline = time.monotonic() + self._transaction_retry_seconds
+        delay = 0.025
+        while True:
+            try:
+                self._connection.execute("BEGIN IMMEDIATE")
+                break
+            except sqlite3.OperationalError as error:
+                if not _is_sqlite_lock_contention(error):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 2.0, 0.5)
         try:
             yield
         except BaseException:

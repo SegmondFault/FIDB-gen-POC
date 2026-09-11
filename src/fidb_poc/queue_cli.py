@@ -754,7 +754,11 @@ class _Heartbeat:
 
     def _run(self) -> None:
         try:
-            with Coordinator(self.database, self.project_root) as coordinator:
+            with Coordinator(
+                self.database,
+                self.project_root,
+                initialize_schema=False,
+            ) as coordinator:
                 while not self.stop_event.wait(self.interval):
                     retry_deadline = time.monotonic() + self.lock_retry_seconds
                     while True:
@@ -1222,7 +1226,12 @@ def _hard_timeout_claim(
             flush=True,
         )
     try:
-        with Coordinator(database, root, busy_timeout_ms=30_000) as coordinator:
+        with Coordinator(
+            database,
+            root,
+            busy_timeout_ms=30_000,
+            initialize_schema=False,
+        ) as coordinator:
             failed = coordinator.fail(
                 job_id,
                 token,
@@ -1802,7 +1811,11 @@ def _run_worker(arguments: argparse.Namespace) -> int:
 
     signal.signal(signal.SIGTERM, interrupt_worker)
     try:
-        with Coordinator(state, root) as coordinator:
+        with Coordinator(
+            state,
+            root,
+            initialize_schema=not arguments.use_synced_queue,
+        ) as coordinator:
             if arguments.use_synced_queue:
                 if any(batch.executions is None for batch in config.batches):
                     raise QueueCliError(

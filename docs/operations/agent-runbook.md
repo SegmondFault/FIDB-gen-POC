@@ -299,6 +299,15 @@ those must still fail visibly. A worker process loaded before an extractor or
 adapter repair still contains the old Python implementation; recycle it before
 using the repaired path, even if tracked files are already correct.
 
+All worker-path coordinator connections use the existing initialized WAL
+ledger without running schema DDL or `PRAGMA optimize`. Primary transactions
+retry only a contended `BEGIN IMMEDIATE`, before any mutation has executed, for
+the reviewed bounded interval. They never replay a transaction after its body
+has begun. A `database is locked` result on an otherwise healthy cell is
+therefore an infrastructure failure, not evidence that its compiler, recipe or
+Ghidra analysis is pathological; preserve and requeue it only through the
+guarded recovery transition after the writer contention is removed.
+
 ## Queue transitions and recovery
 
 Pause first, disarm second, then verify no leases or active workers before

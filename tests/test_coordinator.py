@@ -2,6 +2,7 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -29,6 +30,60 @@ class CoordinatorTests(unittest.TestCase):
 
     def tearDown(self):
         self.temporary.cleanup()
+
+    def test_runtime_connection_requires_an_initialized_wal_ledger(self):
+        with self.assertRaisesRegex(
+            CoordinatorError, "runtime coordinator ledger does not exist"
+        ):
+            Coordinator(self.database, initialize_schema=False)
+
+        with Coordinator(self.database):
+            pass
+
+        with Coordinator(self.database, initialize_schema=False) as coordinator:
+            self.assertEqual(coordinator.status()["sync_generation"], 0)
+
+    def test_runtime_transaction_waits_for_transient_writer_contention(self):
+        with Coordinator(self.database):
+            pass
+
+        writer_started = threading.Event()
+        release_writer = threading.Event()
+
+        def hold_writer() -> None:
+            connection = sqlite3.connect(
+                self.database,
+                timeout=1,
+                isolation_level=None,
+            )
+            try:
+                connection.execute("BEGIN IMMEDIATE")
+                writer_started.set()
+                release_writer.wait(2)
+                connection.rollback()
+            finally:
+                connection.close()
+
+        writer = threading.Thread(target=hold_writer)
+        writer.start()
+        self.assertTrue(writer_started.wait(1))
+        release = threading.Timer(0.1, release_writer.set)
+        release.start()
+        try:
+            with Coordinator(
+                self.database,
+                busy_timeout_ms=10,
+                transaction_retry_seconds=1,
+                initialize_schema=False,
+            ) as coordinator:
+                coordinator.pause("bounded contention test")
+                self.assertTrue(coordinator.status()["paused"])
+        finally:
+            release_writer.set()
+            release.join()
+            writer.join()
+
+        self.assertFalse(writer.is_alive())
 
     def write_queue(
         self,
