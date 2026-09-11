@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except eight exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests and fallback identity in each cell seal. Treat four optimized quarantine records as healthy retries after their complete canonical object sets finished."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the eight fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis."
+decision = "Use the canonical FID analysis policy for every object except nine exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests and fallback identity in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the nine fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated, but the stack-protector GCC 13 runtime canary later demonstrated a repeatable descriptor stall and is now a ninth narrow exception."
 
 [selector_canary]
 first_runtime_result = "failed_closed"
@@ -178,3 +178,18 @@ programs = 86
 attempted = 11649
 added = 7643
 excluded = 4006
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-13"
+treatment = "stack_protector_strong"
+name = "descriptor.cc.o"
+object_sha256 = "2873e4c3352638266d6d5d983f35833421aaacc39ff7c7ddb7e077319b84dc07"
+object_bytes = 1920224
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 37153605073
+fallback_attempted = 1401
+fallback_added = 1172
+fallback_excluded = 229
+fallback_semantic_records = 969
+fallback_semantic_sha256 = "9e01b7945b321a1793016df46a3ec27aa7360f19459d720c297ecf6b07c7a05b"

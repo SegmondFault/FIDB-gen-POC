@@ -47,12 +47,21 @@ TimingFactory = Callable[
 ]
 
 
+def _logical_object_name(name: str) -> str:
+    """Remove the deterministic reference-order prefix, retaining collision IDs."""
+
+    if len(name) > 5 and name[:4].isdigit() and name[4] == "-":
+        return name[5:]
+    return name
+
+
 def _match_object_analysis_overrides(
     objects: list[Path], overrides: Mapping[str, str]
 ) -> dict[Path, str]:
     """Resolve reviewed logical member names to one exact submitted object each."""
 
-    object_names = [obj.name for obj in objects]
+    logical_names = {obj: _logical_object_name(obj.name) for obj in objects}
+    object_names = list(logical_names.values())
     duplicate_names = sorted(
         name for name in set(object_names) if object_names.count(name) > 1
     )
@@ -67,7 +76,11 @@ def _match_object_analysis_overrides(
             "reviewed FID object override names did not match the submitted object set: "
             + ", ".join(sorted(missing_overrides))
         )
-    return {obj: overrides[obj.name] for obj in objects if obj.name in overrides}
+    return {
+        obj: overrides[logical_names[obj]]
+        for obj in objects
+        if logical_names[obj] in overrides
+    }
 
 
 @contextmanager
@@ -522,6 +535,7 @@ def build_library_fidb(
                         {
                             "position": position,
                             "name": obj.name,
+                            "logical_name": _logical_object_name(obj.name),
                             "sha256": object_sha256,
                             "analysis_policy": object_policy,
                         }
@@ -535,6 +549,7 @@ def build_library_fidb(
                             "position": position,
                             "object_count": len(objects),
                             "name": obj.name,
+                            "logical_name": _logical_object_name(obj.name),
                             "bytes": obj.stat().st_size,
                             "sha256": object_sha256,
                             "analysis_policy": object_policy,

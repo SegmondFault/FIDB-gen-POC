@@ -129,3 +129,16 @@ observed_object_sha256s = [
 ]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-sps-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["stack_protector_strong"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["2873e4c3352638266d6d5d983f35833421aaacc39ff7c7ddb7e077319b84dc07"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis"

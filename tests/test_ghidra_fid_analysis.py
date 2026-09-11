@@ -112,12 +112,12 @@ class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
 
     def test_object_override_matches_one_logical_member_name(self):
-        one = Path("objects/one.o")
-        two = Path("objects/two.o")
+        one = Path("objects/0001-one.o")
+        two = Path("objects/0002-0002-parser.cc.o")
 
         self.assertEqual(
             ghidra_fid_module._match_object_analysis_overrides(
-                [one, two], {"two.o": "fallback"}
+                [one, two], {"0002-parser.cc.o": "fallback"}
             ),
             {two: "fallback"},
         )

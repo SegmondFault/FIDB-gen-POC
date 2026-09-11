@@ -327,7 +327,8 @@ that logger is deliberately rate-limited and is not a progress protocol.
 
 The retained evidence in
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml` distinguishes two
-classes. Six O0 `0002-parser.cc.o` objects and two O2 `descriptor.cc.o` objects
+classes. Six O0 `0002-parser.cc.o` objects, two O2 `descriptor.cc.o` objects
+and one GCC 13 stack-protector `descriptor.cc.o` object
 did not converge under the canonical GCC exception analyzer, but completed
 under the existing analyzer-disabled fallback. The first runtime canary proved
 that raw object SHA-256 is not a stable selector: Protobuf embeds the absolute
@@ -336,7 +337,9 @@ byte digests. The fallback is therefore selected only when the pinned source
 SHA-256, exact route, treatment, artifact shape and collision-resolved archive
 member name all match an enabled `object_override` in
 `performance/fid-build-analysis.toml`. The cell seal records that logical
-identity, the observed raw digests, fallback policy and reason. A missing or
+identity, the observed raw digests, fallback policy and reason. The reference
+copy's numeric ordering prefix is removed before matching; any collision prefix
+from archive extraction remains part of the logical name. A missing or
 ambiguous member name fails closed; do not broaden an override to a route or
 whole library.
 

@@ -146,7 +146,7 @@ running worker does not acquire that fix from the worktree.
 
 The Protobuf/MIPS diagnostic record is
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml`. It records the
-eight non-converging logical objects, their observed raw digests, the failed
+now-nine non-converging logical objects, their observed raw digests, the failed
 raw-digest selector canary and the four complete canonical optimized sets.
 Treat this evidence as the minimum scope of the exception, not as a list of
 routes on which the GCC exception analyzer may be disabled wholesale.
