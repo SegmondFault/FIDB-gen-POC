@@ -2,7 +2,7 @@ schema_version = "fidb-plan/v1"
 name = "c-protobuf-mips-object-recovery"
 
 [policy]
-max_cells = 4
+max_cells = 3
 priority = "high"
 
 [coverage]
@@ -47,11 +47,3 @@ width_batch = "batches/c-malware-priority-native-v1.toml"
 recipes = ["protobuf@36.1"]
 routes = ["linux-mips32-le-gcc-13"]
 treatments = ["stack_protector_strong"]
-
-[[matrix]]
-id = "protobuf-powerpc-gcc12-o0-sqlite-contention"
-kind = "width-native"
-width_batch = "batches/c-malware-priority-native-v1.toml"
-recipes = ["protobuf@36.1"]
-routes = ["linux-powerpc32-be-gcc-12"]
-treatments = ["optimization_o0"]

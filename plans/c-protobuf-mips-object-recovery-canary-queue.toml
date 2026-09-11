@@ -1,4 +1,4 @@
-# Four-cell end-to-end recovery proof. Keep disarmed in Git; arming and
+# Three-cell end-to-end MIPS recovery proof. Keep disarmed in Git; arming and
 # execution use an isolated runtime copy and ledger.
 schema_version = "fidb-queue/v1"
 name = "c-protobuf-mips-object-recovery-canary"
@@ -44,6 +44,6 @@ progress_stall_seconds = 600
 
 [[batch]]
 id = "c-protobuf-mips-object-recovery-canary"
-name = "Protobuf MIPS object and coordinator recovery canary"
+name = "Protobuf MIPS exact-object recovery canary"
 plan = "plans/materialized/canaries/c-protobuf-mips-object-recovery.toml"
-executions = 4
+executions = 3
