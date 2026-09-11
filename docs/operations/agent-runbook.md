@@ -327,8 +327,9 @@ that logger is deliberately rate-limited and is not a progress protocol.
 
 The retained evidence in
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml` distinguishes two
-classes. Six O0 `0002-parser.cc.o` objects, two O2 `descriptor.cc.o` objects
-and one GCC 13 stack-protector `descriptor.cc.o` object
+classes. Six O0 `0002-parser.cc.o` objects, one GCC 14 big-endian O0
+`0001-parser.cc.o` object, two O2 `descriptor.cc.o` objects and one GCC 13
+stack-protector `descriptor.cc.o` object
 did not converge under the canonical GCC exception analyzer, but completed
 under the existing analyzer-disabled fallback. The first runtime canary proved
 that raw object SHA-256 is not a stable selector: Protobuf embeds the absolute
@@ -342,6 +343,13 @@ copy's numeric ordering prefix is removed before matching; any collision prefix
 from archive extraction remains part of the logical name. A missing or
 ambiguous member name fails closed; do not broaden an override to a route or
 whole library.
+
+The three-cell runtime canary sealed the two little-endian cases. The GCC 14
+big-endian O0 cell then exposed the distinct compiler-parser member after the
+already-known JSON-parser member was bypassed. Its retained application log
+identifies `0001-0001-parser.cc.o`; a bounded single-object fallback completed
+in 94.940 seconds with 2,390 semantic records. Treat collision-resolved
+`0001-parser.cc.o` and `0002-parser.cc.o` as separate identities.
 
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the

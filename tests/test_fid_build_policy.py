@@ -124,10 +124,9 @@ class FidBuildPolicyTests(unittest.TestCase):
         self.assertEqual(
             selection.diagnostic_policy, GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY
         )
-        self.assertEqual(len(selection.object_overrides), 1)
         self.assertEqual(
-            selection.object_overrides[0].object_name,
-            "0002-parser.cc.o",
+            {item.object_name for item in selection.object_overrides},
+            {"0001-parser.cc.o", "0002-parser.cc.o"},
         )
 
     def test_checked_in_object_override_is_treatment_specific(self):
