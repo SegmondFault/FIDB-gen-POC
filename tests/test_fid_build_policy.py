@@ -141,7 +141,12 @@ class FidBuildPolicyTests(unittest.TestCase):
         )
         self.assertEqual(
             {item.object_name for item in selection.object_overrides},
-            {"0001-parser.cc.o", "0002-parser.cc.o", "descriptor.cc.o"},
+            {
+                "0001-parser.cc.o",
+                "0002-parser.cc.o",
+                "descriptor.cc.o",
+                "descriptor_database.cc.o",
+            },
         )
         descriptor = next(
             item

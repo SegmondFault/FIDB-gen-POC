@@ -360,6 +360,14 @@ object receipt transmits that allowance to the watchdog and the cell seal
 records it; every other reviewed object retains 600 seconds. Never raise the
 queue-wide stall boundary to accommodate this member.
 
+The next retained canary attempt advanced past that descriptor and identified
+the 3,102,632-byte `descriptor_database.cc.o`. Canonical analysis made no
+object progress for 600 seconds and was cancelled and quarantined by the
+watchdog. The existing exception-analyzer-disabled oracle completed in 129.831
+seconds with 2,595 semantic records. Its fallback is selected by the same exact
+source/route/treatment/shape/member identity and retains the ordinary
+600-second stall boundary.
+
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the
 coarse total-stage deadline under contention, not the analyzer policy. For the
