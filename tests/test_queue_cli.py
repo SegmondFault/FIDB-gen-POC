@@ -22,6 +22,7 @@ from fidb_poc.queue_cli import (
     _RETENTION_RECYCLED_SESSION,
     _RETENTION_RECYCLED_WORKER,
     _durably_publish,
+    _hard_timeout_claim,
     _maybe_post_drain_maintenance,
     _park_recycled_terminal_worker,
     _post_drain_maintenance,
@@ -31,6 +32,7 @@ from fidb_poc.queue_cli import (
     _validate_cell_timing,
     main,
 )
+from fidb_poc.stage_watchdog import WatchdogExpiry
 from fidb_poc.timing import (
     CellStage,
     ProgressEvent,
@@ -784,6 +786,50 @@ finish_started_batch = true
         self.assertTrue(relative.parts)
         self.assertTrue(all(not part.startswith(".") for part in relative.parts))
         self.assertEqual(final.name, "attempt-1")
+
+    def test_hard_stage_timeout_preserves_evidence_and_quarantines_without_retry(
+        self,
+    ) -> None:
+        queue = self._queue(armed=True)
+        with Coordinator(self.database, self.project_root) as coordinator:
+            coordinator.sync_queue(queue)
+            lease = coordinator.claim("pathological-worker")
+        self.assertIsNotNone(lease)
+        staging = self.directory / "pathological-attempt"
+        (staging / "partial").mkdir(parents=True)
+        (staging / "partial/object.o").write_bytes(b"partial evidence")
+        expiry = WatchdogExpiry(
+            stage="ghidra-import-analysis",
+            ceiling_seconds=3600,
+            cancel_grace_seconds=30,
+            cancellation_requested=True,
+        )
+
+        with patch("fidb_poc.queue_cli._terminate_pathological_worker") as terminate:
+            _hard_timeout_claim(
+                self.database,
+                self.project_root,
+                staging,
+                lease,
+                type("Notifications", (), {"events": ()})(),
+                expiry,
+            )
+
+        terminate.assert_called_once_with()
+        self.assertTrue((staging / "partial/object.o").is_file())
+        marker = json.loads(
+            (staging / "stage-watchdog-timeout.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(marker["stage"], "ghidra-import-analysis")
+        self.assertEqual(marker["ceiling_seconds"], 3600)
+        with Coordinator(self.database, self.project_root) as coordinator:
+            status = coordinator.status()
+            job = coordinator.get_job(str(lease["job_id"]))
+            event_types = [row["event_type"] for row in coordinator.events()]
+        self.assertEqual(job["state"], "failed")
+        self.assertEqual(job["attempt_count"], 1)
+        self.assertEqual(status["pathological_quarantines"], 1)
+        self.assertIn("job.pathological-quarantined", event_types)
 
     def test_armed_run_publishes_sealed_fidb_and_completes_job(self) -> None:
         queue = self._queue(armed=True)

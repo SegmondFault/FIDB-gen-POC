@@ -303,6 +303,7 @@ def _render_queue(
     source_schedule = source_queue.get("schedule", {})
     source_resources = source_queue.get("resources", {})
     source_notifications = source_queue.get("notifications", {})
+    source_watchdog = source_queue.get("watchdog", {})
     profile = document["performance_profile"]
     settings = profile["settings"]  # type: ignore[index]
     workers = settings["workers"]
@@ -373,6 +374,19 @@ def _render_queue(
         lines.extend(["", f"[{table_name}]"])
         for name, value in table.items():  # type: ignore[union-attr]
             lines.append(f"{name} = {_toml_value(value)}")
+
+    if source_watchdog:
+        watchdog = dict(source_watchdog)  # type: ignore[arg-type]
+        stages = watchdog.pop("stages", [])
+        lines.extend(["", "[watchdog]"])
+        for name, value in watchdog.items():
+            lines.append(f"{name} = {_toml_value(value)}")
+        for stage in stages:
+            if not isinstance(stage, dict):
+                raise ValueError("watchdog stages must be tables")
+            lines.extend(["", "[[watchdog.stages]]"])
+            for name, value in stage.items():
+                lines.append(f"{name} = {_toml_value(value)}")
 
     for chunk in chunks:
         lines.extend(

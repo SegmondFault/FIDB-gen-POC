@@ -673,10 +673,37 @@ uv run fidb-poc queue release-pathological \
 ```
 
 An in-process `TaskMonitor.cancel()` experiment did not interrupt the observed
-LSDA analyzer storm. Automatic hard analysis deadlines therefore require a
-separate Ghidra process boundary. Do not represent a Python timer as reliable
-pathology detection, and do not blanket-disable an analyzer merely to avoid a
+LSDA analyzer storm, so cooperative cancellation is only the first step. The
+production watchdog in the reviewed queue TOML measures
+`ghidra-import-analysis` separately, requests `TaskMonitor.cancel()` at its
+ceiling, and then enforces the hard boundary by terminating only that worker
+process after the short grace period. Before termination it uses a separate
+coordinator connection to raise the durable `PathologicalCellError` outcome,
+close the open stage attempt and create the automatic quarantine record. It
+also leaves `stage-watchdog-timeout.json` beside all partial attempt material.
+The user service replaces that one worker and the remainder of the pool keeps
+claiming. Do not treat `TaskMonitor.cancel()` alone as reliable, raise the
+reviewed ceiling ad hoc, or blanket-disable an analyzer merely to avoid a
 timeout.
+
+The current production authority is:
+
+```toml
+[watchdog]
+enabled = true
+cancel_grace_seconds = 30
+
+[[watchdog.stages]]
+stage = "ghidra-import-analysis"
+ceiling_seconds = 3600
+```
+
+Additional stage ceilings use another `[[watchdog.stages]]` row and must name a
+typed `CellStage`. Queue loading rejects unknown stages, duplicate stages,
+out-of-range durations and an enabled watchdog with no ceilings. Generated
+campaign queues inherit this table from their source policy. Changing a live
+runtime ceiling still requires the guarded runtime-reconfiguration procedure;
+never edit the coordinator database.
 
 ## Machine-validation execution
 

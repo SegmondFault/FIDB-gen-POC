@@ -16,6 +16,8 @@ from typing import Mapping, Sequence
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .timing import CellStage
+
 DAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 NOTIFICATION_EVENTS = (
     "job-failed",
@@ -375,16 +377,57 @@ class NotificationPolicy:
 
 
 @dataclass(frozen=True)
+class StageCeiling:
+    stage: str
+    ceiling_seconds: int
+
+    def document(self) -> dict[str, object]:
+        return {
+            "stage": self.stage,
+            "ceiling_seconds": self.ceiling_seconds,
+        }
+
+
+@dataclass(frozen=True)
+class StageWatchdogPolicy:
+    """Reviewed wall-time bounds enforced inside each worker process."""
+
+    enabled: bool = False
+    cancel_grace_seconds: int = 30
+    stages: tuple[StageCeiling, ...] = ()
+
+    def ceiling_for(self, stage: str | CellStage) -> int | None:
+        name = stage.value if isinstance(stage, CellStage) else stage
+        return next(
+            (
+                ceiling.ceiling_seconds
+                for ceiling in self.stages
+                if ceiling.stage == name
+            ),
+            None,
+        )
+
+    def document(self) -> dict[str, object]:
+        return {
+            "enabled": self.enabled,
+            "cancel_grace_seconds": self.cancel_grace_seconds,
+            "stages": [ceiling.document() for ceiling in self.stages],
+        }
+
+
+@dataclass(frozen=True)
 class OperationsPolicy:
     schedule: SchedulePolicy
     resources: ResourcePolicy
     notifications: NotificationPolicy
+    watchdog: StageWatchdogPolicy = StageWatchdogPolicy()
 
     def document(self) -> dict[str, object]:
         return {
             "schedule": self.schedule.document(),
             "resources": self.resources.document(),
             "notifications": self.notifications.document(),
+            "watchdog": self.watchdog.document(),
         }
 
 
@@ -650,7 +693,56 @@ def load_operations_policy(
         webhook_bearer_env=env_values["webhook_bearer_env"],
         timeout_seconds=timeout_seconds,
     )
-    return OperationsPolicy(schedule, resources, notifications)
+
+    watchdog_row = _table(document, "watchdog")
+    _only_keys(
+        watchdog_row,
+        {"enabled", "cancel_grace_seconds", "stages"},
+        "watchdog table",
+    )
+    watchdog_enabled = watchdog_row.get("enabled", False)
+    if not isinstance(watchdog_enabled, bool):
+        raise ValueError("watchdog enabled must be a boolean")
+    cancel_grace_seconds = watchdog_row.get("cancel_grace_seconds", 30)
+    if (
+        isinstance(cancel_grace_seconds, bool)
+        or not isinstance(cancel_grace_seconds, int)
+        or not 1 <= cancel_grace_seconds <= 300
+    ):
+        raise ValueError("watchdog cancel_grace_seconds must be 1-300")
+    raw_ceilings = watchdog_row.get("stages", [])
+    if not isinstance(raw_ceilings, list):
+        raise ValueError("watchdog stages must be an array of tables")
+    known_stages = {stage.value for stage in CellStage}
+    seen_stages: set[str] = set()
+    stage_ceilings: list[StageCeiling] = []
+    for index, row in enumerate(raw_ceilings):
+        context = f"watchdog stages[{index}]"
+        if not isinstance(row, dict):
+            raise ValueError(f"{context} must be a table")
+        _only_keys(row, {"stage", "ceiling_seconds"}, context)
+        stage = row.get("stage")
+        if not isinstance(stage, str) or stage not in known_stages:
+            raise ValueError(f"{context} stage must be one of {sorted(known_stages)}")
+        if stage in seen_stages:
+            raise ValueError(f"duplicate watchdog stage: {stage}")
+        seen_stages.add(stage)
+        ceiling_seconds = row.get("ceiling_seconds")
+        if (
+            isinstance(ceiling_seconds, bool)
+            or not isinstance(ceiling_seconds, int)
+            or not 1 <= ceiling_seconds <= 86_400
+        ):
+            raise ValueError(f"{context} ceiling_seconds must be 1-86400")
+        stage_ceilings.append(StageCeiling(stage, ceiling_seconds))
+    if watchdog_enabled and not stage_ceilings:
+        raise ValueError("enabled watchdog requires at least one stage ceiling")
+    watchdog = StageWatchdogPolicy(
+        enabled=watchdog_enabled,
+        cancel_grace_seconds=cancel_grace_seconds,
+        stages=tuple(stage_ceilings),
+    )
+    return OperationsPolicy(schedule, resources, notifications, watchdog)
 
 
 def emit_notification(

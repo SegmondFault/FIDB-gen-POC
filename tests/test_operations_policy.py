@@ -149,11 +149,59 @@ class OperationsPolicyTests(unittest.TestCase):
                 {"notifications": {"webhook_url_env": "lowercase"}},
                 "uppercase environment variable",
             ),
+            (
+                {"watchdog": {"enabled": True}},
+                "requires at least one stage ceiling",
+            ),
+            (
+                {
+                    "watchdog": {
+                        "enabled": True,
+                        "stages": [
+                            {
+                                "stage": "not-a-stage",
+                                "ceiling_seconds": 60,
+                            }
+                        ],
+                    }
+                },
+                "stage must be one of",
+            ),
         )
         for document, message in cases:
             with self.subTest(message=message):
                 with self.assertRaisesRegex(ValueError, message):
                     load_operations_policy(document, self.root)
+
+    def test_stage_watchdog_policy_is_typed_and_reproducible(self):
+        policy = load_operations_policy(
+            {
+                "watchdog": {
+                    "enabled": True,
+                    "cancel_grace_seconds": 30,
+                    "stages": [
+                        {
+                            "stage": "ghidra-import-analysis",
+                            "ceiling_seconds": 3600,
+                        },
+                        {"stage": "compile", "ceiling_seconds": 7200},
+                    ],
+                }
+            },
+            self.root,
+        ).watchdog
+
+        self.assertTrue(policy.enabled)
+        self.assertEqual(policy.ceiling_for("ghidra-import-analysis"), 3600)
+        self.assertEqual(policy.ceiling_for("compile"), 7200)
+        self.assertIsNone(policy.ceiling_for("publication"))
+        self.assertEqual(
+            policy.document()["stages"][0],
+            {
+                "stage": "ghidra-import-analysis",
+                "ceiling_seconds": 3600,
+            },
+        )
 
     def test_resource_gates_report_each_unmet_threshold(self):
         policy = ResourcePolicy(

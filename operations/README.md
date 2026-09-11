@@ -307,6 +307,28 @@ passes. When the window closes no new chunk starts, while already admitted work
 continues until it drains. The generated queue remains disarmed; its reviewed
 active copy is `plans/priority-queue.toml`.
 
+Production stage ceilings are also part of the reviewed queue TOML:
+
+```toml
+[watchdog]
+enabled = true
+cancel_grace_seconds = 30
+
+[[watchdog.stages]]
+stage = "ghidra-import-analysis"
+ceiling_seconds = 3600
+```
+
+The worker records `ghidra-import-analysis` independently from compilation.
+At the ceiling it calls the active Ghidra task monitor's cancellation method.
+If the stage does not return during the grace period, a separate coordinator
+connection marks that exact attempt as a non-retryable `PathologicalCellError`,
+adds its quarantine record and closes the open stage timing. The partial
+attempt and `stage-watchdog-timeout.json` remain under `artifacts/runs/staging`.
+Only the affected worker exits abnormally; the user service restarts it while
+the other workers continue. An absent or disabled `[watchdog]` allocates no
+timers, preserving the previous execution path.
+
 When only the measured runtime envelope changes during a partially completed
 generation, do not regenerate and resynchronize its plans. Pause the queue,
 stop all live workers, edit only runtime policy in the existing active queue,

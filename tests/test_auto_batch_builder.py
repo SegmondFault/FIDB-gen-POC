@@ -181,6 +181,37 @@ class AutoBatchBuilderTests(unittest.TestCase):
         self.assertEqual(canary["queue"]["batch_order"], ["chunk-001"])
         self.assertEqual(len(canary["batch"]), 1)
 
+    def test_generated_queue_carries_reviewed_stage_watchdog(self):
+        document = {
+            "id": "campaign",
+            "performance_profile": {
+                "id": "reference-host-94g-balanced",
+                "settings": {"workers": 20},
+            },
+            "chunks": [
+                {
+                    "id": "chunk-001",
+                    "name": "chunk one",
+                    "plan": "plans/chunk-001.toml",
+                    "plan_sha256": "a" * 64,
+                    "queue_digest": "b" * 64,
+                    "executions": 6,
+                }
+            ],
+        }
+        source = tomllib.loads(
+            (
+                self.root / "plans/c-malware-priority-native-v1-queue-policy.toml"
+            ).read_text(encoding="utf-8")
+        )
+
+        queue = tomllib.loads(_render_queue(document, source))
+        policy = load_operations_policy(queue, self.root)
+
+        self.assertTrue(policy.watchdog.enabled)
+        self.assertEqual(policy.watchdog.cancel_grace_seconds, 30)
+        self.assertEqual(policy.watchdog.ceiling_for("ghidra-import-analysis"), 3600)
+
     def test_generated_plan_carries_the_current_qualification_seal(self):
         chunk = {
             "id": "auto-test-chunk-001",

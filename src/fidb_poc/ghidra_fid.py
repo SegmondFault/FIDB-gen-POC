@@ -39,6 +39,8 @@ LSDA_LOGGER_NAME = (
 _BASE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_FID_BUILD_POLICY: tuple[str, str] | None = None
+_ACTIVE_TASK_MONITOR = None
+_ACTIVE_TASK_MONITOR_LOCK = threading.Lock()
 
 TimingFactory = Callable[
     [str, str, Mapping[str, object] | None], ContextManager[dict[str, object]]
@@ -63,6 +65,35 @@ def fid_build_policy_context(analysis_policy: str, diagnostic_policy: str):
         yield
     finally:
         _ACTIVE_FID_BUILD_POLICY = previous
+
+
+@contextmanager
+def _active_task_monitor(monitor):
+    """Expose only the currently running Ghidra task to the worker watchdog."""
+
+    global _ACTIVE_TASK_MONITOR
+
+    with _ACTIVE_TASK_MONITOR_LOCK:
+        if _ACTIVE_TASK_MONITOR is not None:
+            raise RuntimeError("a Ghidra task monitor is already active in this worker")
+        _ACTIVE_TASK_MONITOR = monitor
+    try:
+        yield
+    finally:
+        with _ACTIVE_TASK_MONITOR_LOCK:
+            if _ACTIVE_TASK_MONITOR is monitor:
+                _ACTIVE_TASK_MONITOR = None
+
+
+def cancel_active_task() -> bool:
+    """Request cooperative cancellation of this worker's active Ghidra task."""
+
+    with _ACTIVE_TASK_MONITOR_LOCK:
+        monitor = _ACTIVE_TASK_MONITOR
+    if monitor is None:
+        return False
+    monitor.cancel()
+    return True
 
 
 def _safe_project_name(value: str) -> str:
@@ -411,19 +442,22 @@ def build_library_fidb(
         pyghidra.analyze(program, monitor)
 
     with pyghidra.open_project(project_dir, project_name, create=True) as project:
-        with _timed(
-            timing,
-            "ghidra-import-analysis",
-            "importing and analyzing objects in Ghidra",
-            {
-                "library": library,
-                "object_count": len(objects),
-                "object_bytes": sum(path.stat().st_size for path in objects),
-                "language": language,
-                "compiler_spec": compiler_spec,
-                "analysis_policy": analysis_policy,
-            },
-        ) as import_metrics:
+        with (
+            _active_task_monitor(monitor),
+            _timed(
+                timing,
+                "ghidra-import-analysis",
+                "importing and analyzing objects in Ghidra",
+                {
+                    "library": library,
+                    "object_count": len(objects),
+                    "object_bytes": sum(path.stat().st_size for path in objects),
+                    "language": language,
+                    "compiler_spec": compiler_spec,
+                    "analysis_policy": analysis_policy,
+                },
+            ) as import_metrics,
+        ):
             for obj in objects:
                 loader = pyghidra.program_loader().project(project).source(str(obj))
                 loader = loader.language(language).compiler(compiler_spec)

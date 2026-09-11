@@ -25,6 +25,7 @@ import threading
 import time
 from typing import Sequence
 
+from . import ghidra_fid
 from .cell_runner import (
     SEAL_SCHEMA,
     CellAuthorityResolver,
@@ -45,9 +46,11 @@ from .coordinator import (
 from .jvm_policy import java_options
 from .operations_policy import (
     NotificationPolicy,
+    StageWatchdogPolicy,
     emit_notification,
     evaluate_operations,
 )
+from .stage_watchdog import StageWatchdog, WatchdogExpiry
 from .timing import CellStage, ProgressStatus, TIMING_SCHEMA, TimingRecorder
 
 DEFAULT_QUEUE = Path("plans/priority-queue.toml")
@@ -59,6 +62,7 @@ _RETENTION_RECYCLED_SESSION = "FIDB_RETENTION_RECYCLED_SESSION"
 _RETENTION_RECYCLED_WORKER = "FIDB_RETENTION_RECYCLED_WORKER"
 _RETENTION_PRE_RECYCLE_RSS = "FIDB_RETENTION_PRE_RECYCLE_RSS_BYTES"
 _RETENTION_PRE_RECYCLE_JVM = "FIDB_RETENTION_PRE_RECYCLE_JVM_STARTED"
+_PATHOLOGICAL_WORKER_EXIT = 75
 
 
 class QueueCliError(RuntimeError):
@@ -1143,6 +1147,123 @@ def _result_document(
     }
 
 
+def _write_watchdog_evidence(
+    staging: Path,
+    lease: dict[str, object],
+    expiry: WatchdogExpiry,
+) -> Path:
+    """Durably retain a concise timeout marker beside partial attempt state."""
+
+    staging.mkdir(parents=True, exist_ok=True)
+    target = staging / "stage-watchdog-timeout.json"
+    document = {
+        "schema_version": "fidb-stage-watchdog-timeout/v1",
+        "job_id": str(lease["job_id"]),
+        "batch_id": str(lease["batch_id"]),
+        "attempt_number": int(lease["attempt_number"]),
+        "lease_generation": int(lease["lease_generation"]),
+        "stage": expiry.stage,
+        "ceiling_seconds": expiry.ceiling_seconds,
+        "cancel_grace_seconds": expiry.cancel_grace_seconds,
+        "cancellation_requested": expiry.cancellation_requested,
+        "cancellation_error": expiry.cancellation_error,
+        "recorded_at": datetime.now().astimezone().isoformat(),
+    }
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix="stage-watchdog-timeout-",
+        suffix=".tmp",
+        dir=staging,
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(document, stream, sort_keys=True, separators=(",", ":"))
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        _fsync_directory(staging)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
+
+
+def _terminate_pathological_worker() -> None:
+    """Exit abnormally so the service supervisor replaces only this worker."""
+
+    os._exit(_PATHOLOGICAL_WORKER_EXIT)
+
+
+def _hard_timeout_claim(
+    database: Path,
+    root: Path,
+    staging: Path,
+    lease: dict[str, object],
+    notifications: NotificationPolicy,
+    expiry: WatchdogExpiry,
+) -> None:
+    """Fence and quarantine a live claim before recycling its worker process."""
+
+    job_id = str(lease["job_id"])
+    token = str(lease["lease_token"])
+    generation = int(lease["lease_generation"])
+    reason = (
+        f"PathologicalCellError: {expiry.message}; Ghidra did not stop within "
+        f"the {expiry.cancel_grace_seconds}s cancellation grace period"
+    )
+    evidence: Path | None = None
+    try:
+        evidence = _write_watchdog_evidence(staging, lease, expiry)
+    except Exception as error:
+        print(
+            f"error: {job_id}: unable to persist watchdog evidence marker: "
+            f"{type(error).__name__}: {error}",
+            file=sys.stderr,
+            flush=True,
+        )
+    try:
+        with Coordinator(database, root, busy_timeout_ms=30_000) as coordinator:
+            failed = coordinator.fail(
+                job_id,
+                token,
+                generation,
+                reason,
+                retryable=False,
+                failure_class=f"{expiry.stage}:PathologicalCellError",
+                pathological=True,
+            )
+        _notify(
+            notifications,
+            "job-failed",
+            {
+                "job_id": job_id,
+                "reason": reason,
+                "state": failed["state"],
+                "pathological": True,
+                "stage": expiry.stage,
+                "partial_evidence": (
+                    str(evidence.relative_to(root)) if evidence is not None else None
+                ),
+            },
+        )
+    except LeaseConflictError:
+        pass
+    except Exception as error:
+        print(
+            f"error: {job_id}: unable to persist hard watchdog timeout: "
+            f"{type(error).__name__}: {error}",
+            file=sys.stderr,
+            flush=True,
+        )
+    finally:
+        print(
+            f"error: {job_id}: {reason}; recycling this worker",
+            file=sys.stderr,
+            flush=True,
+        )
+        _terminate_pathological_worker()
+
+
 def _execute_claim(
     coordinator: Coordinator,
     database: Path,
@@ -1154,6 +1275,7 @@ def _execute_claim(
     build_jobs_per_cell: int = 4,
     authority_resolver: CellAuthorityResolver | None = None,
     notifications: NotificationPolicy = NotificationPolicy(),
+    watchdog_policy: StageWatchdogPolicy = StageWatchdogPolicy(),
 ) -> bool:
     staging, final = _staging_root(root, lease)
     token = str(lease["lease_token"])
@@ -1161,6 +1283,22 @@ def _execute_claim(
     job_id = str(lease["job_id"])
     heartbeat = _Heartbeat(database, root, lease, lease_seconds)
     failed_stage: str | None = None
+    watchdog = StageWatchdog(
+        watchdog_policy,
+        cancel_stage=lambda stage: (
+            ghidra_fid.cancel_active_task()
+            if stage == CellStage.GHIDRA_IMPORT_ANALYSIS.value
+            else False
+        ),
+        hard_timeout=lambda expiry: _hard_timeout_claim(
+            database,
+            root,
+            staging,
+            lease,
+            notifications,
+            expiry,
+        ),
+    )
 
     def progress(event: ProgressEvent) -> None:
         nonlocal failed_stage
@@ -1191,6 +1329,10 @@ def _execute_claim(
             f"{event.message}",
             flush=True,
         )
+        watchdog.observe(event)
+        expiry = watchdog.expiry
+        if expiry is not None:
+            raise PathologicalCellError(expiry.message)
 
     heartbeat.start()
     try:
@@ -1204,6 +1346,9 @@ def _execute_claim(
             build_jobs_per_cell=build_jobs_per_cell,
             authority_resolver=authority_resolver,
         )
+        expiry = watchdog.expiry
+        if expiry is not None:
+            raise PathologicalCellError(expiry.message)
         heartbeat.check()
         _validate_cell_timing(result.timing)
         publication_timing = TimingRecorder(progress)
@@ -1255,6 +1400,11 @@ def _execute_claim(
             pass
         raise
     except Exception as error:
+        expiry = watchdog.expiry
+        if expiry is not None:
+            failed_stage = expiry.stage
+            if not isinstance(error, PathologicalCellError):
+                error = PathologicalCellError(expiry.message)
         pathological = isinstance(error, PathologicalCellError)
         retryable = not isinstance(
             error, (CellResolutionError, PathologicalCellError, ValueError)
@@ -1288,6 +1438,7 @@ def _execute_claim(
         print(f"error: {job_id}: {error}", file=sys.stderr, flush=True)
         return False
     finally:
+        watchdog.close()
         heartbeat.stop()
 
 
@@ -1823,6 +1974,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                             build_jobs_per_cell=build_jobs_per_cell,
                             authority_resolver=authority_resolver,
                             notifications=config.operations.notifications,
+                            watchdog_policy=config.operations.watchdog,
                         )
                     except KeyboardInterrupt:
                         if cutoff_triggered.is_set():

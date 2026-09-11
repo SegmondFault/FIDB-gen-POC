@@ -8,7 +8,9 @@ from fidb_poc import ghidra_fid as ghidra_fid_module
 from fidb_poc.ghidra_fid import (
     LSDA_LOGGER_NAME,
     _BoundedLsdaErrorLogger,
+    _active_task_monitor,
     analyze_and_export_program_signatures,
+    cancel_active_task,
     _configure_fid_build_analysis,
     _configure_target_analysis,
     _deduplicated_relation_rows,
@@ -62,6 +64,15 @@ class _LogDelegate:
 
 
 class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
+    def test_active_task_monitor_exposes_only_the_live_cancellation_target(self):
+        monitor = Mock()
+
+        self.assertFalse(cancel_active_task())
+        with _active_task_monitor(monitor):
+            self.assertTrue(cancel_active_task())
+        self.assertFalse(cancel_active_task())
+        monitor.cancel.assert_called_once_with()
+
     def test_diagnostic_policy_has_a_typed_timing_stage(self):
         self.assertIs(
             CellStage("ghidra-diagnostic-policy"),

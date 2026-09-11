@@ -73,6 +73,7 @@ class QueueConfig:
                 "schedule",
                 "resources",
                 "notifications",
+                "watchdog",
             },
             "queue document",
         )
