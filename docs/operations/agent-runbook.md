@@ -368,6 +368,13 @@ seconds with 2,595 semantic records. Its fallback is selected by the same exact
 source/route/treatment/shape/member identity and retains the ordinary
 600-second stall boundary.
 
+The following retained canary attempt then reached the 4,030,572-byte
+`generated_message_reflection.cc.o`. Canonical analysis again made no object
+progress for 600 seconds; the watchdog cancelled and quarantined it. The
+bounded fallback completed in 329.121 seconds with 4,278 semantic records.
+It is the thirteenth exact exception and retains the ordinary 600-second stall
+boundary.
+
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the
 coarse total-stage deadline under contention, not the analyzer policy. For the

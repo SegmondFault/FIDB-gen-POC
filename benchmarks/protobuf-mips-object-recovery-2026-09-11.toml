@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except twelve exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the twelve fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor and the distinct GCC 14 big-endian O0 compiler parser, 9.8 MB descriptor and descriptor-database object; these are narrow, independently recorded exceptions."
+decision = "Use the canonical FID analysis policy for every object except thirteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the thirteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor and the distinct GCC 14 big-endian O0 compiler parser, 9.8 MB descriptor, descriptor-database and generated-message-reflection objects; these are narrow, independently recorded exceptions."
 
 [selector_canary]
 first_runtime_result = "failed_closed"
@@ -15,6 +15,7 @@ observed_mips_be_gcc14_o0_parser_sha256 = "6f1031c7bb2951b16962e74cebb0b4607005f
 observed_mips_be_gcc14_o0_compiler_parser_sha256 = "d057339092078a9de48c17bf3cd0ed0fc1c7c69618aba776797efa7f4374dd15"
 observed_mips_be_gcc14_o0_descriptor_sha256 = "55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"
 observed_mips_be_gcc14_o0_descriptor_database_sha256 = "ef7bf958a87162dc89cf4c24c81dff860489189167a863914c07edd30b6d0cdc"
+observed_mips_be_gcc14_o0_generated_message_reflection_sha256 = "575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"
 observed_mips_le_gcc12_o2_descriptor_sha256 = "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a"
 
 [diagnostic]
@@ -116,6 +117,21 @@ fallback_added = 2858
 fallback_excluded = 747
 fallback_semantic_records = 2595
 fallback_semantic_sha256 = "324c0e1692a78088eaff1c3ac64f9c6472f77692a64d47902082e2fcc24913e8"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "generated_message_reflection.cc.o"
+object_sha256 = "575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"
+object_bytes = 4030572
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 329121450043
+fallback_attempted = 5591
+fallback_added = 4633
+fallback_excluded = 958
+fallback_semantic_records = 4278
+fallback_semantic_sha256 = "275d4d07617fcc4047626d2b988397200732b4360b7bae0805896ad122f61b1e"
 
 [[exceptional_objects]]
 route = "linux-mips32-le-gcc-12"

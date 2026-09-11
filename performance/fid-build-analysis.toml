@@ -108,6 +108,20 @@ progress_stall_seconds = 600
 reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 130 seconds"
 
 [[object_override]]
+id = "protobuf-mips-be-gcc14-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 329 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc12-o0-parser-lsda-v1"
 enabled = true
 libraries = ["protobuf"]
