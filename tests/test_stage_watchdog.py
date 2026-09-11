@@ -46,6 +46,7 @@ def _event(status: ProgressStatus) -> ProgressEvent:
 class StageWatchdogTests(unittest.TestCase):
     def setUp(self) -> None:
         _ManualTimer.instances.clear()
+        self.now = [0.0]
         self.policy = StageWatchdogPolicy(
             enabled=True,
             cancel_grace_seconds=7,
@@ -62,10 +63,12 @@ class StageWatchdogTests(unittest.TestCase):
             cancel_stage=lambda stage: not cancellations.append(stage),
             hard_timeout=hard_timeouts.append,
             timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
         )
 
         watchdog.observe(_event(ProgressStatus.STARTED))
         self.assertEqual(_ManualTimer.instances[0].delay, 11)
+        self.now[0] = 11
         _ManualTimer.instances[0].fire()
 
         self.assertEqual(cancellations, ["ghidra-import-analysis"])
@@ -84,9 +87,11 @@ class StageWatchdogTests(unittest.TestCase):
             cancel_stage=lambda _stage: False,
             hard_timeout=hard_timeouts.append,
             timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
         )
 
         watchdog.observe(_event(ProgressStatus.STARTED))
+        self.now[0] = 11
         _ManualTimer.instances[0].fire()
         _ManualTimer.instances[1].fire()
 
@@ -100,11 +105,70 @@ class StageWatchdogTests(unittest.TestCase):
             cancel_stage=lambda _stage: True,
             hard_timeout=lambda _expiry: None,
             timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
         )
 
         watchdog.observe(_event(ProgressStatus.STARTED))
 
         self.assertEqual(_ManualTimer.instances, [])
+
+    def test_progress_receipt_extends_long_stage_until_it_stalls(self) -> None:
+        tokens = [None]
+        cancellations: list[str] = []
+        policy = StageWatchdogPolicy(
+            enabled=True,
+            cancel_grace_seconds=7,
+            stages=(StageCeiling("ghidra-import-analysis", 30, 10),),
+        )
+        watchdog = StageWatchdog(
+            policy,
+            cancel_stage=lambda stage: not cancellations.append(stage),
+            hard_timeout=lambda _expiry: None,
+            progress_token=lambda _stage: tokens[0],
+            timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
+        )
+
+        watchdog.observe(_event(ProgressStatus.STARTED))
+        self.assertEqual(_ManualTimer.instances[0].delay, 10)
+        tokens[0] = "object-1"
+        self.now[0] = 10
+        _ManualTimer.instances[0].fire()
+        tokens[0] = "object-2"
+        self.now[0] = 20
+        _ManualTimer.instances[1].fire()
+        tokens[0] = "object-3"
+        self.now[0] = 30
+        _ManualTimer.instances[2].fire()
+
+        self.assertIsNone(watchdog.expiry)
+        self.now[0] = 40
+        _ManualTimer.instances[3].fire()
+
+        self.assertEqual(cancellations, ["ghidra-import-analysis"])
+        self.assertEqual(watchdog.expiry.reason, "progress-stall")
+        self.assertIn("10s stall boundary", watchdog.expiry.message)
+
+    def test_missing_progress_receipt_retains_absolute_stage_ceiling(self) -> None:
+        policy = StageWatchdogPolicy(
+            enabled=True,
+            cancel_grace_seconds=7,
+            stages=(StageCeiling("ghidra-import-analysis", 30, 10),),
+        )
+        watchdog = StageWatchdog(
+            policy,
+            cancel_stage=lambda _stage: False,
+            hard_timeout=lambda _expiry: None,
+            progress_token=lambda _stage: None,
+            timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
+        )
+
+        watchdog.observe(_event(ProgressStatus.STARTED))
+        self.now[0] = 30
+        _ManualTimer.instances[0].fire()
+
+        self.assertEqual(watchdog.expiry.reason, "stage-ceiling")
 
 
 if __name__ == "__main__":

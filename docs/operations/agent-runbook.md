@@ -308,6 +308,45 @@ therefore an infrastructure failure, not evidence that its compiler, recipe or
 Ghidra analysis is pathological; preserve and requeue it only through the
 guarded recovery transition after the writer contention is removed.
 
+### Protobuf/MIPS object-level recovery
+
+Do not classify every long Protobuf/MIPS cell as pathological. Compile the
+exact reviewed cell without Java and retain its content-addressed object set:
+
+```sh
+uv run python scripts/prepare_fid_objects.py --project-root . \
+  --width-batch batches/c-malware-priority-native-v1.toml \
+  --library protobuf@36.1 --route <route-id> --treatment <treatment-id> \
+  --output var/diagnostics/<case-id>
+```
+
+Then run `scripts/fid_build_object_set_oracle.py` in a bounded process. Its
+atomic `fidb-object-analysis-progress.json` receipt identifies the object that
+was active at the timeout. Never infer the object from the last LSDA log line:
+that logger is deliberately rate-limited and is not a progress protocol.
+
+The retained evidence in
+`benchmarks/protobuf-mips-object-recovery-2026-09-11.toml` distinguishes two
+classes. Six O0 `0002-parser.cc.o` objects and two O2 `descriptor.cc.o` objects
+did not converge under the canonical GCC exception analyzer, but completed
+under the existing analyzer-disabled fallback. That fallback is selected only
+when library, exact route, treatment, artifact shape and object SHA-256 all
+match an enabled `object_override` in `performance/fid-build-analysis.toml`.
+The cell seal records the rule, digest, fallback policy and reason. If the
+reviewed digest is absent from the submitted object set, execution fails
+closed; do not broaden a digest override to a route or whole library.
+
+Four optimized MIPS little-endian sets that had been quarantined completed all
+86 objects canonically in 300–364 seconds when isolated. Their problem was the
+coarse total-stage deadline under contention, not the analyzer policy. For the
+diagnostic-enabled Protobuf/MIPS path, the watchdog therefore uses the atomic
+object receipt as a liveness signal: advancing cells may exceed the one-hour
+stage ceiling, while 600 seconds without a changed receipt triggers clean
+cancellation, worker recycle and pathological quarantine. A stage that never
+produces a receipt retains the original absolute one-hour ceiling. This keeps
+ordinary routes and pre-analysis failures bounded without granting unlimited
+runtime.
+
 ## Queue transitions and recovery
 
 Pause first, disarm second, then verify no leases or active workers before

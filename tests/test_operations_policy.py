@@ -167,6 +167,36 @@ class OperationsPolicyTests(unittest.TestCase):
                 },
                 "stage must be one of",
             ),
+            (
+                {
+                    "watchdog": {
+                        "enabled": True,
+                        "stages": [
+                            {
+                                "stage": "compile",
+                                "ceiling_seconds": 60,
+                                "progress_stall_seconds": 30,
+                            }
+                        ],
+                    }
+                },
+                "supported only for ghidra-import-analysis",
+            ),
+            (
+                {
+                    "watchdog": {
+                        "enabled": True,
+                        "stages": [
+                            {
+                                "stage": "ghidra-import-analysis",
+                                "ceiling_seconds": 60,
+                                "progress_stall_seconds": 61,
+                            }
+                        ],
+                    }
+                },
+                "must be 1-ceiling_seconds",
+            ),
         )
         for document, message in cases:
             with self.subTest(message=message):
@@ -183,6 +213,7 @@ class OperationsPolicyTests(unittest.TestCase):
                         {
                             "stage": "ghidra-import-analysis",
                             "ceiling_seconds": 3600,
+                            "progress_stall_seconds": 600,
                         },
                         {"stage": "compile", "ceiling_seconds": 7200},
                     ],
@@ -193,6 +224,10 @@ class OperationsPolicyTests(unittest.TestCase):
 
         self.assertTrue(policy.enabled)
         self.assertEqual(policy.ceiling_for("ghidra-import-analysis"), 3600)
+        self.assertEqual(
+            policy.stage_policy_for("ghidra-import-analysis").progress_stall_seconds,
+            600,
+        )
         self.assertEqual(policy.ceiling_for("compile"), 7200)
         self.assertIsNone(policy.ceiling_for("publication"))
         self.assertEqual(
@@ -200,6 +235,7 @@ class OperationsPolicyTests(unittest.TestCase):
             {
                 "stage": "ghidra-import-analysis",
                 "ceiling_seconds": 3600,
+                "progress_stall_seconds": 600,
             },
         )
 

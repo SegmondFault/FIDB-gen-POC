@@ -380,12 +380,16 @@ class NotificationPolicy:
 class StageCeiling:
     stage: str
     ceiling_seconds: int
+    progress_stall_seconds: int | None = None
 
     def document(self) -> dict[str, object]:
-        return {
+        document: dict[str, object] = {
             "stage": self.stage,
             "ceiling_seconds": self.ceiling_seconds,
         }
+        if self.progress_stall_seconds is not None:
+            document["progress_stall_seconds"] = self.progress_stall_seconds
+        return document
 
 
 @dataclass(frozen=True)
@@ -397,13 +401,13 @@ class StageWatchdogPolicy:
     stages: tuple[StageCeiling, ...] = ()
 
     def ceiling_for(self, stage: str | CellStage) -> int | None:
+        ceiling = self.stage_policy_for(stage)
+        return ceiling.ceiling_seconds if ceiling is not None else None
+
+    def stage_policy_for(self, stage: str | CellStage) -> StageCeiling | None:
         name = stage.value if isinstance(stage, CellStage) else stage
         return next(
-            (
-                ceiling.ceiling_seconds
-                for ceiling in self.stages
-                if ceiling.stage == name
-            ),
+            (ceiling for ceiling in self.stages if ceiling.stage == name),
             None,
         )
 
@@ -720,7 +724,11 @@ def load_operations_policy(
         context = f"watchdog stages[{index}]"
         if not isinstance(row, dict):
             raise ValueError(f"{context} must be a table")
-        _only_keys(row, {"stage", "ceiling_seconds"}, context)
+        _only_keys(
+            row,
+            {"stage", "ceiling_seconds", "progress_stall_seconds"},
+            context,
+        )
         stage = row.get("stage")
         if not isinstance(stage, str) or stage not in known_stages:
             raise ValueError(f"{context} stage must be one of {sorted(known_stages)}")
@@ -734,7 +742,26 @@ def load_operations_policy(
             or not 1 <= ceiling_seconds <= 86_400
         ):
             raise ValueError(f"{context} ceiling_seconds must be 1-86400")
-        stage_ceilings.append(StageCeiling(stage, ceiling_seconds))
+        progress_stall_seconds = row.get("progress_stall_seconds")
+        if progress_stall_seconds is not None and (
+            isinstance(progress_stall_seconds, bool)
+            or not isinstance(progress_stall_seconds, int)
+            or not 1 <= progress_stall_seconds <= ceiling_seconds
+        ):
+            raise ValueError(
+                f"{context} progress_stall_seconds must be 1-ceiling_seconds"
+            )
+        if (
+            progress_stall_seconds is not None
+            and stage != CellStage.GHIDRA_IMPORT_ANALYSIS.value
+        ):
+            raise ValueError(
+                f"{context} progress_stall_seconds is supported only for "
+                f"{CellStage.GHIDRA_IMPORT_ANALYSIS.value}"
+            )
+        stage_ceilings.append(
+            StageCeiling(stage, ceiling_seconds, progress_stall_seconds)
+        )
     if watchdog_enabled and not stage_ceilings:
         raise ValueError("enabled watchdog requires at least one stage ceiling")
     watchdog = StageWatchdogPolicy(

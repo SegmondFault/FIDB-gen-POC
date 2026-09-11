@@ -1167,7 +1167,9 @@ def _write_watchdog_evidence(
         "attempt_number": int(lease["attempt_number"]),
         "lease_generation": int(lease["lease_generation"]),
         "stage": expiry.stage,
+        "reason": expiry.reason,
         "ceiling_seconds": expiry.ceiling_seconds,
+        "progress_stall_seconds": expiry.progress_stall_seconds,
         "cancel_grace_seconds": expiry.cancel_grace_seconds,
         "cancellation_requested": expiry.cancellation_requested,
         "cancellation_error": expiry.cancellation_error,
@@ -1190,6 +1192,29 @@ def _write_watchdog_evidence(
     finally:
         temporary.unlink(missing_ok=True)
     return target
+
+
+def _fid_object_progress_token(staging: Path, stage: str) -> str | None:
+    """Return a stable token for an atomically written Ghidra object receipt."""
+
+    if stage != CellStage.GHIDRA_IMPORT_ANALYSIS.value or not staging.is_dir():
+        return None
+    receipts = sorted(staging.rglob("fidb-object-analysis-progress.json"))
+    safe_receipts = [
+        path for path in receipts if path.is_file() and not path.is_symlink()
+    ]
+    if not safe_receipts:
+        return None
+    try:
+        digest = hashlib.sha256()
+        for path in safe_receipts:
+            digest.update(str(path.relative_to(staging)).encode("utf-8"))
+            digest.update(b"\0")
+            digest.update(path.read_bytes())
+            digest.update(b"\0")
+        return digest.hexdigest()
+    except OSError:
+        return None
 
 
 def _terminate_pathological_worker() -> None:
@@ -1307,6 +1332,7 @@ def _execute_claim(
             notifications,
             expiry,
         ),
+        progress_token=lambda stage: _fid_object_progress_token(staging, stage),
     )
 
     def progress(event: ProgressEvent) -> None:

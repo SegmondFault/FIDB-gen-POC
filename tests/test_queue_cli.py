@@ -22,6 +22,7 @@ from fidb_poc.queue_cli import (
     _RETENTION_RECYCLED_SESSION,
     _RETENTION_RECYCLED_WORKER,
     _durably_publish,
+    _fid_object_progress_token,
     _hard_timeout_claim,
     _maybe_post_drain_maintenance,
     _park_recycled_terminal_worker,
@@ -787,6 +788,26 @@ finish_started_batch = true
         self.assertTrue(all(not part.startswith(".") for part in relative.parts))
         self.assertEqual(final.name, "attempt-1")
 
+    def test_fid_object_progress_token_changes_with_atomic_receipt(self) -> None:
+        staging = self.directory / "attempt"
+        receipt = staging / "work/ghidra/fidb-object-analysis-progress.json"
+        receipt.parent.mkdir(parents=True)
+
+        self.assertIsNone(
+            _fid_object_progress_token(staging, CellStage.COMPILE.value)
+        )
+        receipt.write_text('{"position":1}\n', encoding="utf-8")
+        first = _fid_object_progress_token(
+            staging, CellStage.GHIDRA_IMPORT_ANALYSIS.value
+        )
+        receipt.write_text('{"position":2}\n', encoding="utf-8")
+        second = _fid_object_progress_token(
+            staging, CellStage.GHIDRA_IMPORT_ANALYSIS.value
+        )
+
+        self.assertIsNotNone(first)
+        self.assertNotEqual(first, second)
+
     def test_hard_stage_timeout_preserves_evidence_and_quarantines_without_retry(
         self,
     ) -> None:
@@ -821,7 +842,9 @@ finish_started_batch = true
             (staging / "stage-watchdog-timeout.json").read_text(encoding="utf-8")
         )
         self.assertEqual(marker["stage"], "ghidra-import-analysis")
+        self.assertEqual(marker["reason"], "stage-ceiling")
         self.assertEqual(marker["ceiling_seconds"], 3600)
+        self.assertIsNone(marker["progress_stall_seconds"])
         with Coordinator(self.database, self.project_root) as coordinator:
             status = coordinator.status()
             job = coordinator.get_job(str(lease["job_id"]))

@@ -211,6 +211,12 @@ class AutoBatchBuilderTests(unittest.TestCase):
         self.assertTrue(policy.watchdog.enabled)
         self.assertEqual(policy.watchdog.cancel_grace_seconds, 30)
         self.assertEqual(policy.watchdog.ceiling_for("ghidra-import-analysis"), 3600)
+        self.assertEqual(
+            policy.watchdog.stage_policy_for(
+                "ghidra-import-analysis"
+            ).progress_stall_seconds,
+            600,
+        )
 
     def test_generated_plan_carries_the_current_qualification_seal(self):
         chunk = {
