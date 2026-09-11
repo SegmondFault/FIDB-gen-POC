@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from fidb_poc.config import load_configuration, select_configuration
@@ -30,7 +31,7 @@ class FidBuildPolicyTests(unittest.TestCase):
         path = root / "performance/fid-build-analysis.toml"
         path.parent.mkdir(parents=True)
         path.write_text(
-            'schema_version = "fidb-fid-build-policy/v2"\n'
+            'schema_version = "fidb-fid-build-policy/v3"\n'
             'default_analysis_policy = "ghidra-fid-safe-analysis-v1"\n'
             'default_diagnostic_policy = "ghidra-default-diagnostics-v1"\n\n'
             "[[rule]]\n"
@@ -49,7 +50,9 @@ class FidBuildPolicyTests(unittest.TestCase):
             'routes = ["linux-mips32-be-gcc"]\n'
             'treatments = ["optimization_o0"]\n'
             'artifact_shapes = ["static-archive-members"]\n'
-            f'object_sha256 = "{"0" * 64}"\n'
+            f'source_sha256 = "{self.configuration.libraries[0].sha256}"\n'
+            'object_name = "0002-parser.cc.o"\n'
+            f'observed_object_sha256s = ["{"0" * 64}"]\n'
             "analysis_policy = "
             '"ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"\n'
             'reason = "test-only disabled object override"\n',
@@ -123,8 +126,8 @@ class FidBuildPolicyTests(unittest.TestCase):
         )
         self.assertEqual(len(selection.object_overrides), 1)
         self.assertEqual(
-            selection.object_overrides[0].object_sha256,
-            "8aad3e0f63c07c092f4b032c64d85ade0bcaa813896c1eb117be1e7de378bb3d",
+            selection.object_overrides[0].object_name,
+            "0002-parser.cc.o",
         )
 
     def test_checked_in_object_override_is_treatment_specific(self):
@@ -142,6 +145,16 @@ class FidBuildPolicyTests(unittest.TestCase):
             configuration.libraries[0],
             configuration.routes[0],
             configuration.treatments[0],
+        )
+
+        self.assertEqual(selection.object_overrides, ())
+
+    def test_object_override_is_bound_to_the_pinned_source_digest(self):
+        authority = load_fid_build_policy(self.project_root)
+        selection = authority.select(
+            replace(self.configuration.libraries[0], sha256="0" * 64),
+            self.configuration.routes[0],
+            self.configuration.treatments[0],
         )
 
         self.assertEqual(selection.object_overrides, ())
@@ -165,8 +178,8 @@ class FidBuildPolicyTests(unittest.TestCase):
 
         self.assertEqual(len(selection.object_overrides), 1)
         self.assertEqual(
-            selection.object_overrides[0].object_sha256,
-            "d20fbc8b4fbd7497e9ea8260cd03f9101a579e9fb3709824e52596fa6992d83c",
+            selection.object_overrides[0].object_name,
+            "descriptor.cc.o",
         )
 
 

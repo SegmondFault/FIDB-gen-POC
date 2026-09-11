@@ -7,7 +7,7 @@ import hashlib
 from pathlib import Path
 import tomllib
 
-from .config import Library, Route, Treatment
+from .config import Library, Route, SAFE_PATH_COMPONENT, Treatment
 from .validation_analysis import (
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
@@ -15,7 +15,7 @@ from .validation_analysis import (
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
 
-SCHEMA = "fidb-fid-build-policy/v2"
+SCHEMA = "fidb-fid-build-policy/v3"
 DEFAULT_PATH = Path("performance/fid-build-analysis.toml")
 _TOP_LEVEL_FIELDS = {
     "schema_version",
@@ -40,7 +40,9 @@ _OBJECT_OVERRIDE_FIELDS = {
     "routes",
     "treatments",
     "artifact_shapes",
-    "object_sha256",
+    "source_sha256",
+    "object_name",
+    "observed_object_sha256s",
     "analysis_policy",
     "reason",
 }
@@ -81,7 +83,9 @@ class FidBuildObjectOverride:
     routes: tuple[str, ...]
     treatments: tuple[str, ...]
     artifact_shapes: tuple[str, ...]
-    object_sha256: str
+    source_sha256: str
+    object_name: str
+    observed_object_sha256s: tuple[str, ...]
     analysis_policy: str
     reason: str
 
@@ -89,6 +93,7 @@ class FidBuildObjectOverride:
         return (
             self.enabled
             and (library.name in self.libraries or library.identifier in self.libraries)
+            and library.sha256 == self.source_sha256
             and route.id in self.routes
             and treatment.id in self.treatments
             and treatment.artifact_shape in self.artifact_shapes
@@ -132,10 +137,10 @@ class FidBuildPolicyAuthority:
             for override in self.object_overrides
             if override.matches(library, route, treatment)
         )
-        digests = [override.object_sha256 for override in object_overrides]
-        if len(set(digests)) != len(digests):
+        names = [override.object_name for override in object_overrides]
+        if len(set(names)) != len(names):
             raise ValueError(
-                "multiple FID-build object overrides match the same digest for "
+                "multiple FID-build object overrides match the same object name for "
                 f"{library.identifier}/{route.id}/{treatment.id}"
             )
         return FidBuildPolicySelection(
@@ -250,12 +255,30 @@ def load_fid_build_policy(
             raise ValueError(
                 f"FID-build object override {identifier} enabled must be boolean"
             )
-        digest = str(row["object_sha256"])
-        if len(digest) != 64 or any(
-            character not in "0123456789abcdef" for character in digest
+        source_digest = str(row["source_sha256"])
+        if len(source_digest) != 64 or any(
+            character not in "0123456789abcdef" for character in source_digest
         ):
             raise ValueError(
-                f"FID-build object override {identifier} has an invalid SHA-256"
+                f"FID-build object override {identifier} has an invalid source SHA-256"
+            )
+        object_name = str(row["object_name"])
+        if SAFE_PATH_COMPONENT.fullmatch(object_name) is None:
+            raise ValueError(
+                f"FID-build object override {identifier} object_name must be a safe "
+                "path component"
+            )
+        observed_digests = _strings(
+            row["observed_object_sha256s"],
+            f"object override {identifier} observed_object_sha256s",
+        )
+        if any(
+            len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest)
+            for digest in observed_digests
+        ):
+            raise ValueError(
+                f"FID-build object override {identifier} has an invalid observed SHA-256"
             )
         reason = str(row["reason"]).strip()
         if not reason:
@@ -278,7 +301,9 @@ def load_fid_build_policy(
                     row["artifact_shapes"],
                     f"object override {identifier} artifact_shapes",
                 ),
-                object_sha256=digest,
+                source_sha256=source_digest,
+                object_name=object_name,
+                observed_object_sha256s=observed_digests,
                 analysis_policy=_validate_policy(
                     row["analysis_policy"], _ANALYSIS_POLICIES, "analysis policy"
                 ),

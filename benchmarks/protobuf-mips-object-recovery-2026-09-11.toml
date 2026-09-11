@@ -4,8 +4,15 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except eight exact content-addressed Protobuf/MIPS objects whose GCC exception analysis did not converge. Apply the existing analyzer-disable fallback only to those digests, and preserve its identity in each cell seal. Treat four optimized quarantine records as healthy retries after their complete canonical object sets finished."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the eight fallbacks. The alternative is to omit the object entirely. The object digest, route, treatment, fallback policy and reason remain explicit provenance; every other object retains canonical analysis."
+decision = "Use the canonical FID analysis policy for every object except eight exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests and fallback identity in each cell seal. Treat four optimized quarantine records as healthy retries after their complete canonical object sets finished."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the eight fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis."
+
+[selector_canary]
+first_runtime_result = "failed_closed"
+reason = "raw object SHA-256 changed when the absolute staging root changed"
+stable_identity = "source_sha256 + route + treatment + artifact_shape + extracted_member_name"
+observed_mips_be_gcc14_o0_parser_sha256 = "6f1031c7bb2951b16962e74cebb0b4607005fe79f66bb52b290cabf7bc7a87f6"
+observed_mips_le_gcc12_o2_descriptor_sha256 = "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a"
 
 [diagnostic]
 compile_only_tool = "scripts/prepare_fid_objects.py"

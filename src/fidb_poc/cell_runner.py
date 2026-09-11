@@ -1131,7 +1131,7 @@ def _native_outputs(
         selection.analysis_policy,
         selection.diagnostic_policy,
         {
-            override.object_sha256: override.analysis_policy
+            override.object_name: override.analysis_policy
             for override in selection.object_overrides
         },
     ):
@@ -1203,7 +1203,11 @@ def _native_outputs(
             "object_overrides": [
                 {
                     "rule": override.id,
-                    "object_sha256": override.object_sha256,
+                    "source_sha256": override.source_sha256,
+                    "object_name": override.object_name,
+                    "observed_object_sha256s": list(
+                        override.observed_object_sha256s
+                    ),
                     "analysis_policy": override.analysis_policy,
                     "reason": override.reason,
                 }

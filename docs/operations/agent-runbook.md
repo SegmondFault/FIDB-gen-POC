@@ -329,12 +329,16 @@ The retained evidence in
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml` distinguishes two
 classes. Six O0 `0002-parser.cc.o` objects and two O2 `descriptor.cc.o` objects
 did not converge under the canonical GCC exception analyzer, but completed
-under the existing analyzer-disabled fallback. That fallback is selected only
-when library, exact route, treatment, artifact shape and object SHA-256 all
-match an enabled `object_override` in `performance/fid-build-analysis.toml`.
-The cell seal records the rule, digest, fallback policy and reason. If the
-reviewed digest is absent from the submitted object set, execution fails
-closed; do not broaden a digest override to a route or whole library.
+under the existing analyzer-disabled fallback. The first runtime canary proved
+that raw object SHA-256 is not a stable selector: Protobuf embeds the absolute
+staging root in these relocatable objects, so equivalent rebuilds have different
+byte digests. The fallback is therefore selected only when the pinned source
+SHA-256, exact route, treatment, artifact shape and collision-resolved archive
+member name all match an enabled `object_override` in
+`performance/fid-build-analysis.toml`. The cell seal records that logical
+identity, the observed raw digests, fallback policy and reason. A missing or
+ambiguous member name fails closed; do not broaden an override to a route or
+whole library.
 
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the

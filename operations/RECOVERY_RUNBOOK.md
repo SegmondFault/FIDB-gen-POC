@@ -127,7 +127,7 @@ These are regression boundaries, not generic workarounds:
 | Twenty simultaneous worst-shape cells could exceed 94 GiB despite a twenty-worker profile ceiling | Recovery used 14 active services; the queue profile remains a ceiling, not an instruction to start every unit |
 | Drained workers retained embedded JVM memory | Post-drain retention recycles each worker once, records pre/post RSS and JVM state, then parks the fresh process until durable work returns |
 | A single nghttp2 recovery reached configure correctly but its lease heartbeat lost a transient SQLite write race | Heartbeats retry only SQLite `BUSY`/`LOCKED` contention for a bounded fraction of the lease; other database errors remain terminal |
-| Protobuf/MIPS O0 parser and O2 descriptor objects stopped making progress in GCC exception analysis | Compile once with `prepare_fid_objects.py`, isolate the exact object with the object-set oracle, and apply the reviewed fallback only to its library/route/treatment/shape/SHA-256 identity; eight exact overrides are retained in the FID policy authority |
+| Protobuf/MIPS O0 parser and O2 descriptor objects stopped making progress in GCC exception analysis | Compile once with `prepare_fid_objects.py`, isolate the exact object with the object-set oracle, and apply the reviewed fallback only to its pinned source/route/treatment/shape/member-name identity; raw SHA-256 remains observed evidence because staging paths make it rebuild-dependent |
 | Four optimized Protobuf/MIPS cells were quarantined despite advancing through their object sets | The LSDA diagnostic path emits an atomic object-progress receipt; its watchdog permits continued progress beyond the total ceiling but quarantines a 600-second object stall. Paths without a receipt retain the absolute ceiling |
 
 The six-cell runtime canary is
@@ -146,9 +146,10 @@ running worker does not acquire that fix from the worktree.
 
 The Protobuf/MIPS diagnostic record is
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml`. It records the
-eight non-converging object digests and the four complete canonical optimized
-sets. Treat this evidence as the minimum scope of the exception, not as a list
-of routes on which the GCC exception analyzer may be disabled wholesale.
+eight non-converging logical objects, their observed raw digests, the failed
+raw-digest selector canary and the four complete canonical optimized sets.
+Treat this evidence as the minimum scope of the exception, not as a list of
+routes on which the GCC exception analyzer may be disabled wholesale.
 
 ## Worker-unit verification
 

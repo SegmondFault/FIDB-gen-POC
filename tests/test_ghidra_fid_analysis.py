@@ -94,11 +94,11 @@ class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
     def test_fid_build_policy_context_restores_nested_policy(self):
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
         with ghidra_fid_module.fid_build_policy_context(
-            "analysis-a", "logging-a", {"a" * 64: "object-a"}
+            "analysis-a", "logging-a", {"one.o": "object-a"}
         ):
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a", {"a" * 64: "object-a"}),
+                ("analysis-a", "logging-a", {"one.o": "object-a"}),
             )
             with ghidra_fid_module.fid_build_policy_context("analysis-b", "logging-b"):
                 self.assertEqual(
@@ -107,9 +107,31 @@ class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
                 )
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a", {"a" * 64: "object-a"}),
+                ("analysis-a", "logging-a", {"one.o": "object-a"}),
             )
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
+
+    def test_object_override_matches_one_logical_member_name(self):
+        one = Path("objects/one.o")
+        two = Path("objects/two.o")
+
+        self.assertEqual(
+            ghidra_fid_module._match_object_analysis_overrides(
+                [one, two], {"two.o": "fallback"}
+            ),
+            {two: "fallback"},
+        )
+
+    def test_object_override_rejects_missing_or_ambiguous_member_name(self):
+        with self.assertRaisesRegex(ValueError, "did not match"):
+            ghidra_fid_module._match_object_analysis_overrides(
+                [Path("objects/one.o")], {"two.o": "fallback"}
+            )
+        with self.assertRaisesRegex(ValueError, "not unique"):
+            ghidra_fid_module._match_object_analysis_overrides(
+                [Path("first/one.o"), Path("second/one.o")],
+                {"one.o": "fallback"},
+            )
 
     def test_lsda_limiter_bounds_only_the_pathological_error_source(self):
         now = [100.0]

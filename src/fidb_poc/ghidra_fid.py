@@ -47,6 +47,29 @@ TimingFactory = Callable[
 ]
 
 
+def _match_object_analysis_overrides(
+    objects: list[Path], overrides: Mapping[str, str]
+) -> dict[Path, str]:
+    """Resolve reviewed logical member names to one exact submitted object each."""
+
+    object_names = [obj.name for obj in objects]
+    duplicate_names = sorted(
+        name for name in set(object_names) if object_names.count(name) > 1
+    )
+    if duplicate_names and any(name in overrides for name in duplicate_names):
+        raise ValueError(
+            "reviewed FID object override names were not unique in the submitted "
+            "object set: " + ", ".join(duplicate_names)
+        )
+    missing_overrides = set(overrides) - set(object_names)
+    if missing_overrides:
+        raise ValueError(
+            "reviewed FID object override names did not match the submitted object set: "
+            + ", ".join(sorted(missing_overrides))
+        )
+    return {obj: overrides[obj.name] for obj in objects if obj.name in overrides}
+
+
 @contextmanager
 def fid_build_policy_context(
     analysis_policy: str,
@@ -466,12 +489,9 @@ def build_library_fidb(
         for obj in objects:
             with obj.open("rb") as stream:
                 object_digests[obj] = hashlib.file_digest(stream, "sha256").hexdigest()
-    missing_overrides = set(object_overrides) - set(object_digests.values())
-    if missing_overrides:
-        raise ValueError(
-            "reviewed FID object overrides did not match the submitted object set: "
-            + ", ".join(sorted(missing_overrides))
-        )
+    matched_object_overrides = _match_object_analysis_overrides(
+        objects, object_overrides
+    )
 
     with pyghidra.open_project(project_dir, project_name, create=True) as project:
         with (
@@ -496,7 +516,7 @@ def build_library_fidb(
                 object_sha256 = object_digests.get(obj)
                 object_policy = analysis_policy
                 if object_overrides:
-                    object_policy = object_overrides.get(object_sha256, analysis_policy)
+                    object_policy = matched_object_overrides.get(obj, analysis_policy)
                 if object_policy != analysis_policy:
                     applied_overrides.append(
                         {
