@@ -1217,6 +1217,27 @@ def _fid_object_progress_token(staging: Path, stage: str) -> str | None:
         return None
 
 
+def _fid_object_progress_stall_seconds(staging: Path, stage: str) -> int | None:
+    """Read an exact object's reviewed stall allowance from its live receipt."""
+
+    if stage != CellStage.GHIDRA_IMPORT_ANALYSIS.value or not staging.is_dir():
+        return None
+    receipts = sorted(staging.rglob("fidb-object-analysis-progress.json"))
+    safe_receipts = [
+        path for path in receipts if path.is_file() and not path.is_symlink()
+    ]
+    if len(safe_receipts) != 1:
+        return None
+    try:
+        document = json.loads(safe_receipts[0].read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    value = document.get("progress_stall_seconds")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return None
+    return value
+
+
 def _terminate_pathological_worker() -> None:
     """Exit abnormally so the service supervisor replaces only this worker."""
 
@@ -1333,6 +1354,9 @@ def _execute_claim(
             expiry,
         ),
         progress_token=lambda stage: _fid_object_progress_token(staging, stage),
+        progress_stall_override=lambda stage: _fid_object_progress_stall_seconds(
+            staging, stage
+        ),
     )
 
     def progress(event: ProgressEvent) -> None:

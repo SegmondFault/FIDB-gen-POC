@@ -170,6 +170,40 @@ class StageWatchdogTests(unittest.TestCase):
 
         self.assertEqual(watchdog.expiry.reason, "stage-ceiling")
 
+    def test_exact_object_can_extend_only_its_progress_stall_boundary(self) -> None:
+        tokens = [None]
+        object_stall = [None]
+        policy = StageWatchdogPolicy(
+            enabled=True,
+            cancel_grace_seconds=7,
+            stages=(StageCeiling("ghidra-import-analysis", 40, 10),),
+        )
+        watchdog = StageWatchdog(
+            policy,
+            cancel_stage=lambda _stage: True,
+            hard_timeout=lambda _expiry: None,
+            progress_token=lambda _stage: tokens[0],
+            progress_stall_override=lambda _stage: object_stall[0],
+            timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
+        )
+
+        watchdog.observe(_event(ProgressStatus.STARTED))
+        tokens[0] = "large-object"
+        object_stall[0] = 25
+        self.now[0] = 10
+        _ManualTimer.instances[0].fire()
+        self.now[0] = 34
+        _ManualTimer.instances[1].fire()
+
+        self.assertIsNone(watchdog.expiry)
+        self.now[0] = 35
+        _ManualTimer.instances[2].fire()
+
+        self.assertEqual(watchdog.expiry.reason, "progress-stall")
+        self.assertEqual(watchdog.expiry.progress_stall_seconds, 25)
+        self.assertIn("25s stall boundary", watchdog.expiry.message)
+
 
 if __name__ == "__main__":
     unittest.main()

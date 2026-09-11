@@ -15,7 +15,7 @@ from .validation_analysis import (
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
 
-SCHEMA = "fidb-fid-build-policy/v3"
+SCHEMA = "fidb-fid-build-policy/v4"
 DEFAULT_PATH = Path("performance/fid-build-analysis.toml")
 _TOP_LEVEL_FIELDS = {
     "schema_version",
@@ -44,6 +44,7 @@ _OBJECT_OVERRIDE_FIELDS = {
     "object_name",
     "observed_object_sha256s",
     "analysis_policy",
+    "progress_stall_seconds",
     "reason",
 }
 _ANALYSIS_POLICIES = {
@@ -87,6 +88,7 @@ class FidBuildObjectOverride:
     object_name: str
     observed_object_sha256s: tuple[str, ...]
     analysis_policy: str
+    progress_stall_seconds: int
     reason: str
 
     def matches(self, library: Library, route: Route, treatment: Treatment) -> bool:
@@ -171,6 +173,14 @@ def _validate_policy(value: object, allowed: set[str], field: str) -> str:
     if policy not in allowed:
         raise ValueError(f"unsupported FID-build {field}: {policy}")
     return policy
+
+
+def _bounded_integer(value: object, field: str, *, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"FID-build policy {field} must be an integer")
+    if not minimum <= value <= maximum:
+        raise ValueError(f"FID-build policy {field} must be {minimum}-{maximum}")
+    return value
 
 
 def load_fid_build_policy(
@@ -306,6 +316,12 @@ def load_fid_build_policy(
                 observed_object_sha256s=observed_digests,
                 analysis_policy=_validate_policy(
                     row["analysis_policy"], _ANALYSIS_POLICIES, "analysis policy"
+                ),
+                progress_stall_seconds=_bounded_integer(
+                    row["progress_stall_seconds"],
+                    f"object override {identifier} progress_stall_seconds",
+                    minimum=1,
+                    maximum=3600,
                 ),
                 reason=reason,
             )

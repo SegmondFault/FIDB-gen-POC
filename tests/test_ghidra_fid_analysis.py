@@ -94,20 +94,33 @@ class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
     def test_fid_build_policy_context_restores_nested_policy(self):
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
         with ghidra_fid_module.fid_build_policy_context(
-            "analysis-a", "logging-a", {"one.o": "object-a"}
+            "analysis-a",
+            "logging-a",
+            {"one.o": "object-a"},
+            {"one.o": 1500},
         ):
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a", {"one.o": "object-a"}),
+                (
+                    "analysis-a",
+                    "logging-a",
+                    {"one.o": "object-a"},
+                    {"one.o": 1500},
+                ),
             )
             with ghidra_fid_module.fid_build_policy_context("analysis-b", "logging-b"):
                 self.assertEqual(
                     ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                    ("analysis-b", "logging-b", {}),
+                    ("analysis-b", "logging-b", {}, {}),
                 )
             self.assertEqual(
                 ghidra_fid_module._ACTIVE_FID_BUILD_POLICY,
-                ("analysis-a", "logging-a", {"one.o": "object-a"}),
+                (
+                    "analysis-a",
+                    "logging-a",
+                    {"one.o": "object-a"},
+                    {"one.o": 1500},
+                ),
             )
         self.assertIsNone(ghidra_fid_module._ACTIVE_FID_BUILD_POLICY)
 

@@ -1134,6 +1134,10 @@ def _native_outputs(
             override.object_name: override.analysis_policy
             for override in selection.object_overrides
         },
+        {
+            override.object_name: override.progress_stall_seconds
+            for override in selection.object_overrides
+        },
     ):
         manifest = pipeline.execute(
             configuration,
@@ -1205,10 +1209,9 @@ def _native_outputs(
                     "rule": override.id,
                     "source_sha256": override.source_sha256,
                     "object_name": override.object_name,
-                    "observed_object_sha256s": list(
-                        override.observed_object_sha256s
-                    ),
+                    "observed_object_sha256s": list(override.observed_object_sha256s),
                     "analysis_policy": override.analysis_policy,
+                    "progress_stall_seconds": override.progress_stall_seconds,
                     "reason": override.reason,
                 }
                 for override in selection.object_overrides

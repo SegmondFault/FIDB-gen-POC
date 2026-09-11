@@ -21,6 +21,7 @@ class _Timer(Protocol):
 
 TimerFactory = Callable[[float, Callable[[], None]], _Timer]
 ProgressToken = Callable[[str], str | None]
+ProgressStallOverride = Callable[[str], int | None]
 Clock = Callable[[], float]
 
 
@@ -65,6 +66,7 @@ class StageWatchdog:
         cancel_stage: Callable[[str], bool],
         hard_timeout: Callable[[WatchdogExpiry], None],
         progress_token: ProgressToken | None = None,
+        progress_stall_override: ProgressStallOverride | None = None,
         timer_factory: TimerFactory = threading.Timer,
         clock: Clock = time.monotonic,
     ) -> None:
@@ -72,6 +74,7 @@ class StageWatchdog:
         self.cancel_stage = cancel_stage
         self.hard_timeout = hard_timeout
         self.progress_token = progress_token or (lambda _stage: None)
+        self.progress_stall_override = progress_stall_override or (lambda _stage: None)
         self.timer_factory = timer_factory
         self.clock = clock
         self._lock = threading.Lock()
@@ -153,6 +156,19 @@ class StageWatchdog:
         except Exception:
             return None
 
+    def _progress_stall_seconds(
+        self, stage: str, stage_policy: StageCeiling
+    ) -> int | None:
+        try:
+            override = self.progress_stall_override(stage)
+        except Exception:
+            override = None
+        if override is None:
+            return stage_policy.progress_stall_seconds
+        if isinstance(override, bool) or not isinstance(override, int) or override < 1:
+            return stage_policy.progress_stall_seconds
+        return min(override, stage_policy.ceiling_seconds)
+
     def _check(self, stage: str) -> None:
         token = self._read_progress_token(stage)
         now = self.clock()
@@ -170,12 +186,11 @@ class StageWatchdog:
                 self._last_progress_at = now
                 self._progress_seen = True
                 last_progress_at = now
-            if self._progress_seen and stage_policy.progress_stall_seconds is not None:
-                expired = now - last_progress_at >= stage_policy.progress_stall_seconds
+            progress_stall_seconds = self._progress_stall_seconds(stage, stage_policy)
+            if self._progress_seen and progress_stall_seconds is not None:
+                expired = now - last_progress_at >= progress_stall_seconds
                 reason = "progress-stall"
-                remaining = stage_policy.progress_stall_seconds - (
-                    now - last_progress_at
-                )
+                remaining = progress_stall_seconds - (now - last_progress_at)
             else:
                 expired = now - started_at >= stage_policy.ceiling_seconds
                 reason = "stage-ceiling"
@@ -190,9 +205,23 @@ class StageWatchdog:
         if timer is not None:
             timer.start()
             return
-        self._expire(stage, stage_policy, reason)
+        self._expire(
+            stage,
+            stage_policy,
+            reason,
+            progress_stall_seconds=(
+                progress_stall_seconds if reason == "progress-stall" else None
+            ),
+        )
 
-    def _expire(self, stage: str, stage_policy: StageCeiling, reason: str) -> None:
+    def _expire(
+        self,
+        stage: str,
+        stage_policy: StageCeiling,
+        reason: str,
+        *,
+        progress_stall_seconds: int | None = None,
+    ) -> None:
         with self._lock:
             if self._closed or self._stage != stage or self._expiry is not None:
                 return
@@ -209,7 +238,7 @@ class StageWatchdog:
             cancel_grace_seconds=self.policy.cancel_grace_seconds,
             cancellation_requested=cancellation_requested,
             reason=reason,
-            progress_stall_seconds=stage_policy.progress_stall_seconds,
+            progress_stall_seconds=progress_stall_seconds,
             cancellation_error=cancellation_error,
         )
         with self._lock:

@@ -31,7 +31,7 @@ class FidBuildPolicyTests(unittest.TestCase):
         path = root / "performance/fid-build-analysis.toml"
         path.parent.mkdir(parents=True)
         path.write_text(
-            'schema_version = "fidb-fid-build-policy/v3"\n'
+            'schema_version = "fidb-fid-build-policy/v4"\n'
             'default_analysis_policy = "ghidra-fid-safe-analysis-v1"\n'
             'default_diagnostic_policy = "ghidra-default-diagnostics-v1"\n\n'
             "[[rule]]\n"
@@ -55,6 +55,7 @@ class FidBuildPolicyTests(unittest.TestCase):
             f'observed_object_sha256s = ["{"0" * 64}"]\n'
             "analysis_policy = "
             '"ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"\n'
+            "progress_stall_seconds = 600\n"
             'reason = "test-only disabled object override"\n',
             encoding="utf-8",
         )
@@ -111,6 +112,20 @@ class FidBuildPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported"):
                 load_fid_build_policy(root)
 
+    def test_authority_rejects_unbounded_object_stall_allowance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = self._write_authority(root)
+            path.write_text(
+                path.read_text(encoding="utf-8").replace(
+                    "progress_stall_seconds = 600",
+                    "progress_stall_seconds = 3601",
+                ),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "must be 1-3600"):
+                load_fid_build_policy(root)
+
     def test_checked_in_authority_bounds_mips_logs_without_changing_analysis(self):
         authority = load_fid_build_policy(self.project_root)
         selection = authority.select(
@@ -126,8 +141,14 @@ class FidBuildPolicyTests(unittest.TestCase):
         )
         self.assertEqual(
             {item.object_name for item in selection.object_overrides},
-            {"0001-parser.cc.o", "0002-parser.cc.o"},
+            {"0001-parser.cc.o", "0002-parser.cc.o", "descriptor.cc.o"},
         )
+        descriptor = next(
+            item
+            for item in selection.object_overrides
+            if item.object_name == "descriptor.cc.o"
+        )
+        self.assertEqual(descriptor.progress_stall_seconds, 1500)
 
     def test_checked_in_object_override_is_treatment_specific(self):
         authority = load_fid_build_policy(self.project_root)

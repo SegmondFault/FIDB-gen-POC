@@ -351,16 +351,27 @@ identifies `0001-0001-parser.cc.o`; a bounded single-object fallback completed
 in 94.940 seconds with 2,390 semantic records. Treat collision-resolved
 `0001-parser.cc.o` and `0002-parser.cc.o` as separate identities.
 
+The same cell subsequently reached its 9,838,828-byte `descriptor.cc.o`.
+Canonical analysis stalled, while the exception-analyzer-disabled oracle
+completed in 1,139.421 seconds and retained 10,402 semantic records. This is a
+valid high-cost object, not disposable failure evidence. Its exact object
+override carries a reviewed 1,500-second progress-stall allowance. The active
+object receipt transmits that allowance to the watchdog and the cell seal
+records it; every other reviewed object retains 600 seconds. Never raise the
+queue-wide stall boundary to accommodate this member.
+
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the
 coarse total-stage deadline under contention, not the analyzer policy. For the
 diagnostic-enabled Protobuf/MIPS path, the watchdog therefore uses the atomic
 object receipt as a liveness signal: advancing cells may exceed the one-hour
-stage ceiling, while 600 seconds without a changed receipt triggers clean
-cancellation, worker recycle and pathological quarantine. A stage that never
-produces a receipt retains the original absolute one-hour ceiling. This keeps
-ordinary routes and pre-analysis failures bounded without granting unlimited
-runtime.
+stage ceiling, while the reviewed per-object stall boundary (normally 600
+seconds) triggers clean cancellation, worker recycle and pathological
+quarantine. A receipt may extend that boundary only through an exact
+source/route/treatment/artifact/member override, capped by the absolute stage
+ceiling. A stage that never produces a receipt retains the original absolute
+one-hour ceiling. This keeps ordinary routes and pre-analysis failures bounded
+without granting unlimited runtime.
 
 ## Queue transitions and recovery
 

@@ -22,6 +22,7 @@ from fidb_poc.queue_cli import (
     _RETENTION_RECYCLED_SESSION,
     _RETENTION_RECYCLED_WORKER,
     _durably_publish,
+    _fid_object_progress_stall_seconds,
     _fid_object_progress_token,
     _hard_timeout_claim,
     _maybe_post_drain_maintenance,
@@ -793,9 +794,7 @@ finish_started_batch = true
         receipt = staging / "work/ghidra/fidb-object-analysis-progress.json"
         receipt.parent.mkdir(parents=True)
 
-        self.assertIsNone(
-            _fid_object_progress_token(staging, CellStage.COMPILE.value)
-        )
+        self.assertIsNone(_fid_object_progress_token(staging, CellStage.COMPILE.value))
         receipt.write_text('{"position":1}\n', encoding="utf-8")
         first = _fid_object_progress_token(
             staging, CellStage.GHIDRA_IMPORT_ANALYSIS.value
@@ -807,6 +806,30 @@ finish_started_batch = true
 
         self.assertIsNotNone(first)
         self.assertNotEqual(first, second)
+
+    def test_fid_object_progress_stall_uses_only_one_valid_receipt(self) -> None:
+        staging = self.directory / "attempt"
+        receipt = staging / "work/ghidra/fidb-object-analysis-progress.json"
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text('{"progress_stall_seconds":1500}\n', encoding="utf-8")
+
+        self.assertEqual(
+            _fid_object_progress_stall_seconds(
+                staging, CellStage.GHIDRA_IMPORT_ANALYSIS.value
+            ),
+            1500,
+        )
+        self.assertIsNone(
+            _fid_object_progress_stall_seconds(staging, CellStage.COMPILE.value)
+        )
+        receipt.write_text(
+            '{"progress_stall_seconds":"unreviewed"}\n', encoding="utf-8"
+        )
+        self.assertIsNone(
+            _fid_object_progress_stall_seconds(
+                staging, CellStage.GHIDRA_IMPORT_ANALYSIS.value
+            )
+        )
 
     def test_hard_stage_timeout_preserves_evidence_and_quarantines_without_retry(
         self,

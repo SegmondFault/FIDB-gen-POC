@@ -1,4 +1,4 @@
-schema_version = "fidb-fid-build-policy/v3"
+schema_version = "fidb-fid-build-policy/v4"
 default_analysis_policy = "ghidra-fid-safe-analysis-v1"
 default_diagnostic_policy = "ghidra-default-diagnostics-v1"
 
@@ -31,6 +31,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0002-parser.cc.o"
 observed_object_sha256s = ["796607f1a9f3944bd13b7762f73ae054fab6b440a010632393b6ddfc3bb85964"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -44,6 +45,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0002-parser.cc.o"
 observed_object_sha256s = ["5bda553ac16b885a96206bed46cb8b43ab08adcb7765bb028952cd9766403dd3"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -60,6 +62,7 @@ observed_object_sha256s = [
   "6f1031c7bb2951b16962e74cebb0b4607005fe79f66bb52b290cabf7bc7a87f6",
 ]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -73,7 +76,22 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0001-parser.cc.o"
 observed_object_sha256s = ["d057339092078a9de48c17bf3cd0ed0fc1c7c69618aba776797efa7f4374dd15"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "bounded oracle completed in 1139 seconds after the standard 600-second object stall boundary"
 
 [[object_override]]
 id = "protobuf-mips-le-gcc12-o0-parser-lsda-v1"
@@ -86,6 +104,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0002-parser.cc.o"
 observed_object_sha256s = ["7181c3fa393f5c31e93dc9da79e822c9ac97b6469f64367ce15b8870d9b5103f"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -99,6 +118,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0002-parser.cc.o"
 observed_object_sha256s = ["0935c828ea5625ad001fb126b0e41566629f2c869c2d86b19a1074eacfa2167b"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -112,6 +132,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "0002-parser.cc.o"
 observed_object_sha256s = ["9297ffc9981aa03b0ea60ab935f83b7bd3d5ab041567c5be8f8d5fd655e1b1dd"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -125,6 +146,7 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "descriptor.cc.o"
 observed_object_sha256s = ["d20fbc8b4fbd7497e9ea8260cd03f9101a579e9fb3709824e52596fa6992d83c"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis made no progress within the bounded full-object-set oracle"
 
 [[object_override]]
@@ -141,6 +163,7 @@ observed_object_sha256s = [
   "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a",
 ]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
 
 [[object_override]]
@@ -154,4 +177,5 @@ source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb
 object_name = "descriptor.cc.o"
 observed_object_sha256s = ["2873e4c3352638266d6d5d983f35833421aaacc39ff7c7ddb7e077319b84dc07"]
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
 reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis"

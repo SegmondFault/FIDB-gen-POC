@@ -17,7 +17,7 @@ from pathlib import Path
 import shutil
 import threading
 import time
-from typing import Callable, ContextManager, Mapping
+from typing import Callable, ContextManager, Mapping, TypeVar
 
 import pyghidra
 
@@ -38,7 +38,7 @@ LSDA_LOGGER_NAME = (
 
 _BASE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_GHIDRA_ERROR_LOGGER = None
-_ACTIVE_FID_BUILD_POLICY: tuple[str, str, dict[str, str]] | None = None
+_ACTIVE_FID_BUILD_POLICY: tuple[str, str, dict[str, str], dict[str, int]] | None = None
 _ACTIVE_TASK_MONITOR = None
 _ACTIVE_TASK_MONITOR_LOCK = threading.Lock()
 
@@ -55,9 +55,12 @@ def _logical_object_name(name: str) -> str:
     return name
 
 
+_OverrideValue = TypeVar("_OverrideValue")
+
+
 def _match_object_analysis_overrides(
-    objects: list[Path], overrides: Mapping[str, str]
-) -> dict[Path, str]:
+    objects: list[Path], overrides: Mapping[str, _OverrideValue]
+) -> dict[Path, _OverrideValue]:
     """Resolve reviewed logical member names to one exact submitted object each."""
 
     logical_names = {obj: _logical_object_name(obj.name) for obj in objects}
@@ -88,6 +91,7 @@ def fid_build_policy_context(
     analysis_policy: str,
     diagnostic_policy: str,
     object_analysis_overrides: Mapping[str, str] | None = None,
+    object_progress_stall_overrides: Mapping[str, int] | None = None,
 ):
     """Apply one cell's reviewed post-compilation FID policy.
 
@@ -104,6 +108,7 @@ def fid_build_policy_context(
         analysis_policy,
         diagnostic_policy,
         dict(object_analysis_overrides or {}),
+        dict(object_progress_stall_overrides or {}),
     )
     try:
         yield
@@ -462,6 +467,7 @@ def build_library_fidb(
     analysis_policy: str = FID_BUILD_ANALYSIS_POLICY,
     diagnostic_policy: str = GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
     object_analysis_overrides: Mapping[str, str] | None = None,
+    object_progress_stall_overrides: Mapping[str, int] | None = None,
     timing: TimingFactory | None = None,
 ) -> dict[str, int]:
     """Import+analyze every object into one fresh Ghidra project, then build
@@ -478,8 +484,14 @@ def build_library_fidb(
         raise ValueError(f"no objects submitted for {library}")
 
     object_overrides = dict(object_analysis_overrides or {})
+    object_stall_overrides = dict(object_progress_stall_overrides or {})
     if _ACTIVE_FID_BUILD_POLICY is not None:
-        analysis_policy, diagnostic_policy, object_overrides = _ACTIVE_FID_BUILD_POLICY
+        (
+            analysis_policy,
+            diagnostic_policy,
+            object_overrides,
+            object_stall_overrides,
+        ) = _ACTIVE_FID_BUILD_POLICY
     with _timed(
         timing,
         "ghidra-diagnostic-policy",
@@ -505,6 +517,9 @@ def build_library_fidb(
     matched_object_overrides = _match_object_analysis_overrides(
         objects, object_overrides
     )
+    matched_object_stall_overrides = _match_object_analysis_overrides(
+        objects, object_stall_overrides
+    )
 
     with pyghidra.open_project(project_dir, project_name, create=True) as project:
         with (
@@ -520,7 +535,9 @@ def build_library_fidb(
                     "language": language,
                     "compiler_spec": compiler_spec,
                     "analysis_policy": analysis_policy,
-                    "object_override_count": len(object_overrides),
+                    "object_override_count": len(
+                        set(object_overrides) | set(object_stall_overrides)
+                    ),
                 },
             ) as import_metrics,
         ):
@@ -530,7 +547,11 @@ def build_library_fidb(
                 object_policy = analysis_policy
                 if object_overrides:
                     object_policy = matched_object_overrides.get(obj, analysis_policy)
-                if object_policy != analysis_policy:
+                object_progress_stall_seconds = matched_object_stall_overrides.get(obj)
+                if (
+                    object_policy != analysis_policy
+                    or object_progress_stall_seconds is not None
+                ):
                     applied_overrides.append(
                         {
                             "position": position,
@@ -538,6 +559,7 @@ def build_library_fidb(
                             "logical_name": _logical_object_name(obj.name),
                             "sha256": object_sha256,
                             "analysis_policy": object_policy,
+                            "progress_stall_seconds": object_progress_stall_seconds,
                         }
                     )
                 if progress_path is not None:
@@ -553,6 +575,7 @@ def build_library_fidb(
                             "bytes": obj.stat().st_size,
                             "sha256": object_sha256,
                             "analysis_policy": object_policy,
+                            "progress_stall_seconds": object_progress_stall_seconds,
                         },
                     )
 
