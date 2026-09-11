@@ -829,7 +829,6 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     block is not None
                     and bool(block["active"])
                     and tail_fill.enabled
-                    and not bool(block["lookahead"]["active"])
                     and schedule.claims_allowed
                 ):
                     fits = not tail_fill.require_estimated_fit_before_cutoff
@@ -852,10 +851,16 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                         )
                 claim_batches = None
                 if block is not None and bool(block["active"]):
-                    claim_batches = [str(block["batch_id"])]
-                    lookahead = block.get("lookahead")
-                    if isinstance(lookahead, dict) and bool(lookahead.get("active")):
-                        claim_batches.append(str(lookahead["batch_id"]))
+                    frontier_batches = block.get("claim_batch_ids")
+                    if isinstance(frontier_batches, list) and frontier_batches:
+                        claim_batches = [str(value) for value in frontier_batches]
+                    else:
+                        claim_batches = [str(block["batch_id"])]
+                        lookahead = block.get("lookahead")
+                        if isinstance(lookahead, dict) and bool(
+                            lookahead.get("active")
+                        ):
+                            claim_batches.append(str(lookahead["batch_id"]))
                 lease = coordinator.claim(
                     credential.worker_id,
                     pool=pool,

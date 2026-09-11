@@ -1482,16 +1482,53 @@ class Coordinator:
         }
 
     def execution_block(self) -> dict[str, object]:
-        """Return the primary and bounded look-ahead admissions workers may drain."""
+        """Return the primary, draining tails and rolling claim frontier."""
 
         state = self._state_locked()
         primary = self._block_document(
             state["active_batch_id"], state["active_admission_id"]
         )
         primary["last_schedule_admission_id"] = state["last_schedule_admission_id"]
-        primary["lookahead"] = self._block_document(
+        frontier = self._block_document(
             state["lookahead_batch_id"], state["lookahead_admission_id"]
         )
+        primary["lookahead"] = frontier
+        tails: list[dict[str, object]] = []
+        if primary["active"] and frontier["active"]:
+            positions = self._connection.execute(
+                "SELECT batch_id, position FROM batches "
+                "WHERE batch_id IN (?, ?) AND active = 1 ORDER BY position",
+                (primary["batch_id"], frontier["batch_id"]),
+            ).fetchall()
+            if len(positions) != 2 or str(positions[0]["batch_id"]) != str(
+                primary["batch_id"]
+            ):
+                raise CoordinatorError("rolling admission frontier is invalid")
+            rows = self._connection.execute(
+                """
+                SELECT batch_id FROM batches
+                WHERE active = 1 AND position > ? AND position < ?
+                  AND EXISTS (
+                    SELECT 1 FROM jobs WHERE jobs.batch_id = batches.batch_id
+                      AND jobs.active = 1
+                      AND jobs.state IN ('queued', 'leased', 'running')
+                  )
+                ORDER BY position, batch_id
+                """,
+                (positions[0]["position"], positions[1]["position"]),
+            ).fetchall()
+            tails = [
+                self._block_document(row["batch_id"], primary["admission_id"])
+                for row in rows
+            ]
+        primary["tails"] = tails
+        claim_batch_ids = []
+        if primary["active"]:
+            claim_batch_ids.append(str(primary["batch_id"]))
+        claim_batch_ids.extend(str(tail["batch_id"]) for tail in tails)
+        if frontier["active"]:
+            claim_batch_ids.append(str(frontier["batch_id"]))
+        primary["claim_batch_ids"] = claim_batch_ids
         return primary
 
     def start_next_block(
@@ -1567,7 +1604,13 @@ class Coordinator:
         actor: str = "coordinator",
         now: float | datetime | None = None,
     ) -> dict[str, object] | None:
-        """Admit only the immediate successor when the primary has no queued work."""
+        """Advance the claim frontier when its current batch has no queued work.
+
+        Running jobs from earlier batches remain admitted as draining tails. The
+        global worker ceiling still bounds total concurrency; advancing the
+        frontier only prevents a handful of pathological cells from idling the
+        rest of the pool.
+        """
 
         admission = _text(admission_id, "look-ahead admission id")
         idle_threshold = _positive_integer(minimum_idle_slots, "minimum idle slots")
@@ -1579,14 +1622,13 @@ class Coordinator:
                 return None
             if primary_id is None:
                 return None
-            if state["lookahead_batch_id"] is not None:
-                return self.execution_block()
-            primary_queued = self._connection.execute(
+            frontier_id = state["lookahead_batch_id"] or primary_id
+            frontier_queued = self._connection.execute(
                 "SELECT COUNT(*) AS count FROM jobs WHERE batch_id = ? "
                 "AND active = 1 AND state = 'queued'",
-                (primary_id,),
+                (frontier_id,),
             ).fetchone()
-            if int(primary_queued["count"]):
+            if int(frontier_queued["count"]):
                 return None
             live = self._connection.execute(
                 "SELECT COUNT(*) AS count FROM jobs WHERE active = 1 "
@@ -1595,12 +1637,12 @@ class Coordinator:
             idle_slots = int(state["max_workers"]) - int(live["count"])
             if idle_slots < idle_threshold:
                 return None
-            primary = self._connection.execute(
+            frontier_batch = self._connection.execute(
                 "SELECT position FROM batches WHERE batch_id = ? AND active = 1",
-                (primary_id,),
+                (frontier_id,),
             ).fetchone()
-            if primary is None:
-                raise CoordinatorError("primary admission is not an active batch")
+            if frontier_batch is None:
+                raise CoordinatorError("claim frontier is not an active batch")
             successor = self._connection.execute(
                 """
                 SELECT batches.* FROM batches
@@ -1612,7 +1654,7 @@ class Coordinator:
                   )
                 ORDER BY batches.position, batches.batch_id LIMIT 1
                 """,
-                (primary["position"],),
+                (frontier_batch["position"],),
             ).fetchone()
             if successor is None:
                 return None
@@ -1621,8 +1663,14 @@ class Coordinator:
                 "lookahead_admission_id = ? WHERE singleton = 1",
                 (successor["batch_id"], admission),
             )
+            previous_frontier_id = state["lookahead_batch_id"]
+            event_type = (
+                "batch.lookahead-admitted"
+                if previous_frontier_id is None
+                else "batch.lookahead-advanced"
+            )
             self._event_locked(
-                "batch.lookahead-admitted",
+                event_type,
                 now=timestamp,
                 actor=actor,
                 batch_id=str(successor["batch_id"]),
@@ -1630,6 +1678,7 @@ class Coordinator:
                 payload={
                     "admission_id": admission,
                     "primary_batch_id": primary_id,
+                    "previous_frontier_batch_id": previous_frontier_id,
                     "idle_slots": idle_slots,
                     "minimum_idle_slots": idle_threshold,
                 },
@@ -1665,16 +1714,56 @@ class Coordinator:
             batch = self._connection.execute(
                 "SELECT plan_digest FROM batches WHERE batch_id = ?", (batch_id,)
             ).fetchone()
-            lookahead_id = state["lookahead_batch_id"]
-            lookahead_admission = state["lookahead_admission_id"]
-            self._connection.execute("""
+            frontier_id = state["lookahead_batch_id"]
+            frontier_admission = state["lookahead_admission_id"]
+            next_batch_id = None
+            next_is_frontier = False
+            if frontier_id is not None:
+                positions = self._connection.execute(
+                    "SELECT batch_id, position FROM batches "
+                    "WHERE batch_id IN (?, ?) AND active = 1 ORDER BY position",
+                    (batch_id, frontier_id),
+                ).fetchall()
+                if len(positions) != 2 or str(positions[0]["batch_id"]) != str(
+                    batch_id
+                ):
+                    raise CoordinatorError("rolling admission frontier is invalid")
+                next_batch = self._connection.execute(
+                    """
+                    SELECT batches.batch_id FROM batches
+                    WHERE batches.active = 1 AND batches.position > ?
+                      AND batches.position <= ?
+                      AND EXISTS (
+                        SELECT 1 FROM jobs
+                        WHERE jobs.batch_id = batches.batch_id
+                          AND jobs.active = 1
+                          AND jobs.state IN ('queued', 'leased', 'running')
+                      )
+                    ORDER BY batches.position, batches.batch_id LIMIT 1
+                    """,
+                    (positions[0]["position"], positions[1]["position"]),
+                ).fetchone()
+                if next_batch is not None:
+                    next_batch_id = str(next_batch["batch_id"])
+                    next_is_frontier = next_batch_id == str(frontier_id)
+            self._connection.execute(
+                """
                 UPDATE coordinator_state
-                SET active_batch_id = lookahead_batch_id,
-                    active_admission_id = lookahead_admission_id,
-                    lookahead_batch_id = NULL,
-                    lookahead_admission_id = NULL
+                SET active_batch_id = ?, active_admission_id = ?,
+                    lookahead_batch_id = ?, lookahead_admission_id = ?
                 WHERE singleton = 1
-                """)
+                """,
+                (
+                    next_batch_id,
+                    (
+                        str(frontier_admission)
+                        if next_is_frontier
+                        else (admission_id if next_batch_id is not None else None)
+                    ),
+                    None if next_is_frontier else frontier_id,
+                    None if next_is_frontier else frontier_admission,
+                ),
+            )
             self._event_locked(
                 "batch.drained",
                 now=timestamp,
@@ -1683,20 +1772,29 @@ class Coordinator:
                 plan_digest=str(batch["plan_digest"]) if batch is not None else None,
                 payload={"admission_id": admission_id},
             )
-            if lookahead_id is not None:
+            if next_batch_id is not None:
                 promoted = self._connection.execute(
                     "SELECT plan_digest FROM batches WHERE batch_id = ?",
-                    (lookahead_id,),
+                    (next_batch_id,),
                 ).fetchone()
                 self._event_locked(
-                    "batch.lookahead-promoted",
+                    (
+                        "batch.lookahead-promoted"
+                        if next_is_frontier
+                        else "batch.draining-tail-promoted"
+                    ),
                     now=timestamp,
                     actor=actor,
-                    batch_id=str(lookahead_id),
+                    batch_id=next_batch_id,
                     plan_digest=str(promoted["plan_digest"]),
                     payload={
-                        "admission_id": str(lookahead_admission),
+                        "admission_id": (
+                            str(frontier_admission)
+                            if next_is_frontier
+                            else admission_id
+                        ),
                         "drained_primary_batch_id": str(batch_id),
+                        "frontier_batch_id": frontier_id,
                     },
                 )
             return True

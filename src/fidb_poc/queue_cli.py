@@ -1758,7 +1758,6 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                     and tail_fill.enabled
                     and block is not None
                     and bool(block["active"])
-                    and not bool(block["lookahead"]["active"])
                     and bool(schedule["claims_allowed"])
                 ):
                     stop_value = schedule.get("stop_claiming_at")
@@ -1779,10 +1778,16 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                         )
                 claim_batches = None
                 if finish_started and block is not None and bool(block["active"]):
-                    claim_batches = [str(block["batch_id"])]
-                    lookahead = block.get("lookahead")
-                    if isinstance(lookahead, dict) and bool(lookahead.get("active")):
-                        claim_batches.append(str(lookahead["batch_id"]))
+                    frontier_batches = block.get("claim_batch_ids")
+                    if isinstance(frontier_batches, list) and frontier_batches:
+                        claim_batches = [str(value) for value in frontier_batches]
+                    else:
+                        claim_batches = [str(block["batch_id"])]
+                        lookahead = block.get("lookahead")
+                        if isinstance(lookahead, dict) and bool(
+                            lookahead.get("active")
+                        ):
+                            claim_batches.append(str(lookahead["batch_id"]))
                 lease = coordinator.claim(
                     arguments.worker_id,
                     pool=arguments.pool,

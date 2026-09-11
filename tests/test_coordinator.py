@@ -634,6 +634,77 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(promoted["batch_id"], "batch-mirai")
             self.assertFalse(promoted["lookahead"]["active"])
 
+    def test_tail_fill_rolls_frontier_past_running_pathological_tails(self):
+        batches = (
+            ("batch-one", "one", "plans/mirai-baseline.toml"),
+            ("batch-two", "two", "plans/bzip2-native.toml"),
+            ("batch-three", "three", "plans/mirai-baseline.toml"),
+            ("batch-four", "four", "plans/mirai-baseline.toml"),
+        )
+        path = self.write_queue(
+            batches=batches,
+            max_workers=4,
+            batch_extra="executions = 1",
+        )
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            coordinator.start_next_block(
+                "manual:rolling-frontier", scheduled=False, now=20
+            )
+
+            first = coordinator.claim("worker-one", batch_id="batch-one", now=21)
+            self.assertIsNotNone(first)
+            block = coordinator.admit_lookahead_block(
+                "manual:rolling-frontier:two", minimum_idle_slots=1, now=22
+            )
+            self.assertEqual(block["lookahead"]["batch_id"], "batch-two")
+            second = coordinator.claim("worker-two", batch_id="batch-two", now=23)
+            self.assertIsNotNone(second)
+
+            block = coordinator.admit_lookahead_block(
+                "manual:rolling-frontier:three", minimum_idle_slots=1, now=24
+            )
+            self.assertEqual(block["lookahead"]["batch_id"], "batch-three")
+            self.assertEqual(
+                [tail["batch_id"] for tail in block["tails"]], ["batch-two"]
+            )
+            self.assertEqual(
+                block["claim_batch_ids"],
+                ["batch-one", "batch-two", "batch-three"],
+            )
+            third = coordinator.claim(
+                "worker-three", batch_ids=tuple(block["claim_batch_ids"]), now=25
+            )
+            self.assertEqual(third["batch_id"], "batch-three")
+
+            block = coordinator.admit_lookahead_block(
+                "manual:rolling-frontier:four", minimum_idle_slots=1, now=26
+            )
+            self.assertEqual(block["lookahead"]["batch_id"], "batch-four")
+            self.assertEqual(
+                [tail["batch_id"] for tail in block["tails"]],
+                ["batch-two", "batch-three"],
+            )
+
+            coordinator.complete(
+                first["job_id"],
+                first["lease_token"],
+                first["lease_generation"],
+                now=27,
+            )
+            self.assertTrue(coordinator.finish_active_block_if_drained(now=28))
+            promoted = coordinator.execution_block()
+
+        self.assertEqual(promoted["batch_id"], "batch-two")
+        self.assertEqual(promoted["lookahead"]["batch_id"], "batch-four")
+        self.assertEqual(
+            [tail["batch_id"] for tail in promoted["tails"]], ["batch-three"]
+        )
+        self.assertEqual(
+            promoted["claim_batch_ids"],
+            ["batch-two", "batch-three", "batch-four"],
+        )
+
     def test_max_workers_caps_concurrent_leases(self):
         path = self.write_queue(max_workers=2)
         with Coordinator(self.database) as coordinator:
