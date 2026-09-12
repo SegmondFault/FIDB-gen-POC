@@ -1619,8 +1619,39 @@ class Coordinator:
             if state["active_batch_id"] is not None:
                 return self.execution_block()
             if state["lookahead_batch_id"] is not None:
-                raise CoordinatorError(
-                    "look-ahead admission exists without a primary block"
+                stale_batch_id = str(state["lookahead_batch_id"])
+                remaining = self._connection.execute(
+                    "SELECT COUNT(*) AS count FROM jobs "
+                    "JOIN batches ON batches.batch_id = jobs.batch_id "
+                    "WHERE jobs.batch_id = ? AND jobs.active = 1 "
+                    "AND batches.active = 1 "
+                    "AND jobs.state IN ('queued', 'leased', 'running')",
+                    (stale_batch_id,),
+                ).fetchone()
+                if int(remaining["count"]):
+                    raise CoordinatorError(
+                        "look-ahead admission exists without a primary block"
+                    )
+                stale_admission_id = str(state["lookahead_admission_id"])
+                stale_batch = self._connection.execute(
+                    "SELECT plan_digest FROM batches WHERE batch_id = ?",
+                    (stale_batch_id,),
+                ).fetchone()
+                self._connection.execute(
+                    "UPDATE coordinator_state SET lookahead_batch_id = NULL, "
+                    "lookahead_admission_id = NULL WHERE singleton = 1"
+                )
+                self._event_locked(
+                    "batch.stale-lookahead-cleared",
+                    now=timestamp,
+                    actor=actor,
+                    batch_id=stale_batch_id,
+                    plan_digest=(
+                        str(stale_batch["plan_digest"])
+                        if stale_batch is not None
+                        else None
+                    ),
+                    payload={"admission_id": stale_admission_id},
                 )
             if (
                 scheduled
@@ -1823,8 +1854,16 @@ class Coordinator:
                         if next_is_frontier
                         else (admission_id if next_batch_id is not None else None)
                     ),
-                    None if next_is_frontier else frontier_id,
-                    None if next_is_frontier else frontier_admission,
+                    (
+                        None
+                        if next_batch_id is None or next_is_frontier
+                        else frontier_id
+                    ),
+                    (
+                        None
+                        if next_batch_id is None or next_is_frontier
+                        else frontier_admission
+                    ),
                 ),
             )
             self._event_locked(

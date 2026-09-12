@@ -61,6 +61,12 @@ The requeue phase is unavailable unless the queue is disarmed and paused, no
 job has a live lease, the selected batch is active, and any durable admission
 belongs to that same batch. `queue doctor` reports every unmet guard.
 
+If a previously completed rolling look-ahead remains recorded without a
+primary block, do not edit `coordinator_state`. Current `queue start-block`
+verifies that the stale frontier has no queued or live jobs, clears it with a
+`batch.stale-lookahead-cleared` event, and then admits the earliest remaining
+batch. A non-empty orphaned frontier still fails closed for incident review.
+
 ## Authority and execution gates
 
 Run both gates after changing a source, recipe, adapter, toolchain, route,

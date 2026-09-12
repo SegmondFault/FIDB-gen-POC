@@ -689,6 +689,67 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(promoted["batch_id"], "batch-mirai")
             self.assertFalse(promoted["lookahead"]["active"])
 
+    def test_completed_lookahead_is_cleared_and_legacy_state_recovers(self):
+        path = self.write_queue(
+            batches=(
+                ("batch-one", "one", "plans/mirai-baseline.toml"),
+                ("batch-two", "two", "plans/bzip2-native.toml"),
+                ("batch-three", "three", "plans/mirai-baseline.toml"),
+            ),
+            max_workers=4,
+            batch_extra="executions = 1",
+        )
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            coordinator.start_next_block(
+                "manual:completed-frontier", scheduled=False, now=20
+            )
+            primary = coordinator.claim(
+                "primary-worker", batch_id="batch-one", now=21
+            )
+            coordinator.admit_lookahead_block(
+                "manual:completed-frontier:lookahead",
+                minimum_idle_slots=1,
+                now=22,
+            )
+            frontier = coordinator.claim(
+                "frontier-worker", batch_id="batch-two", now=23
+            )
+            coordinator.complete(
+                frontier["job_id"],
+                frontier["lease_token"],
+                frontier["lease_generation"],
+                now=24,
+            )
+            coordinator.complete(
+                primary["job_id"],
+                primary["lease_token"],
+                primary["lease_generation"],
+                now=25,
+            )
+            self.assertTrue(coordinator.finish_active_block_if_drained(now=26))
+            self.assertFalse(coordinator.execution_block()["lookahead"]["active"])
+
+            coordinator._connection.execute(
+                "UPDATE coordinator_state SET lookahead_batch_id = ?, "
+                "lookahead_admission_id = ? WHERE singleton = 1",
+                ("batch-two", "legacy:completed-frontier"),
+            )
+            recovered = coordinator.start_next_block(
+                "manual:recovered-frontier", scheduled=False, now=27
+            )
+
+            self.assertEqual(recovered["batch_id"], "batch-three")
+            self.assertFalse(recovered["lookahead"]["active"])
+            self.assertEqual(
+                [
+                    event["event_type"]
+                    for event in coordinator.events()
+                    if event["event_type"] == "batch.stale-lookahead-cleared"
+                ],
+                ["batch.stale-lookahead-cleared"],
+            )
+
     def test_tail_fill_rolls_frontier_past_running_pathological_tails(self):
         batches = (
             ("batch-one", "one", "plans/mirai-baseline.toml"),
