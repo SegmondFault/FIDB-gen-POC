@@ -426,6 +426,12 @@ made no object progress for 600 seconds; its exception-disabled oracle
 completed in 93.290 seconds with 2,050 semantic records. It is the twenty-second
 exact exception and is independent of the earlier big-endian message rule.
 
+The adjacent 2,564,868-byte `message_differencer.cc.o` was then tested directly
+from the retained complete object set. Its bounded canonical oracle did not
+complete, while the exception-disabled oracle completed in 108.492 seconds
+with 1,928 semantic records. It is the twenty-third exact exception and must be
+confirmed in the next full-cell canary.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084
