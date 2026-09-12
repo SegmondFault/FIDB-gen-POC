@@ -432,6 +432,12 @@ complete, while the exception-disabled oracle completed in 108.492 seconds
 with 1,928 semantic records. It is the twenty-third exact exception and must be
 confirmed in the next full-cell canary.
 
+That canary confirmed both message rules and then reached the 1,881,216-byte
+little-endian `printer.cc.o`. Unlike the earlier big-endian printer, canonical
+analysis made no object progress for 600 seconds. Its exception-disabled oracle
+completed in 65.015 seconds with 1,568 semantic records. It is the twenty-fourth
+exact exception; printer behavior must not be generalized across routes.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084

@@ -332,6 +332,21 @@ fallback_semantic_records = 1928
 fallback_semantic_sha256 = "ab8665dd6d42069c378a93e7da00c717f75a41af5d2e3d68a25be431293a640f"
 
 [[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "printer.cc.o"
+object_sha256 = "eb53dbb1258deec216375f24670d85539faf7c50d49ff29a5bd4dab88a891876"
+object_bytes = 1881216
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 65015383582
+fallback_attempted = 3177
+fallback_added = 2133
+fallback_excluded = 1044
+fallback_semantic_records = 1568
+fallback_semantic_sha256 = "22ae55440ab688f128bccd1847f299678eee085895a5403cb928b2d7692b68ab"
+
+[[exceptional_objects]]
 route = "linux-mips32-be-gcc"
 treatment = "baseline_o2"
 name = "descriptor.cc.o"
