@@ -204,6 +204,7 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "extension_set.cc.o",
                 "generated_message_reflection.cc.o",
                 "generated_message_tctable_lite.cc.o",
+                "message.cc.o",
             },
         )
         self.assertTrue(
@@ -249,6 +250,12 @@ class FidBuildPolicyTests(unittest.TestCase):
             generated_message_tctable_lite.progress_stall_seconds,
             600,
         )
+        message = next(
+            item
+            for item in selection.object_overrides
+            if item.object_name == "message.cc.o"
+        )
+        self.assertEqual(message.progress_stall_seconds, 600)
 
     def test_object_override_is_bound_to_the_pinned_source_digest(self):
         authority = load_fid_build_policy(self.project_root)

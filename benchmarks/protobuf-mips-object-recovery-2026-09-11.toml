@@ -302,6 +302,21 @@ fallback_semantic_records = 1106
 fallback_semantic_sha256 = "7b6b94312ecaf059ff645ec56e54d4414275f45450bb5bad8691ed0fec5c5198"
 
 [[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "message.cc.o"
+object_sha256 = "a6d09a63efd2da948efcdd445fe8bbb8827f4551c070e907a4be4d49df8be3d6"
+object_bytes = 2379036
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 93289943351
+fallback_attempted = 4211
+fallback_added = 2941
+fallback_excluded = 1270
+fallback_semantic_records = 2050
+fallback_semantic_sha256 = "49a4318466094d29ce00eed65b0afee713a26551d1a39030e862c80bd7106672"
+
+[[exceptional_objects]]
 route = "linux-mips32-be-gcc"
 treatment = "baseline_o2"
 name = "descriptor.cc.o"
