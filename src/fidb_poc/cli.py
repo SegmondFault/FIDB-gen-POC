@@ -245,6 +245,7 @@ def _machine_validation_main(argv: list[str]) -> int:
         "resume",
         "run",
         "qualify-links",
+        "aggregate",
         "analyze-hashes",
         "qualify-matcher",
         "run-matcher",
@@ -256,7 +257,13 @@ def _machine_validation_main(argv: list[str]) -> int:
     ):
         child = commands.add_parser(command)
         child.add_argument("--project-root", type=Path, default=Path.cwd())
-        if command in {"status", "reconcile", "materialize"}:
+        if command == "aggregate":
+            child.add_argument(
+                "--authority",
+                type=Path,
+                default=Path("validation/machine-validation-aggregate.toml"),
+            )
+        elif command in {"status", "reconcile", "materialize"}:
             child.add_argument(
                 "--authority",
                 type=Path,
@@ -290,6 +297,8 @@ def _machine_validation_main(argv: list[str]) -> int:
             mode = child.add_mutually_exclusive_group()
             mode.add_argument("--write", action="store_true")
             mode.add_argument("--check", action="store_true")
+        if command == "aggregate":
+            child.add_argument("--write", action="store_true")
         if command == "qualify-links":
             mode = child.add_mutually_exclusive_group()
             mode.add_argument("--execute", action="store_true")
@@ -360,6 +369,22 @@ def _machine_validation_main(argv: list[str]) -> int:
             start_validation,
         )
         from .machine_validation_hashes import analyze_hashes, scheduled_hash_analysis
+
+        if arguments.command == "aggregate":
+            from .validation_aggregate import (
+                compile_validation_aggregate,
+                write_validation_aggregate,
+            )
+
+            document = (
+                write_validation_aggregate(arguments.project_root, arguments.authority)
+                if arguments.write
+                else compile_validation_aggregate(
+                    arguments.project_root, arguments.authority
+                )
+            )
+            print(json.dumps(document, indent=2, sort_keys=True))
+            return 0
 
         if arguments.command == "qualify-links":
             from .machine_validation_links import (
