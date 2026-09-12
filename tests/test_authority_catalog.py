@@ -31,8 +31,19 @@ class AuthorityCatalogTests(unittest.TestCase):
         self.assertEqual(
             len(document["source_digests"]["campaign_programmes_sha256"]), 64
         )
-        self.assertEqual(len(document["machine_validations"]), 1)
-        validation = document["machine_validations"][0]
+        machine_validations = {
+            row["id"]: row for row in document["machine_validations"]
+        }
+        self.assertEqual(
+            set(machine_validations),
+            {
+                "c-top10-cohort-001",
+                "c-malware-priority-cohort-001",
+                "c-malware-priority-cohort-002",
+                "c-malware-priority-cohort-003",
+            },
+        )
+        validation = machine_validations["c-top10-cohort-001"]
         self.assertEqual(validation["batch_kind"], "validation-run")
         self.assertEqual(validation["summary"]["exact_identities"], 222)
         self.assertEqual(validation["summary"]["composite_programs"], 444)
