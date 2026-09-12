@@ -242,6 +242,21 @@ fallback_semantic_records = 7590
 fallback_semantic_sha256 = "cbba66930f4d1f9f18a9ff665c3f72c81d6b8cadd285e1b20eae076554772df0"
 
 [[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "descriptor.pb.cc.o"
+object_sha256 = "48b4337d54c8985adcf1cf1c32f025ad9a76136abbb4f9de36b05a2f67480fd8"
+object_bytes = 1729580
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 58163429851
+fallback_attempted = 2984
+fallback_added = 2110
+fallback_excluded = 874
+fallback_semantic_records = 1588
+fallback_semantic_sha256 = "58ad38666fecde1c4bab6ef664bb2d8e7421fba7ec54e219a13f7d246a45f3d7"
+
+[[exceptional_objects]]
 route = "linux-mips32-be-gcc"
 treatment = "baseline_o2"
 name = "descriptor.cc.o"

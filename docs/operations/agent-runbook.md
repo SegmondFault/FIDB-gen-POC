@@ -396,6 +396,13 @@ infer fallback eligibility from file size, archive position or elapsed time:
 only the exact reviewed object identity may select the alternative policy.
 The little-endian descriptor is the seventeenth exact exception.
 
+The next full-cell canary advanced past that descriptor and stopped at the
+distinct 1,729,580-byte `descriptor.pb.cc.o`. Canonical analysis made no object
+progress for 600 seconds; the exception-disabled single-object oracle completed
+in 58.163 seconds with 1,588 semantic records. This exact source, route,
+treatment, shape and logical member is the eighteenth exception and retains the
+ordinary 600-second liveness boundary.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084

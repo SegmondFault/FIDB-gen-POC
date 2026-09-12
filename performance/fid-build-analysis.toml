@@ -220,6 +220,20 @@ progress_stall_seconds = 1500
 reason = "bounded oracle completed in 1115 seconds after the standard 600-second object stall boundary"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc14-o0-descriptor-pb-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.pb.cc.o"
+observed_object_sha256s = ["48b4337d54c8985adcf1cf1c32f025ad9a76136abbb4f9de36b05a2f67480fd8"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 58 seconds"
+
+[[object_override]]
 id = "protobuf-mips-be-gcc14-o2-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]
