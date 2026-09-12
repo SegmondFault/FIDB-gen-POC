@@ -853,6 +853,20 @@ uv run fidb-poc machine-validation preflight --project-root . \
   --runtime validation/machine-validation-malware-priority-001-runtime.toml
 ```
 
+Run the three cohorts independently through link qualification, canary and full
+measurement. Only after all three immutable `hash-report.json` files exist,
+write their shared confusion matrix through the reviewed authority:
+
+```sh
+uv run fidb-poc machine-validation aggregate --project-root . \
+  --authority validation/machine-validation-malware-priority-aggregate.toml \
+  --write
+```
+
+The aggregator fails closed if a report is incomplete, duplicated, missing, or
+uses a different decision unit or hash-method digest. Do not sum the visible
+percentages: it sums TP/FP/TN/FN counts first and derives the aggregate rates.
+
 Before any **new** source-validation run, execute the separate all-width link
 gate in `validation/machine-validation-link-qualification.toml`:
 
