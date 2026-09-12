@@ -403,6 +403,11 @@ in 58.163 seconds with 1,588 semantic records. This exact source, route,
 treatment, shape and logical member is the eighteenth exception and retains the
 ordinary 600-second liveness boundary.
 
+The following canary advanced to the 1,594,360-byte `extension_set.cc.o` and
+again made no canonical progress for 600 seconds. Its exception-disabled oracle
+completed in 50.645 seconds with 1,489 semantic records. It is the nineteenth
+exact exception for the same pinned little-endian GCC 14 O0 cell.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084
