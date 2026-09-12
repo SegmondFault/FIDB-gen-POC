@@ -159,6 +159,13 @@ completed all 86 objects and applied seven exact overrides. Return the canary
 ledger to paused/disarmed after every proof and use its complete cell seal as
 the production quarantine-release gate.
 
+For the later GCC 14 little-endian O0 compiler-parser recovery, use the smaller
+disarmed authority
+`plans/c-protobuf-mips-le-gcc14-o0-recovery-canary-queue.toml`. It resolves
+only the exact production identity and is the representative full-cell gate
+for releasing that quarantine; the earlier three-cell proof need not be
+recomputed.
+
 ## Worker-unit verification
 
 The repository unit is
