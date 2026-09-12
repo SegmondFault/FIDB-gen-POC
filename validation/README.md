@@ -107,6 +107,11 @@ The 21-library malware-priority campaign is partitioned as 10 + 9 + 2 rather
 than leaving a one-library cohort. Its three authorities are
 `machine-validation-malware-priority-001.toml` through `003.toml`; each has a
 separate source pack, seed, manifest, schedule and eventual report identity.
+Each cohort also owns a runtime TOML and a link-qualification TOML. The runner
+follows the link authority named by that runtime, so a seal for another cohort
+cannot admit the run. The final two-library cohort records 30 one-fold-only
+Windows identities in its manifest as unmeasurable rather than fabricating
+empty composites; its 192 mutually applicable identities remain executable.
 
 The retained exact-tuple diagnostic uses one complete FID signature paired with
 one library owner as its atomic assertion. There is no five-match or other

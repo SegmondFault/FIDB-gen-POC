@@ -824,6 +824,25 @@ production queue drained. Start a canary before a full run. A canary qualifies
 the full run only when its report pins the current runtime digest, query-copy
 policy and reference-index schema.
 
+For the malware-priority validation sequence, use the three reviewed runtime
+authorities `validation/machine-validation-malware-priority-001-runtime.toml`
+through `003-runtime.toml`. Do not point them at the historical C10 link gate.
+Each runtime names its own cohort-specific link-qualification authority and
+output root. Run that qualification, then the runtime canary, before admitting
+the corresponding full validation. Cohort 002 remains unmaterializable until
+all nine libraries have sealed their exact applicable production cells;
+cohorts 001 and 003 may be materialized earlier but production-drain safety
+still prevents them from executing alongside the build queue.
+
+Pass the cohort authority explicitly, for example:
+
+```sh
+uv run fidb-poc machine-validation qualify-links --project-root . \
+  --qualification validation/machine-validation-malware-priority-001-link-qualification.toml --execute
+uv run fidb-poc machine-validation preflight --project-root . \
+  --runtime validation/machine-validation-malware-priority-001-runtime.toml
+```
+
 Before any **new** source-validation run, execute the separate all-width link
 gate in `validation/machine-validation-link-qualification.toml`:
 
