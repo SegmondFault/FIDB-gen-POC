@@ -355,6 +355,13 @@ little-endian O0. Its exception-disabled oracle completed in 95.070 seconds
 with 1,924 semantic records, so it is governed by its own exact little-endian
 override rather than broadening the big-endian exception.
 
+That little-endian GCC 14 O0 retry next reached its distinct 9,835,824-byte
+`descriptor.cc.o`. Canonical analysis made no progress for 600 seconds; the
+exception-disabled oracle completed in 1,115.217 seconds with 7,590 semantic
+records. Its own exact override carries a 1,500-second liveness allowance.
+Do not reuse the big-endian descriptor evidence: object identity includes the
+route, and the semantic outputs and raw hashes differ.
+
 The same cell subsequently reached its 9,838,828-byte `descriptor.cc.o`.
 Canonical analysis stalled, while the exception-analyzer-disabled oracle
 completed in 1,139.421 seconds and retained 10,402 semantic records. This is a
@@ -387,6 +394,7 @@ parser is the sixteenth. The neighboring 1,882,176-byte
 `printer.cc.o` completed under canonical analysis in 563.722 seconds. Do not
 infer fallback eligibility from file size, archive position or elapsed time:
 only the exact reviewed object identity may select the alternative policy.
+The little-endian descriptor is the seventeenth exact exception.
 
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
