@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except sixteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the sixteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries and production retries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor, both GCC 14 O0 compiler-parser members, and the big-endian GCC 14 O0 descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
+decision = "Use the canonical FID analysis policy for every object except twenty-five exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the twenty-five fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries and production retries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor, both GCC 14 O0 compiler-parser members, and the big-endian GCC 14 O0 descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring big-endian printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
 
 [selector_canary]
 first_runtime_result = "failed_closed"
@@ -345,6 +345,21 @@ fallback_added = 2133
 fallback_excluded = 1044
 fallback_semantic_records = 1568
 fallback_semantic_sha256 = "22ae55440ab688f128bccd1847f299678eee085895a5403cb928b2d7692b68ab"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "text_format.cc.o"
+object_sha256 = "d820cb3d7fc1c951a8524516cf0e0ed7f0297d82518945d91255f3a99f631ed3"
+object_bytes = 2584456
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 107863612247
+fallback_attempted = 4079
+fallback_added = 2749
+fallback_excluded = 1330
+fallback_semantic_records = 1922
+fallback_semantic_sha256 = "6c7e7399098b041a46f61abe58b1dde44330d4e3bcc9298a2f5d41c1abd31dc4"
 
 [[exceptional_objects]]
 route = "linux-mips32-be-gcc"
