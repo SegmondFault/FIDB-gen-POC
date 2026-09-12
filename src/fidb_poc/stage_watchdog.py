@@ -159,15 +159,18 @@ class StageWatchdog:
     def _progress_stall_seconds(
         self, stage: str, stage_policy: StageCeiling
     ) -> int | None:
+        baseline = stage_policy.progress_stall_seconds
+        if baseline is None:
+            return None
         try:
             override = self.progress_stall_override(stage)
         except Exception:
             override = None
         if override is None:
-            return stage_policy.progress_stall_seconds
+            return baseline
         if isinstance(override, bool) or not isinstance(override, int) or override < 1:
-            return stage_policy.progress_stall_seconds
-        return min(override, stage_policy.ceiling_seconds)
+            return baseline
+        return min(max(baseline, override), stage_policy.ceiling_seconds)
 
     def _check(self, stage: str) -> None:
         token = self._read_progress_token(stage)

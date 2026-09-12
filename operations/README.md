@@ -316,11 +316,16 @@ cancel_grace_seconds = 30
 
 [[watchdog.stages]]
 stage = "ghidra-import-analysis"
-ceiling_seconds = 3600
+ceiling_seconds = 9000
+progress_stall_seconds = 2400
 ```
 
 The worker records `ghidra-import-analysis` independently from compilation.
-At the ceiling it calls the active Ghidra task monitor's cancellation method.
+Object-progress receipts reset the stall clock. Exact-object allowances may
+extend the queue-wide stall boundary but cannot shorten it; this prevents an
+allowance measured in an isolated oracle from becoming an unsafe deadline
+under concurrent production load. At either the stall boundary or absolute
+ceiling the worker calls the active Ghidra task monitor's cancellation method.
 If the stage does not return during the grace period, a separate coordinator
 connection marks that exact attempt as a non-retryable `PathologicalCellError`,
 adds its quarantine record and closes the open stage timing. The partial

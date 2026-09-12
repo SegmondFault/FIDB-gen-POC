@@ -469,6 +469,15 @@ Ghidra import/analysis span was 4,626.523 seconds. The canary ledger was then
 returned to a paused, disarmed state. Treat this full-cell seal—not the
 single-object oracle alone—as the release gate for the production quarantine.
 
+The first concurrent production release then demonstrated that the isolated
+600-second object-oracle boundary was not a safe wall-clock deadline under
+multi-JVM contention: seven otherwise valid Protobuf/MIPS cells were cancelled
+at almost exactly 600 seconds while neighboring routes sealed. Production now
+uses a reviewed 2,400-second object-stall boundary and 9,000-second absolute
+stage ceiling. Exact-object receipt values are extensions only and can never
+shorten the queue-wide boundary. This changes only failure detection latency;
+it adds no work to successful cells.
+
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the
 coarse total-stage deadline under contention, not the analyzer policy. For the

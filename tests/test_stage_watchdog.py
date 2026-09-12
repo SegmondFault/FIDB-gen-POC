@@ -204,6 +204,63 @@ class StageWatchdogTests(unittest.TestCase):
         self.assertEqual(watchdog.expiry.progress_stall_seconds, 25)
         self.assertIn("25s stall boundary", watchdog.expiry.message)
 
+    def test_exact_object_cannot_shorten_queue_progress_stall_boundary(self) -> None:
+        tokens = [None]
+        object_stall = [5]
+        policy = StageWatchdogPolicy(
+            enabled=True,
+            cancel_grace_seconds=7,
+            stages=(StageCeiling("ghidra-import-analysis", 40, 10),),
+        )
+        watchdog = StageWatchdog(
+            policy,
+            cancel_stage=lambda _stage: True,
+            hard_timeout=lambda _expiry: None,
+            progress_token=lambda _stage: tokens[0],
+            progress_stall_override=lambda _stage: object_stall[0],
+            timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
+        )
+
+        watchdog.observe(_event(ProgressStatus.STARTED))
+        tokens[0] = "object-1"
+        self.now[0] = 10
+        _ManualTimer.instances[0].fire()
+        self.now[0] = 19
+        _ManualTimer.instances[1].fire()
+
+        self.assertIsNone(watchdog.expiry)
+        self.now[0] = 20
+        _ManualTimer.instances[2].fire()
+
+        self.assertEqual(watchdog.expiry.reason, "progress-stall")
+        self.assertEqual(watchdog.expiry.progress_stall_seconds, 10)
+
+    def test_object_override_cannot_introduce_unreviewed_stall_boundary(self) -> None:
+        tokens = [None]
+        policy = StageWatchdogPolicy(
+            enabled=True,
+            cancel_grace_seconds=7,
+            stages=(StageCeiling("ghidra-import-analysis", 30),),
+        )
+        watchdog = StageWatchdog(
+            policy,
+            cancel_stage=lambda _stage: True,
+            hard_timeout=lambda _expiry: None,
+            progress_token=lambda _stage: tokens[0],
+            progress_stall_override=lambda _stage: 5,
+            timer_factory=_ManualTimer,
+            clock=lambda: self.now[0],
+        )
+
+        watchdog.observe(_event(ProgressStatus.STARTED))
+        tokens[0] = "object-1"
+        self.now[0] = 30
+        _ManualTimer.instances[0].fire()
+
+        self.assertEqual(watchdog.expiry.reason, "stage-ceiling")
+        self.assertIsNone(watchdog.expiry.progress_stall_seconds)
+
 
 if __name__ == "__main__":
     unittest.main()
