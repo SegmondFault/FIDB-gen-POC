@@ -177,6 +177,35 @@ class FidBuildPolicyTests(unittest.TestCase):
 
         self.assertEqual(selection.object_overrides, ())
 
+    def test_checked_in_little_endian_o0_parser_overrides_are_distinct(self):
+        authority = load_fid_build_policy(self.project_root)
+        configuration = select_configuration(
+            load_configuration(
+                self.project_root / "worker.toml",
+                request_override=("protobuf@36.1",),
+            ),
+            route_ids=("linux-mips32-le-gcc",),
+            treatment_ids=("optimization_o0",),
+            profile=None,
+        )
+        selection = authority.select(
+            configuration.libraries[0],
+            configuration.routes[0],
+            configuration.treatments[0],
+        )
+
+        self.assertEqual(
+            {item.object_name for item in selection.object_overrides},
+            {"0001-parser.cc.o", "0002-parser.cc.o"},
+        )
+        self.assertTrue(
+            all(
+                item.analysis_policy
+                == FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY
+                for item in selection.object_overrides
+            )
+        )
+
     def test_object_override_is_bound_to_the_pinned_source_digest(self):
         authority = load_fid_build_policy(self.project_root)
         selection = authority.select(

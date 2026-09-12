@@ -327,8 +327,8 @@ that logger is deliberately rate-limited and is not a progress protocol.
 
 The retained evidence in
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml` distinguishes two
-classes. Six O0 `0002-parser.cc.o` objects, one GCC 14 big-endian O0
-`0001-parser.cc.o` object, two O2 `descriptor.cc.o` objects and one GCC 13
+classes. Six O0 `0002-parser.cc.o` objects, two GCC 14 O0
+`0001-parser.cc.o` objects, two O2 `descriptor.cc.o` objects and one GCC 13
 stack-protector `descriptor.cc.o` object
 did not converge under the canonical GCC exception analyzer, but completed
 under the existing analyzer-disabled fallback. The first runtime canary proved
@@ -349,7 +349,11 @@ big-endian O0 cell then exposed the distinct compiler-parser member after the
 already-known JSON-parser member was bypassed. Its retained application log
 identifies `0001-0001-parser.cc.o`; a bounded single-object fallback completed
 in 94.940 seconds with 2,390 semantic records. Treat collision-resolved
-`0001-parser.cc.o` and `0002-parser.cc.o` as separate identities.
+`0001-parser.cc.o` and `0002-parser.cc.o` as separate identities. A later
+production retry demonstrated the same first-member stall for GCC 14
+little-endian O0. Its exception-disabled oracle completed in 95.070 seconds
+with 1,924 semantic records, so it is governed by its own exact little-endian
+override rather than broadening the big-endian exception.
 
 The same cell subsequently reached its 9,838,828-byte `descriptor.cc.o`.
 Canonical analysis stalled, while the exception-analyzer-disabled oracle
@@ -378,7 +382,8 @@ Later attempts advanced to `message.cc.o` and `message_differencer.cc.o`.
 Canonical analysis of each made no progress within its bounded diagnostic
 window; their analyzer-disabled single-object oracles completed in 107.772 and
 111.602 seconds with 2,610 and 2,590 semantic records respectively. They are
-the fourteenth and fifteenth exact exceptions. The neighboring 1,882,176-byte
+the fourteenth and fifteenth exact exceptions. The little-endian compiler
+parser is the sixteenth. The neighboring 1,882,176-byte
 `printer.cc.o` completed under canonical analysis in 563.722 seconds. Do not
 infer fallback eligibility from file size, archive position or elapsed time:
 only the exact reviewed object identity may select the alternative policy.

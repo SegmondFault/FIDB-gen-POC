@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except fifteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the fifteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor and the distinct GCC 14 big-endian O0 compiler parser, 9.8 MB descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
+decision = "Use the canonical FID analysis policy for every object except sixteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the sixteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries and production retries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor, both GCC 14 O0 compiler-parser members, and the big-endian GCC 14 O0 descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
 
 [selector_canary]
 first_runtime_result = "failed_closed"
@@ -19,6 +19,7 @@ observed_mips_be_gcc14_o0_generated_message_reflection_sha256 = "575fd3eccee38fd
 observed_mips_be_gcc14_o0_message_sha256 = "392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"
 observed_mips_be_gcc14_o0_message_differencer_sha256 = "c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"
 observed_mips_le_gcc12_o2_descriptor_sha256 = "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a"
+observed_mips_le_gcc14_o0_compiler_parser_sha256 = "24bfaf9585df941716bda02d108f30677b0971c585a0aeff732038c297be536f"
 
 [diagnostic]
 compile_only_tool = "scripts/prepare_fid_objects.py"
@@ -209,6 +210,21 @@ fallback_added = 2494
 fallback_excluded = 1211
 fallback_semantic_records = 1802
 fallback_semantic_sha256 = "4e72130d82e50a3c3a2436a37ddd44377265ae332ca5dd148292640fc0225970"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "0001-parser.cc.o"
+object_sha256 = "24bfaf9585df941716bda02d108f30677b0971c585a0aeff732038c297be536f"
+object_bytes = 2346484
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 95070166766
+fallback_attempted = 3427
+fallback_added = 2522
+fallback_excluded = 905
+fallback_semantic_records = 1924
+fallback_semantic_sha256 = "4be644c4d1555aed95eecc236241fcc56dd6cb9e5ab5ee8502989e5c621ab574"
 
 [[exceptional_objects]]
 route = "linux-mips32-be-gcc"
