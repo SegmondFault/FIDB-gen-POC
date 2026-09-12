@@ -79,6 +79,16 @@ report, compatibility registry, package paths, compression and verification
 policy. Changing any of those choices requires a reviewed TOML change. The
 builder never infers a different cohort or widens to arbitrary completed jobs.
 
+The current multi-cohort authority is `export/c31-fidbf-v1.toml`. It combines
+the original ten-library Cartesian width with the applicability-aware 21-library
+campaign manifest. Every population group declares its source pack, exact
+expected artifact count and either a width authority or a digest-bound campaign
+manifest. The release is blocked unless all 5,646 identities resolve exactly,
+all three seven-library validation reports and their aggregate confusion matrix
+exist, and the hash-quality sidecar records all 31 owners. Use the same commands
+with `--authority export/c31-fidbf-v1.toml`; the default remains the frozen C10
+authority so existing automation cannot silently widen its export population.
+
 The quality database is selected by an explicit authority path, then snapshotted
 consistently at build time. Its exact generation digest is written into the
 release manifest. This is intentional: validation generations can advance
