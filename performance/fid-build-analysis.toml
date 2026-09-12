@@ -332,6 +332,20 @@ progress_stall_seconds = 600
 reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 108 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc14-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["96eaeacd6334fe4027d955efcfcaff3cd3c14dd86a6b56ae386e36d9b15c8661"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 88 seconds"
+
+[[object_override]]
 id = "protobuf-mips-be-gcc14-o2-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]

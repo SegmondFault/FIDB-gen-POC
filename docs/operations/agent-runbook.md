@@ -445,6 +445,13 @@ single-object oracle completed in 107.864 seconds with 1,922 semantic records.
 It is the twenty-fifth exact exception for the pinned source, route, treatment
 and artifact shape.
 
+The following canary reached the 2,300,988-byte `unparser.cc.o` at position 76.
+Canonical analysis made no object progress for 600 seconds; the watchdog
+cancelled it and recycled the worker. The exception-disabled single-object
+oracle completed in 88.162 seconds with 1,767 semantic records. It is the
+twenty-sixth exact exception and leaves only the final ten members to exercise
+in the next full-cell gate.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084

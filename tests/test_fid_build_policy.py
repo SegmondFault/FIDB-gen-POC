@@ -208,6 +208,7 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "message_differencer.cc.o",
                 "printer.cc.o",
                 "text_format.cc.o",
+                "unparser.cc.o",
             },
         )
         self.assertTrue(
@@ -277,6 +278,12 @@ class FidBuildPolicyTests(unittest.TestCase):
             if item.object_name == "text_format.cc.o"
         )
         self.assertEqual(text_format.progress_stall_seconds, 600)
+        unparser = next(
+            item
+            for item in selection.object_overrides
+            if item.object_name == "unparser.cc.o"
+        )
+        self.assertEqual(unparser.progress_stall_seconds, 600)
 
     def test_object_override_is_bound_to_the_pinned_source_digest(self):
         authority = load_fid_build_policy(self.project_root)
