@@ -147,7 +147,7 @@ running worker does not acquire that fix from the worktree.
 
 The Protobuf/MIPS diagnostic record is
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml`. It records the
-twenty-six non-converging logical objects, their observed raw digests, the failed
+twenty-eight non-converging logical objects, their observed raw digests, the failed
 raw-digest selector canary, the four complete canonical optimized sets and a
 neighboring slow object that completed canonically. The control proves that
 size, archive position and elapsed time are not fallback selectors.

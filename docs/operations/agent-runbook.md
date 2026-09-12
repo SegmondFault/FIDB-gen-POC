@@ -452,6 +452,15 @@ oracle completed in 88.162 seconds with 1,767 semantic records. It is the
 twenty-sixth exact exception and leaves only the final ten members to exercise
 in the next full-cell gate.
 
+That gate reached the 2,666,300-byte `untyped_message.cc.o` at position 77 and
+again made no canonical progress for 600 seconds. Its exception-disabled
+single-object oracle completed in 110.985 seconds with 1,758 semantic records.
+A bounded canonical oracle for the neighboring 977,364-byte `wire_format.cc.o`
+also did not complete in 650 seconds; its fallback completed in 34.158 seconds
+with 890 semantic records. They are the twenty-seventh and twenty-eighth exact
+exceptions. Parallel isolated canonical controls proved that positions 79–86
+all complete in 3–9 seconds; do not broaden the fallback to the remaining tail.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084
