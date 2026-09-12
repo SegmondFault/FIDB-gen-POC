@@ -202,6 +202,7 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "descriptor.cc.o",
                 "descriptor.pb.cc.o",
                 "extension_set.cc.o",
+                "generated_message_reflection.cc.o",
             },
         )
         self.assertTrue(
@@ -229,6 +230,15 @@ class FidBuildPolicyTests(unittest.TestCase):
             if item.object_name == "extension_set.cc.o"
         )
         self.assertEqual(extension_set.progress_stall_seconds, 600)
+        generated_message_reflection = next(
+            item
+            for item in selection.object_overrides
+            if item.object_name == "generated_message_reflection.cc.o"
+        )
+        self.assertEqual(
+            generated_message_reflection.progress_stall_seconds,
+            600,
+        )
 
     def test_object_override_is_bound_to_the_pinned_source_digest(self):
         authority = load_fid_build_policy(self.project_root)

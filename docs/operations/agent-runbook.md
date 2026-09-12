@@ -408,6 +408,13 @@ again made no canonical progress for 600 seconds. Its exception-disabled oracle
 completed in 50.645 seconds with 1,489 semantic records. It is the nineteenth
 exact exception for the same pinned little-endian GCC 14 O0 cell.
 
+The next canary passed both generated-descriptor and extension-set overrides,
+then stopped at the distinct 4,028,632-byte
+`generated_message_reflection.cc.o`. Canonical analysis made no object progress
+for 600 seconds; the exception-disabled oracle completed in 318.365 seconds
+with 3,473 semantic records. This little-endian member is the twentieth exact
+exception; do not infer its eligibility from the earlier big-endian analogue.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084
