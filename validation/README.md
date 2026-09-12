@@ -82,17 +82,31 @@ under `plans/validation-materialized/` and automatically pins it in
 until a tiny post-cohort canary validates the composite executor; subsequent
 validated cohorts may be admitted automatically by the normal scheduler.
 
-The 222 exact identities are a recorded starting baseline, not a ceiling. Live
-eligibility is compiled from every applicable execution identity in the width
-authority. Adding a route, compiler version or treatment therefore increases
-the requirement automatically and returns the cohort to an incomplete state
-until that new evidence exists.
+The 222 exact identities are the reviewed global width baseline, not a demand
+that every recipe support every edge. Per-library eligibility is the union of
+its active materialized campaign identities and its historical sealed evidence,
+bounded by that width authority. Adding an applicable route, compiler version
+or treatment therefore returns that library to an incomplete state; an edge
+the campaign materializer rejected as inapplicable is not fabricated as
+missing work.
+
+Each generated work unit records `fold_a_owners` and `fold_b_owners`. It is
+measurable only when at least one built library in each frozen fold supports
+that exact route/treatment identity. One-fold-only identities remain visible
+as unmeasurable width, but do not create an empty composite or disappear from
+the library's build evidence. This makes validation applicability-aware while
+leaving the seed, folds and TP/FP/TN/FN truth labels unchanged.
 
 Normal cohorts are exactly ten. If the final library total leaves a remainder,
 set `cohort_policy.final_partial_override = true` in a new final-cohort TOML,
 record a non-empty justification, and list 2--9 pinned libraries. The same
 seeded ranking makes a balanced split; an odd final cohort differs by one
 library between folds. This exception is explicit and visible in the GUI.
+
+The 21-library malware-priority campaign is partitioned as 10 + 9 + 2 rather
+than leaving a one-library cohort. Its three authorities are
+`machine-validation-malware-priority-001.toml` through `003.toml`; each has a
+separate source pack, seed, manifest, schedule and eventual report identity.
 
 The retained exact-tuple diagnostic uses one complete FID signature paired with
 one library owner as its atomic assertion. There is no five-match or other

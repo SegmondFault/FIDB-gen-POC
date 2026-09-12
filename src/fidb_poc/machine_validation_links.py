@@ -141,11 +141,13 @@ def load_link_qualification(
 
 
 def _input_authorities(
-    root: Path, authority: Mapping[str, object]
+    root: Path,
+    authority: Mapping[str, object],
+    runtime_path: str | Path | None = None,
 ) -> list[dict[str, str]]:
     paths = {
         Path(str(authority["authority_path"])),
-        Path(str(authority["runtime"])),
+        Path(str(runtime_path or authority["runtime"])),
         Path("worker.toml"),
         Path("src/fidb_poc/machine_validation.py"),
         Path("src/fidb_poc/machine_validation_runner.py"),
@@ -194,14 +196,31 @@ def compile_link_qualification(
         for unit in units
         for fold in ("A", "B")
     ]
-    cohort = list(evidence["status"]["randomization"]["canonical_ids"])
     archive_rows = []
-    source_archive = _inside(
-        root, evidence["runtime"]["source_archive"], "source archive"
-    )
-    source_archive_sha256 = _sha256(source_archive)
-    for owner in sorted(cohort):
-        for unit in units:
+
+    def owners_for(unit: Mapping[str, object]) -> set[str]:
+        if "fold_a_owners" in unit or "fold_b_owners" in unit:
+            return {
+                str(owner)
+                for field in ("fold_a_owners", "fold_b_owners")
+                for owner in unit.get(field, [])
+            }
+        randomization = evidence["status"]["randomization"]
+        return {
+            *map(str, randomization["fold_a"]),
+            *map(str, randomization["fold_b"]),
+        }
+
+    needs_openssl_source = any("openssl@3.5.8" in owners_for(unit) for unit in units)
+    source_archive_sha256 = None
+    if needs_openssl_source:
+        source_archive = _inside(
+            root, evidence["runtime"]["source_archive"], "source archive"
+        )
+        source_archive_sha256 = _sha256(source_archive)
+    for unit in units:
+        owners = sorted(owners_for(unit))
+        for owner in owners:
             key = (owner, str(unit["route_id"]), str(unit["treatment_id"]))
             archive = evidence["archives"].get(key)
             if archive is None and owner != "openssl@3.5.8":
@@ -218,7 +237,9 @@ def compile_link_qualification(
                     ),
                 }
             )
-    input_authorities = _input_authorities(root, authority)
+    input_authorities = _input_authorities(
+        root, authority, evidence["runtime"]["authority_path"]
+    )
     contract = {
         "authority_sha256": authority["authority_sha256"],
         "runtime_authority_sha256": evidence["runtime"]["authority_sha256"],

@@ -401,17 +401,78 @@ def _ledger_evidence(
     return {"state": "available", "path": relative, "accepted_pairs": accepted}
 
 
+def _ledger_applicability(
+    root: Path,
+    relative: str,
+    canonical_ids: Iterable[str],
+) -> tuple[dict[str, set[tuple[str, str]]], dict[str, object]]:
+    """Read the reviewed, materialized owner/identity shape from the ledger.
+
+    Completion evidence alone cannot distinguish an unsupported matrix edge
+    from work that has not finished. Active resolved jobs provide that missing
+    authority without making the mutable job state decide scientific success.
+    """
+
+    expected = _empty_evidence(canonical_ids)
+    path = _inside(root, relative)
+    if not path.is_file():
+        return expected, {"state": "absent", "path": relative, "accepted_pairs": 0}
+    accepted = 0
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        try:
+            connection.execute("PRAGMA query_only = ON")
+            rows = connection.execute("""
+                SELECT cells.cell_json
+                FROM jobs
+                JOIN resolved_cells AS cells
+                  ON cells.plan_digest = jobs.plan_digest
+                 AND cells.cell_id = jobs.base_cell_id
+                WHERE jobs.active = 1
+                """)
+            for (cell_json,) in rows:
+                cell = json.loads(cell_json)
+                recipe = cell.get("recipe", {})
+                identity = f'{recipe.get("name")}@{recipe.get("version")}'
+                if identity not in expected:
+                    continue
+                route = cell.get("toolchain", {}).get("route")
+                treatment = cell.get("build", {}).get("treatment")
+                if isinstance(route, str) and isinstance(treatment, str):
+                    before = len(expected[identity])
+                    expected[identity].add((route, treatment))
+                    accepted += len(expected[identity]) - before
+        finally:
+            connection.close()
+    except (sqlite3.Error, ValueError, TypeError) as error:
+        return expected, {
+            "state": "temporarily-unavailable",
+            "path": relative,
+            "accepted_pairs": 0,
+            "detail": str(error),
+        }
+    return expected, {
+        "state": "available",
+        "path": relative,
+        "accepted_pairs": accepted,
+    }
+
+
 def _cohort_evidence(
     root: Path,
     authority: Mapping[str, object],
     override: Mapping[str, set[tuple[str, str]]] | None,
-) -> tuple[dict[str, set[tuple[str, str]]], dict[str, object]]:
+) -> tuple[
+    dict[str, set[tuple[str, str]]],
+    dict[str, object],
+    dict[str, set[tuple[str, str]]] | None,
+]:
     canonical_ids = authority["randomization"]["canonical_ids"]
     evidence = _empty_evidence(canonical_ids)
     if override is not None:
         for identity in canonical_ids:
             evidence[identity].update(override.get(identity, set()))
-        return evidence, {"override": {"state": "test-override"}}
+        return evidence, {"override": {"state": "test-override"}}, None
     eligibility = authority["eligibility"]
     sources = {
         "width_runs": _width_run_evidence(
@@ -421,7 +482,13 @@ def _cohort_evidence(
     sources["coordinator_ledger"] = _ledger_evidence(
         root, str(eligibility["ledger"]), evidence
     )
-    return evidence, sources
+    applicability, applicability_source = _ledger_applicability(
+        root,
+        str(eligibility["ledger"]),
+        canonical_ids,
+    )
+    sources["coordinator_applicability"] = applicability_source
+    return evidence, sources, applicability
 
 
 def _validation_results(
@@ -573,6 +640,7 @@ def compile_machine_validation(
     authority_path: str | Path = DEFAULT_AUTHORITY,
     *,
     evidence_override: Mapping[str, set[tuple[str, str]]] | None = None,
+    _applicability_override: Mapping[str, set[tuple[str, str]]] | None = None,
     _width_compilation: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     root = Path(project_root).expanduser().resolve()
@@ -603,7 +671,9 @@ def compile_machine_validation(
             f"compiled {len(identities)} rows / {len(expected_pairs)} pairs"
         )
 
-    evidence, evidence_sources = _cohort_evidence(root, authority, evidence_override)
+    evidence, evidence_sources, ledger_applicability = _cohort_evidence(
+        root, authority, evidence_override
+    )
     randomization = authority["randomization"]
     fold_by_id = {
         **{identity: "A" for identity in randomization["fold_a"]},
@@ -612,12 +682,36 @@ def compile_machine_validation(
     libraries = []
     complete_libraries = 0
     completed_inputs = 0
+    required_inputs = 0
+    expected_by_library: dict[str, set[tuple[str, str]]] = {}
     for identity in randomization["canonical_ids"]:
-        completed = len(expected_pairs.intersection(evidence[identity]))
+        if _applicability_override is not None:
+            expected = set(_applicability_override.get(identity, set()))
+        elif ledger_applicability is None:
+            # Test overrides model the original full-width contract unless an
+            # explicit applicability shape is supplied alongside them.
+            expected = set(expected_pairs)
+        else:
+            # Historical sealed evidence remains measurable even when its old
+            # job row is no longer active; current incomplete work is retained
+            # by the active materialized job shape.
+            expected = set(ledger_applicability.get(identity, set())) | set(
+                evidence[identity]
+            )
+        unknown = expected - expected_pairs
+        if unknown:
+            raise ValueError(
+                f"machine-validation {identity} has {len(unknown)} identities "
+                "outside the reviewed width authority"
+            )
+        expected_by_library[identity] = expected
+        required_for_library = len(expected)
+        completed = len(expected.intersection(evidence[identity]))
         completed_inputs += completed
+        required_inputs += required_for_library
         state = (
             "complete"
-            if completed == required
+            if required_for_library and completed == required_for_library
             else "building" if completed else "not-started"
         )
         complete_libraries += state == "complete"
@@ -627,22 +721,57 @@ def compile_machine_validation(
                 "fold": fold_by_id[identity],
                 "state": state,
                 "completed_exact_identities": completed,
-                "required_exact_identities": required,
-                "missing_exact_identities": required - completed,
+                "required_exact_identities": required_for_library,
+                "missing_exact_identities": required_for_library - completed,
             }
         )
 
     cohort_size = int(authority["cohort_size"])
-    eligible = complete_libraries == cohort_size
+    validation_work_units = []
+    unmeasurable_width_identities = []
+    for identity in identities:
+        pair = (str(identity["route_id"]), str(identity["treatment_id"]))
+        fold_a_owners = [
+            owner
+            for owner in randomization["fold_a"]
+            if pair in expected_by_library[owner]
+        ]
+        fold_b_owners = [
+            owner
+            for owner in randomization["fold_b"]
+            if pair in expected_by_library[owner]
+        ]
+        item = {
+            **identity,
+            "fold_a_owners": fold_a_owners,
+            "fold_b_owners": fold_b_owners,
+        }
+        if fold_a_owners and fold_b_owners:
+            validation_work_units.append(item)
+        elif fold_a_owners or fold_b_owners:
+            unmeasurable_width_identities.append(item)
+
+    eligible = complete_libraries == cohort_size and bool(validation_work_units)
     blockers = (
         []
         if eligible
         else [
-            f"{cohort_size - complete_libraries} of {cohort_size} libraries still lack complete {required}-identity evidence",
-            f"{cohort_size * required - completed_inputs} exact library/identity inputs remain",
+            *(
+                [
+                    f"{cohort_size - complete_libraries} of {cohort_size} libraries still lack their complete applicable evidence",
+                    f"{required_inputs - completed_inputs} exact applicable library/identity inputs remain",
+                ]
+                if complete_libraries != cohort_size
+                else []
+            ),
+            *(
+                ["no route/treatment identity has owners in both frozen folds"]
+                if not validation_work_units
+                else []
+            ),
         ]
     )
-    work_units = required
+    work_units = len(validation_work_units)
     composite_programs = work_units * 2
     projections_per_program = len(authority["queries"]["primary_projections"])
     query_projections = composite_programs * projections_per_program
@@ -657,7 +786,7 @@ def compile_machine_validation(
             "id": "cohort-evidence",
             "label": "Complete cohort width",
             "state": "complete" if eligible else "in-progress",
-            "detail": f"{completed_inputs}/{cohort_size * required} exact inputs",
+            "detail": f"{completed_inputs}/{required_inputs} applicable inputs",
         },
         {
             "id": "frozen-random-split",
@@ -740,8 +869,9 @@ def compile_machine_validation(
             "baseline_exact_identities": baseline,
             "width_delta_from_baseline": required - baseline,
             "completed_exact_inputs": completed_inputs,
-            "required_exact_inputs": cohort_size * required,
+            "required_exact_inputs": required_inputs,
             "work_units": work_units,
+            "unmeasurable_width_identities": len(unmeasurable_width_identities),
             "composite_programs": composite_programs,
             "query_projections": query_projections,
         },
@@ -755,6 +885,8 @@ def compile_machine_validation(
         "libraries": libraries,
         "stages": stages,
         "width_identities": identities,
+        "validation_work_units": validation_work_units,
+        "unmeasurable_width_identities": unmeasurable_width_identities,
         "evidence_sources": evidence_sources,
         "results": results,
     }
@@ -789,6 +921,8 @@ def _materialization_digest(status: Mapping[str, object]) -> str:
         "queries": status["queries"],
         "hash_discrimination_job": status["hash_discrimination_job"],
         "width_identities": status["width_identities"],
+        "validation_work_units": status["validation_work_units"],
+        "unmeasurable_width_identities": status["unmeasurable_width_identities"],
     }
     canonical = json.dumps(pinned, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(canonical).hexdigest()
@@ -843,7 +977,7 @@ def _render_validation_batch(status: Mapping[str, object]) -> str:
         f'stages = {_toml_array(status["hash_discrimination_job"]["stages"])}',
         f'outputs = {_toml_array(status["hash_discrimination_job"]["outputs"])}',
     ]
-    for index, identity in enumerate(status["width_identities"], start=1):
+    for index, identity in enumerate(status["validation_work_units"], start=1):
         unit_id = f'{identity["route_id"]}:{identity["profile_id"]}'
         lines.extend(
             (
@@ -855,6 +989,8 @@ def _render_validation_batch(status: Mapping[str, object]) -> str:
                 f'profile_id = {_toml_string(str(identity["profile_id"]))}',
                 f'treatment_id = {_toml_string(str(identity["treatment_id"]))}',
                 'folds = ["A", "B"]',
+                f'fold_a_owners = {_toml_array(identity["fold_a_owners"])}',
+                f'fold_b_owners = {_toml_array(identity["fold_b_owners"])}',
                 "composite_programs = 2",
                 f'query_projections = {2 * len(status["queries"]["primary_projections"])}',
                 'state = "planned-disarmed"',
@@ -898,10 +1034,14 @@ def compile_validation_batch(
     authority_path: str | Path = DEFAULT_AUTHORITY,
     *,
     evidence_override: Mapping[str, set[tuple[str, str]]] | None = None,
+    _applicability_override: Mapping[str, set[tuple[str, str]]] | None = None,
 ) -> dict[str, object]:
     root = Path(project_root).expanduser().resolve()
     status = compile_machine_validation(
-        root, authority_path, evidence_override=evidence_override
+        root,
+        authority_path,
+        evidence_override=evidence_override,
+        _applicability_override=_applicability_override,
     )
     if not status["readiness"]["eligible"]:
         raise ValueError(

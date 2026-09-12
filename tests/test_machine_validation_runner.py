@@ -17,6 +17,7 @@ from fidb_poc.machine_validation_runner import (
     _cost_aware_positions,
     _fold_checkpoint_path,
     _failed_work_unit_count,
+    _expected_manifest_inputs,
     _link_composite,
     _load_fold_checkpoint,
     _load_prepared_fold,
@@ -31,6 +32,7 @@ from fidb_poc.machine_validation_runner import (
     _supervisor_failure,
     _terminal_positions,
     _timed_out_position,
+    _unit_fold_owners,
     _worker,
     _write_fold_checkpoint,
     _width_openssl_signatures,
@@ -84,6 +86,31 @@ class MachineValidationRunnerTests(unittest.TestCase):
         self.assertEqual(runtime["execution"]["preparation_batch_size"], 16)
         self.assertFalse(runtime["safety"]["execute_target_binaries"])
         self.assertEqual(runtime["canary"]["positions"], [1, 145, 175])
+
+    def test_manifest_inputs_follow_explicit_per_fold_applicability(self):
+        manifest = {
+            "randomization": {
+                "fold_a": ["a@1", "unused-a@1"],
+                "fold_b": ["b@1", "unused-b@1"],
+            },
+            "work_unit": [
+                {
+                    "route_id": "route",
+                    "treatment_id": "o2",
+                    "fold_a_owners": ["a@1"],
+                    "fold_b_owners": ["b@1"],
+                }
+            ],
+        }
+
+        self.assertEqual(
+            _unit_fold_owners(manifest, manifest["work_unit"][0], "A"),
+            ["a@1"],
+        )
+        self.assertEqual(
+            _expected_manifest_inputs(manifest),
+            {("a@1", "route", "o2"), ("b@1", "route", "o2")},
+        )
 
     def test_reference_query_can_include_or_withhold_exact_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1236,6 +1263,10 @@ class MachineValidationRunnerTests(unittest.TestCase):
                     routes=[route], treatments=[treatment]
                 ),
                 "manifest": {
+                    "randomization": {
+                        "fold_a": ["openssl@3.5.8"],
+                        "fold_b": ["other@1"],
+                    },
                     "work_unit": [
                         {
                             "position": position,

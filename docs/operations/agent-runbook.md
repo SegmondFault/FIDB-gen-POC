@@ -1383,8 +1383,21 @@ future integrated cohort. C10 is a named legacy retrofit and is the only
 historical path allowed to use its explicit digest-bound recovery route.
 
 C11–20 and C21–30 are already bound to exact source packs, width batches and
-seeds, but remain disarmed until their width seals exist. Later C80 cohorts are
-structural projections until candidate screening freezes exact identities.
+seeds, but remain disarmed until their width seals exist. The 21-library
+malware-priority campaign uses three independently seeded validation
+authorities of 10, 9 and 2 libraries. This avoids an invalid final singleton;
+never merge the two partial cohorts after evidence has been emitted. Later C80
+cohorts are structural projections until candidate screening freezes exact
+identities.
+
+Validation eligibility is applicability-aware. The global width authority
+still defines and bounds the 222 route/treatment identities, while active
+resolved campaign jobs state which identities were materially planned for each
+library. Historical sealed evidence is unioned in so deactivated old job rows
+do not erase valid inputs. A generated work unit records the exact owners
+present in each frozen fold and is executable only when both owner lists are
+non-empty. Preserve one-fold-only identities in the status as unmeasurable;
+never invent unsupported jobs to make the folds rectangular.
 Recipe and qualification preparation may proceed one cohort ahead; no more
 than one completed unvalidated width cohort may be admitted. A validation
 failure pauses the next cohort. Require terminal validation,

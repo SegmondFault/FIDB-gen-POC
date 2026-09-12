@@ -71,6 +71,12 @@ class MachineValidationTests(unittest.TestCase):
         manifest = tomllib.loads(document["rendered_manifest"])
         self.assertEqual(manifest["state"], "materialized-disarmed")
         self.assertEqual(len(manifest["work_unit"]), 222)
+        self.assertTrue(
+            all(
+                len(unit["fold_a_owners"]) == 5 and len(unit["fold_b_owners"]) == 5
+                for unit in manifest["work_unit"]
+            )
+        )
         self.assertEqual(
             manifest["hash_discrimination_job"]["state"], "planned-disarmed"
         )
@@ -114,6 +120,46 @@ class MachineValidationTests(unittest.TestCase):
             scheduled = compile_validation_batch(self.root, evidence_override=evidence)
 
         self.assertEqual(waiting["rendered_manifest"], scheduled["rendered_manifest"])
+
+    def test_applicability_shapes_measurable_units_without_inventing_inputs(self):
+        empty = compile_machine_validation(self.root, evidence_override={})
+        pairs = [
+            (row["route_id"], row["treatment_id"])
+            for row in empty["width_identities"][:2]
+        ]
+        shared, one_fold_only = pairs
+        authority = load_machine_validation(self.root)
+        applicability = {
+            owner: {shared} for owner in authority["randomization"]["canonical_ids"]
+        }
+        applicability[authority["randomization"]["fold_a"][0]].add(one_fold_only)
+        status = compile_machine_validation(
+            self.root,
+            evidence_override=applicability,
+            _applicability_override=applicability,
+        )
+        document = compile_validation_batch(
+            self.root,
+            evidence_override=applicability,
+            _applicability_override=applicability,
+        )
+
+        self.assertTrue(status["readiness"]["eligible"])
+        self.assertEqual(status["summary"]["required_exact_inputs"], 11)
+        self.assertEqual(status["summary"]["work_units"], 1)
+        self.assertEqual(status["summary"]["unmeasurable_width_identities"], 1)
+        self.assertEqual(len(status["validation_work_units"]), 1)
+        self.assertEqual(len(status["unmeasurable_width_identities"]), 1)
+        manifest = tomllib.loads(document["rendered_manifest"])
+        self.assertEqual(document["summary"]["work_units"], 1)
+        self.assertEqual(
+            manifest["work_unit"][0]["fold_a_owners"],
+            authority["randomization"]["fold_a"],
+        )
+        self.assertEqual(
+            manifest["work_unit"][0]["fold_b_owners"],
+            authority["randomization"]["fold_b"],
+        )
 
     def test_reconcile_all_ignores_non_cohort_validation_toml(self):
         with tempfile.TemporaryDirectory() as temporary:

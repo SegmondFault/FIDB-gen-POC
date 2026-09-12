@@ -291,10 +291,35 @@ def _manifest(root: Path, runtime: Mapping[str, object]) -> dict[str, object]:
             "machine-validation manifest is not safely materialized and disarmed"
         )
     units = document.get("work_unit")
-    if not isinstance(units, list) or len(units) != 222:
+    if not isinstance(units, list) or not 1 <= len(units) <= 222:
         raise ValueError(
-            "machine-validation manifest must contain exactly 222 work units"
+            "machine-validation manifest must contain 1-222 measurable work units"
         )
+    randomization = document.get("randomization")
+    if not isinstance(randomization, dict):
+        raise ValueError("machine-validation manifest lacks frozen randomization")
+    fold_sets = {
+        "A": set(map(str, randomization.get("fold_a", []))),
+        "B": set(map(str, randomization.get("fold_b", []))),
+    }
+    if not all(fold_sets.values()) or fold_sets["A"] & fold_sets["B"]:
+        raise ValueError("machine-validation manifest folds are invalid")
+    positions = [unit.get("position") for unit in units if isinstance(unit, dict)]
+    if positions != list(range(1, len(units) + 1)):
+        raise ValueError("machine-validation work-unit positions are not contiguous")
+    for unit in units:
+        explicit = "fold_a_owners" in unit or "fold_b_owners" in unit
+        if not explicit:
+            continue
+        for fold, field in (("A", "fold_a_owners"), ("B", "fold_b_owners")):
+            owners = unit.get(field)
+            if (
+                not isinstance(owners, list)
+                or not owners
+                or len(owners) != len(set(owners))
+                or any(str(owner) not in fold_sets[fold] for owner in owners)
+            ):
+                raise ValueError(f"machine-validation work unit has invalid {field}")
     hash_job = document.get("hash_discrimination_job")
     if (
         not isinstance(hash_job, dict)
@@ -315,6 +340,29 @@ def _manifest(root: Path, runtime: Mapping[str, object]) -> dict[str, object]:
         ):
             raise ValueError(f"machine-validation {field} is unavailable or stale")
     return document
+
+
+def _unit_fold_owners(
+    manifest: Mapping[str, object], unit: Mapping[str, object], fold: str
+) -> list[str]:
+    field = "fold_a_owners" if fold == "A" else "fold_b_owners"
+    explicit = unit.get(field)
+    if isinstance(explicit, list):
+        return [str(owner) for owner in explicit]
+    randomization = manifest["randomization"]
+    legacy = randomization["fold_a" if fold == "A" else "fold_b"]
+    return [str(owner) for owner in legacy]
+
+
+def _expected_manifest_inputs(
+    manifest: Mapping[str, object],
+) -> set[tuple[str, str, str]]:
+    return {
+        (owner, str(unit["route_id"]), str(unit["treatment_id"]))
+        for unit in manifest["work_unit"]
+        for fold in ("A", "B")
+        for owner in _unit_fold_owners(manifest, unit, fold)
+    }
 
 
 def _queue_drained(root: Path, runtime: Mapping[str, object]) -> bool:
@@ -410,6 +458,8 @@ def _production_evidence(
 def _width_openssl_signatures(
     root: Path, runtime: Mapping[str, object], expected: set[tuple[str, str, str]]
 ) -> dict:
+    if not any(owner == "openssl@3.5.8" for owner, _route, _treatment in expected):
+        return {}
     report_path = _inside(
         root, str(runtime["openssl_width_report"]), "OpenSSL width report"
     )
@@ -478,11 +528,7 @@ def resolve_evidence(
             raise TransientEvidenceError(message)
         raise ValueError(message)
     cohort = set(status["randomization"]["canonical_ids"])
-    expected = {
-        (owner, str(unit["route_id"]), str(unit["treatment_id"]))
-        for owner in cohort
-        for unit in manifest["work_unit"]
-    }
+    expected = _expected_manifest_inputs(manifest)
     archives, signatures = _production_evidence(root, runtime, cohort)
     signatures.update(
         _width_openssl_signatures(root, runtime, expected - set(signatures))
@@ -595,11 +641,7 @@ def resolve_hash_analysis_evidence(
             "machine-validation manifest must freeze two non-empty disjoint folds"
         )
     cohort = set(fold_a) | set(fold_b)
-    expected = {
-        (owner, str(unit["route_id"]), str(unit["treatment_id"]))
-        for owner in cohort
-        for unit in manifest["work_unit"]
-    }
+    expected = _expected_manifest_inputs(manifest)
     _archives, signatures = _production_evidence(
         root, runtime, cohort, verify_archives=False
     )
@@ -1096,10 +1138,6 @@ def _prepare_position(
     treatments = {
         treatment.id: treatment for treatment in evidence["configuration"].treatments
     }
-    fold_map = {
-        "A": evidence["status"]["randomization"]["fold_a"],
-        "B": evidence["status"]["randomization"]["fold_b"],
-    }
     canary_folds = defaultdict(set)
     for item in evidence["runtime"]["canary"]["folds_by_position"]:
         canary_position, fold = str(item).split(":", 1)
@@ -1126,7 +1164,7 @@ def _prepare_position(
         )
         if checkpoint is not None:
             continue
-        owners = list(fold_map[fold])
+        owners = _unit_fold_owners(evidence["manifest"], unit, fold)
         archive_items = []
         for owner in owners:
             key = (owner, route.id, treatment.id)
@@ -1458,10 +1496,6 @@ def _worker(
     routes = {route.id: route for route in configuration.routes}
     treatments = {treatment.id: treatment for treatment in configuration.treatments}
     units = {int(unit["position"]): unit for unit in evidence["manifest"]["work_unit"]}
-    fold_map = {
-        "A": evidence["status"]["randomization"]["fold_a"],
-        "B": evidence["status"]["randomization"]["fold_b"],
-    }
     canary_folds = defaultdict(set)
     for item in evidence["runtime"]["canary"]["folds_by_position"]:
         position, fold = str(item).split(":", 1)
@@ -1528,7 +1562,7 @@ def _worker(
                 if checkpoint is not None:
                     fold_results.append(checkpoint)
                     continue
-                owners = list(fold_map[fold])
+                owners = _unit_fold_owners(evidence["manifest"], unit, fold)
                 prepared = _load_prepared_fold(
                     root,
                     _prepared_fold_path(unit_root, fold),
