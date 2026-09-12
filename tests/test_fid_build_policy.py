@@ -203,6 +203,7 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "descriptor.pb.cc.o",
                 "extension_set.cc.o",
                 "generated_message_reflection.cc.o",
+                "generated_message_tctable_lite.cc.o",
             },
         )
         self.assertTrue(
@@ -237,6 +238,15 @@ class FidBuildPolicyTests(unittest.TestCase):
         )
         self.assertEqual(
             generated_message_reflection.progress_stall_seconds,
+            600,
+        )
+        generated_message_tctable_lite = next(
+            item
+            for item in selection.object_overrides
+            if item.object_name == "generated_message_tctable_lite.cc.o"
+        )
+        self.assertEqual(
+            generated_message_tctable_lite.progress_stall_seconds,
             600,
         )
 

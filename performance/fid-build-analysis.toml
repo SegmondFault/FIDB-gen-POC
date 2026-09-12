@@ -262,6 +262,20 @@ progress_stall_seconds = 600
 reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 318 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc14-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["21919bb3582c0609795ae4bc4499271c76a0c8bac172d9491f29e28d3ea4c00b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 54 seconds"
+
+[[object_override]]
 id = "protobuf-mips-be-gcc14-o2-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]

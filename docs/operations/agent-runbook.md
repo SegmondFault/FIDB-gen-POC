@@ -415,6 +415,12 @@ for 600 seconds; the exception-disabled oracle completed in 318.365 seconds
 with 3,473 semantic records. This little-endian member is the twentieth exact
 exception; do not infer its eligibility from the earlier big-endian analogue.
 
+The next fresh-policy canary passed that member and stopped at the distinct
+1,813,976-byte `generated_message_tctable_lite.cc.o`. Canonical analysis made
+no object progress for 600 seconds; the exception-disabled oracle completed in
+53.618 seconds with 1,106 semantic records. It is the twenty-first exact
+exception for the pinned little-endian GCC 14 O0 cell.
+
 The retained three-cell recovery canary subsequently sealed 3/3 cells with no
 failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
 applied the seven exact overrides recorded in its cell seal, populated 53,084
