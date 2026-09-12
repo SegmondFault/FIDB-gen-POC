@@ -372,8 +372,24 @@ The following retained canary attempt then reached the 4,030,572-byte
 `generated_message_reflection.cc.o`. Canonical analysis again made no object
 progress for 600 seconds; the watchdog cancelled and quarantined it. The
 bounded fallback completed in 329.121 seconds with 4,278 semantic records.
-It is the thirteenth exact exception and retains the ordinary 600-second stall
-boundary.
+It retains the ordinary 600-second stall boundary.
+
+Later attempts advanced to `message.cc.o` and `message_differencer.cc.o`.
+Canonical analysis of each made no progress within its bounded diagnostic
+window; their analyzer-disabled single-object oracles completed in 107.772 and
+111.602 seconds with 2,610 and 2,590 semantic records respectively. They are
+the fourteenth and fifteenth exact exceptions. The neighboring 1,882,176-byte
+`printer.cc.o` completed under canonical analysis in 563.722 seconds. Do not
+infer fallback eligibility from file size, archive position or elapsed time:
+only the exact reviewed object identity may select the alternative policy.
+
+The retained three-cell recovery canary subsequently sealed 3/3 cells with no
+failures. Its GCC 14 big-endian O0 cell completed all 86 objects in attempt 7,
+applied the seven exact overrides recorded in its cell seal, populated 53,084
+FID records and atomically published both FIDB and FIDBF outputs. The measured
+Ghidra import/analysis span was 4,626.523 seconds. The canary ledger was then
+returned to a paused, disarmed state. Treat this full-cell seal—not the
+single-object oracle alone—as the release gate for the production quarantine.
 
 Four optimized MIPS little-endian sets that had been quarantined completed all
 86 objects canonically in 300–364 seconds when isolated. Their problem was the

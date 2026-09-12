@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-relocatable-object-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Use the canonical FID analysis policy for every object except thirteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
-caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the thirteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor and the distinct GCC 14 big-endian O0 compiler parser, 9.8 MB descriptor, descriptor-database and generated-message-reflection objects; these are narrow, independently recorded exceptions."
+decision = "Use the canonical FID analysis policy for every object except fifteen exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the fifteen fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor and the distinct GCC 14 big-endian O0 compiler parser, 9.8 MB descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
 
 [selector_canary]
 first_runtime_result = "failed_closed"
@@ -16,6 +16,8 @@ observed_mips_be_gcc14_o0_compiler_parser_sha256 = "d057339092078a9de48c17bf3cd0
 observed_mips_be_gcc14_o0_descriptor_sha256 = "55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"
 observed_mips_be_gcc14_o0_descriptor_database_sha256 = "ef7bf958a87162dc89cf4c24c81dff860489189167a863914c07edd30b6d0cdc"
 observed_mips_be_gcc14_o0_generated_message_reflection_sha256 = "575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"
+observed_mips_be_gcc14_o0_message_sha256 = "392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"
+observed_mips_be_gcc14_o0_message_differencer_sha256 = "c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"
 observed_mips_le_gcc12_o2_descriptor_sha256 = "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a"
 
 [diagnostic]
@@ -26,6 +28,36 @@ objects_per_cell = 86
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[runtime_canary]
+date = "2026-09-12"
+batch = "c-protobuf-mips-object-recovery-canary"
+ledger = "var/fidb-canary/protobuf-mips-object-recovery-v2/ledger.sqlite3"
+status = "sealed"
+complete_cells = 3
+failed_cells = 0
+job_id = "job-7fa7e7406767de4c8f252da6890a2f89c0b7965465e464ff26802ccee6b33a39"
+attempt = 7
+cell_seal = "artifacts/runs/job-7fa7e7406767de4c8f252da6890a2f89c0b7965465e464ff26802ccee6b33a39/attempt-7/artifacts/cell-seal.json"
+ghidra_import_analysis_wall_time_ns = 4626522710877
+programs = 86
+attempted = 85159
+added = 53084
+excluded = 32075
+object_override_count = 7
+object_overrides_applied = [
+  "0001-parser.cc.o",
+  "0002-parser.cc.o",
+  "descriptor.cc.o",
+  "descriptor_database.cc.o",
+  "generated_message_reflection.cc.o",
+  "message.cc.o",
+  "message_differencer.cc.o",
+]
+fidb_bytes = 4413209
+fidb_sha256 = "9fd13d74d8d58b922cfb9b066788c76eb55f2f4f7e49b6e9f108e845329b26e5"
+fidbf_bytes = 11829248
+fidbf_sha256 = "e750f1d9439d0e30939e4c4bb5eeb50982d33933e6c5fa86f76328903cf12682"
 
 [[exceptional_objects]]
 route = "linux-mips32-be-gcc-12"
@@ -258,3 +290,44 @@ fallback_added = 1172
 fallback_excluded = 229
 fallback_semantic_records = 969
 fallback_semantic_sha256 = "9e01b7945b321a1793016df46a3ec27aa7360f19459d720c297ecf6b07c7a05b"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "message.cc.o"
+object_sha256 = "392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"
+object_bytes = 2380500
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 107772377792
+fallback_attempted = 3653
+fallback_added = 2942
+fallback_excluded = 711
+fallback_semantic_records = 2610
+fallback_semantic_sha256 = "3e501c05c9d9c7add4c2155e7f9a36cbdbf74d46756613685567c0e12c4ceffd"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "message_differencer.cc.o"
+object_sha256 = "c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"
+object_bytes = 2565620
+canonical_cutoff_seconds = 650
+canonical_completed = false
+fallback_wall_time_ns = 111601982919
+fallback_attempted = 3416
+fallback_added = 2768
+fallback_excluded = 648
+fallback_semantic_records = 2590
+fallback_semantic_sha256 = "0f670f2ed32d3bca2ccf91c1a46ed994691b721d1dac707b8e441ae9c6b8ace0"
+
+[[canonical_object_controls]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "printer.cc.o"
+object_bytes = 1882176
+wall_time_ns = 563722229632
+programs = 1
+attempted = 2993
+added = 744
+excluded = 2249

@@ -147,10 +147,17 @@ running worker does not acquire that fix from the worktree.
 
 The Protobuf/MIPS diagnostic record is
 `benchmarks/protobuf-mips-object-recovery-2026-09-11.toml`. It records the
-thirteen non-converging logical objects, their observed raw digests, the failed
-raw-digest selector canary and the four complete canonical optimized sets.
+fifteen non-converging logical objects, their observed raw digests, the failed
+raw-digest selector canary, the four complete canonical optimized sets and a
+neighboring slow object that completed canonically. The control proves that
+size, archive position and elapsed time are not fallback selectors.
 Treat this evidence as the minimum scope of the exception, not as a list of
 routes on which the GCC exception analyzer may be disabled wholesale.
+The retained three-cell runtime canary sealed all three cells after the exact
+message and message-differencer policies were added; the big-endian O0 cell
+completed all 86 objects and applied seven exact overrides. Return the canary
+ledger to paused/disarmed after every proof and use its complete cell seal as
+the production quarantine-release gate.
 
 ## Worker-unit verification
 

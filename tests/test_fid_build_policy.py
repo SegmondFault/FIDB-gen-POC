@@ -147,6 +147,8 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "descriptor.cc.o",
                 "descriptor_database.cc.o",
                 "generated_message_reflection.cc.o",
+                "message.cc.o",
+                "message_differencer.cc.o",
             },
         )
         descriptor = next(
