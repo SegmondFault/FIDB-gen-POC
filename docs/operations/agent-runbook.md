@@ -829,10 +829,12 @@ authorities `validation/machine-validation-malware-priority-001-runtime.toml`
 through `003-runtime.toml`. Do not point them at the historical C10 link gate.
 Each runtime names its own cohort-specific link-qualification authority and
 output root. Run that qualification, then the runtime canary, before admitting
-the corresponding full validation. Cohort 002 remains unmaterializable until
-all nine libraries have sealed their exact applicable production cells;
-cohorts 001 and 003 may be materialized earlier but production-drain safety
-still prevents them from executing alongside the build queue.
+the corresponding full validation. The 21 libraries are frozen as three
+seven-library cohorts, each with a seeded three/four split and a full-width
+owner in both folds. Cohort 003 remains unmaterializable until Protobuf has
+sealed its exact applicable production cells; cohorts 001 and 002 may be
+materialized earlier but production-drain safety still prevents them from
+executing alongside the build queue.
 
 Pass the cohort authority explicitly, for example:
 

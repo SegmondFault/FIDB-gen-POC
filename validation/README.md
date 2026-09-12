@@ -97,21 +97,22 @@ as unmeasurable width, but do not create an empty composite or disappear from
 the library's build evidence. This makes validation applicability-aware while
 leaving the seed, folds and TP/FP/TN/FN truth labels unchanged.
 
-Normal cohorts are exactly ten. If the final library total leaves a remainder,
-set `cohort_policy.final_partial_override = true` in a new final-cohort TOML,
-record a non-empty justification, and list 2--9 pinned libraries. The same
-seeded ranking makes a balanced split; an odd final cohort differs by one
+Ten libraries remain the nominal cohort size. A deliberately balanced
+partition may set the legacy `cohort_policy.final_partial_override` field,
+record a non-empty justification, and list 2--9 pinned libraries. The seeded
+ranking still makes a maximally balanced split; an odd cohort differs by one
 library between folds. This exception is explicit and visible in the GUI.
 
-The 21-library malware-priority campaign is partitioned as 10 + 9 + 2 rather
-than leaving a one-library cohort. Its three authorities are
+The 21-library malware-priority campaign is partitioned as three comparable
+seven-library cohorts. Full-width libraries are stratified across cohorts and
+then each cohort is split by its frozen seed, keeping at least one full-width
+owner in both the three- and four-library folds. Its three authorities are
 `machine-validation-malware-priority-001.toml` through `003.toml`; each has a
 separate source pack, seed, manifest, schedule and eventual report identity.
 Each cohort also owns a runtime TOML and a link-qualification TOML. The runner
 follows the link authority named by that runtime, so a seal for another cohort
-cannot admit the run. The final two-library cohort records 30 one-fold-only
-Windows identities in its manifest as unmeasurable rather than fabricating
-empty composites; its 192 mutually applicable identities remain executable.
+cannot admit the run. Equal cohort sizes prevent the final validation result
+from being dominated by a much smaller, higher-variance two-library split.
 
 The retained exact-tuple diagnostic uses one complete FID signature paired with
 one library owner as its atomic assertion. There is no five-match or other
