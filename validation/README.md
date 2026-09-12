@@ -114,6 +114,21 @@ follows the link authority named by that runtime, so a seal for another cohort
 cannot admit the run. Equal cohort sizes prevent the final validation result
 from being dominated by a much smaller, higher-variance two-library split.
 
+After all three reports are measured, the reviewed aggregate authority
+`machine-validation-malware-priority-aggregate.toml` sums their compatible
+decision counts and derives precision, recall, specificity, FPR, FNR, accuracy,
+F1 and balanced accuracy. Generate it with:
+
+```sh
+uv run fidb-poc machine-validation aggregate --project-root . \
+  --authority validation/machine-validation-malware-priority-aggregate.toml \
+  --write
+```
+
+The command verifies each immutable report digest, report state, decision unit
+and hash-method authority before writing the deterministic aggregate. It cannot
+silently mix results from different methodologies.
+
 The retained exact-tuple diagnostic uses one complete FID signature paired with
 one library owner as its atomic assertion. There is no five-match or other
 library-acceptance threshold. For each exact route and treatment, signatures
