@@ -1024,7 +1024,12 @@ def reconcile_all_machine_validations(
     """Reconcile every reviewed cohort after a production batch drain."""
 
     root = Path(project_root).expanduser().resolve()
+    authorities = []
+    for path in sorted((root / "validation").glob("*.toml")):
+        document = tomllib.loads(path.read_text(encoding="utf-8"))
+        if document.get("schema_version") == VALIDATION_SCHEMA:
+            authorities.append(path)
     return [
         reconcile_machine_validation(root, path.relative_to(root))
-        for path in sorted((root / "validation").glob("*.toml"))
+        for path in authorities
     ]

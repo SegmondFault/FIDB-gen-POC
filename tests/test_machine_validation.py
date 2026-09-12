@@ -10,6 +10,7 @@ from fidb_poc.machine_validation import (
     compile_machine_validation,
     compile_validation_batch,
     load_machine_validation,
+    reconcile_all_machine_validations,
 )
 
 
@@ -113,6 +114,26 @@ class MachineValidationTests(unittest.TestCase):
             scheduled = compile_validation_batch(self.root, evidence_override=evidence)
 
         self.assertEqual(waiting["rendered_manifest"], scheduled["rendered_manifest"])
+
+    def test_reconcile_all_ignores_non_cohort_validation_toml(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            validation = root / "validation"
+            validation.mkdir()
+            (validation / "method.toml").write_text(
+                'schema_version = "fidb-validation-method/v1"\n', encoding="utf-8"
+            )
+            (validation / "cohort.toml").write_text(
+                'schema_version = "fidb-machine-validation/v1"\n', encoding="utf-8"
+            )
+            with patch(
+                "fidb_poc.machine_validation.reconcile_machine_validation",
+                return_value={"state": "waiting-for-cohort"},
+            ) as reconcile:
+                result = reconcile_all_machine_validations(root)
+
+        self.assertEqual(result, [{"state": "waiting-for-cohort"}])
+        reconcile.assert_called_once_with(root, Path("validation/cohort.toml"))
 
 
 if __name__ == "__main__":
