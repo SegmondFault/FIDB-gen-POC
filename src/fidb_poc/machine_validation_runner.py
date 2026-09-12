@@ -170,6 +170,7 @@ def load_runtime(
         "ledger",
         "source_archive",
         "openssl_width_report",
+        "link_qualification",
         "ghidra_headless",
         "execution",
         "canary",
@@ -252,6 +253,7 @@ def load_runtime(
         "ledger",
         "source_archive",
         "openssl_width_report",
+        "link_qualification",
     ):
         _inside(root, str(document[field]), field)
     headless = Path(str(document["ghidra_headless"])).resolve()
@@ -707,6 +709,7 @@ def _resolve_link_qualification(
     root: Path,
     run_id: str,
     evidence: Mapping[str, object] | None = None,
+    authority_path: str | Path | None = None,
 ) -> tuple[dict[str, object], dict[str, object] | None, dict[str, object] | None]:
     """Resolve the mandatory pre-Ghidra link gate without duplicating its audit."""
 
@@ -717,15 +720,23 @@ def _resolve_link_qualification(
         load_link_qualification,
     )
 
-    authority = load_link_qualification(root)
+    if authority_path is None and evidence is not None:
+        authority_path = str(evidence["runtime"]["link_qualification"])
+    if authority_path is None:
+        runtime = load_runtime(root, DEFAULT_RUNTIME)
+        authority_path = str(runtime["link_qualification"])
+    authority = load_link_qualification(root, authority_path)
     if run_id in authority["admission"]["grandfather_run_ids"]:
-        admission = link_qualification_admission(root, run_id, _evidence=evidence)
+        admission = link_qualification_admission(
+            root, run_id, authority_path, _evidence=evidence
+        )
         return admission, None, None
-    plan = compile_link_qualification(root, _evidence=evidence)
-    status = link_qualification_status(root, _plan=plan)
+    plan = compile_link_qualification(root, authority_path, _evidence=evidence)
+    status = link_qualification_status(root, authority_path, _plan=plan)
     admission = link_qualification_admission(
         root,
         run_id,
+        authority_path,
         _evidence=evidence,
         _plan=plan,
         _status=status,
@@ -2160,6 +2171,7 @@ def run_validation(
                 evidence,
                 run_root,
                 set(pending),
+                str(runtime["link_qualification"]),
                 _plan=qualification_plan,
                 _status=qualification_status,
             )
@@ -2900,7 +2912,9 @@ def resume_validation(
     pre = preflight(root, runtime_path)
     if pre["state"] != "ready":
         raise ValueError("; ".join(pre["blockers"]))
-    admission, _plan, _status = _resolve_link_qualification(root, run_id)
+    admission, _plan, _status = _resolve_link_qualification(
+        root, run_id, authority_path=runtime.get("link_qualification")
+    )
     if not admission["ready"]:
         raise ValueError(
             "machine-validation link qualification is not satisfied: "
@@ -2992,7 +3006,9 @@ def start_validation(
             f"machine-validation run id already exists: {run_id}; "
             "resume its checkpoint or choose a new immutable run id"
         )
-    admission, _plan, _status = _resolve_link_qualification(root, run_id)
+    admission, _plan, _status = _resolve_link_qualification(
+        root, run_id, authority_path=runtime.get("link_qualification")
+    )
     if not admission["ready"]:
         raise ValueError(
             "machine-validation link qualification is not satisfied: "

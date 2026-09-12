@@ -6,6 +6,7 @@ output_root = "artifacts/validation-runs/c-top10-cohort-001"
 ledger = "var/fidb-coordinator/ledger.sqlite3"
 source_archive = "artifacts/width-runs/c-width-v1/full-20260902T120606Z-0da1396951e5/source-cache/openssl-3.5.8.tar.gz"
 openssl_width_report = "artifacts/width-runs/c-width-v1/full-20260902T120606Z-0da1396951e5/width-run.json"
+link_qualification = "validation/machine-validation-link-qualification.toml"
 ghidra_headless = "/opt/ghidra/support/analyzeHeadless"
 
 [execution]

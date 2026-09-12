@@ -945,6 +945,7 @@ def _render_validation_batch(status: Mapping[str, object]) -> str:
         "",
         "[summary]",
         f'work_units = {summary["work_units"]}',
+        f'unmeasurable_width_identities = {summary["unmeasurable_width_identities"]}',
         f'composite_programs = {summary["composite_programs"]}',
         f'query_projections = {summary["query_projections"]}',
         "",
@@ -994,6 +995,20 @@ def _render_validation_batch(status: Mapping[str, object]) -> str:
                 "composite_programs = 2",
                 f'query_projections = {2 * len(status["queries"]["primary_projections"])}',
                 'state = "planned-disarmed"',
+            )
+        )
+    for identity in status["unmeasurable_width_identities"]:
+        lines.extend(
+            (
+                "",
+                "[[unmeasurable_width_identity]]",
+                f'route_id = {_toml_string(str(identity["route_id"]))}',
+                f'profile_id = {_toml_string(str(identity["profile_id"]))}',
+                f'treatment_id = {_toml_string(str(identity["treatment_id"]))}',
+                f'fold_a_owners = {_toml_array(identity["fold_a_owners"])}',
+                f'fold_b_owners = {_toml_array(identity["fold_b_owners"])}',
+                'reason = "no-applicable-owner-in-one-frozen-fold"',
+                'state = "recorded-not-executable"',
             )
         )
     return "\n".join(lines) + "\n"

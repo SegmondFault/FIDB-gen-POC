@@ -26,6 +26,7 @@ from fidb_poc.machine_validation_runner import (
     _prior_supervisor_attempts,
     _query_index,
     _query_analysis_policy,
+    _resolve_link_qualification,
     _resolve_worker_evidence,
     _release_position_claim,
     _release_worker_claims,
@@ -84,6 +85,10 @@ class MachineValidationRunnerTests(unittest.TestCase):
         )
         self.assertEqual(runtime["execution"]["preparation_workers"], 8)
         self.assertEqual(runtime["execution"]["preparation_batch_size"], 16)
+        self.assertEqual(
+            runtime["link_qualification"],
+            "validation/machine-validation-link-qualification.toml",
+        )
         self.assertFalse(runtime["safety"]["execute_target_binaries"])
         self.assertEqual(runtime["canary"]["positions"], [1, 145, 175])
 
@@ -110,6 +115,57 @@ class MachineValidationRunnerTests(unittest.TestCase):
         self.assertEqual(
             _expected_manifest_inputs(manifest),
             {("a@1", "route", "o2"), ("b@1", "route", "o2")},
+        )
+
+    def test_link_qualification_follows_the_runtime_authority(self):
+        evidence = {
+            "runtime": {
+                "link_qualification": "validation/cohort-link.toml",
+            }
+        }
+        authority = {
+            "admission": {"grandfather_run_ids": []},
+        }
+        plan = {"cells": []}
+        status = {"satisfied": True}
+        admission = {"ready": True}
+        with (
+            patch(
+                "fidb_poc.machine_validation_links.load_link_qualification",
+                return_value=authority,
+            ) as load,
+            patch(
+                "fidb_poc.machine_validation_links.compile_link_qualification",
+                return_value=plan,
+            ) as compile_gate,
+            patch(
+                "fidb_poc.machine_validation_links.link_qualification_status",
+                return_value=status,
+            ) as gate_status,
+            patch(
+                "fidb_poc.machine_validation_links.link_qualification_admission",
+                return_value=admission,
+            ) as admit,
+        ):
+            actual = _resolve_link_qualification(
+                Path("/tmp"), "cohort-run", evidence
+            )
+
+        self.assertEqual(actual, (admission, plan, status))
+        load.assert_called_once_with(Path("/tmp"), "validation/cohort-link.toml")
+        compile_gate.assert_called_once_with(
+            Path("/tmp"), "validation/cohort-link.toml", _evidence=evidence
+        )
+        gate_status.assert_called_once_with(
+            Path("/tmp"), "validation/cohort-link.toml", _plan=plan
+        )
+        admit.assert_called_once_with(
+            Path("/tmp"),
+            "cohort-run",
+            "validation/cohort-link.toml",
+            _evidence=evidence,
+            _plan=plan,
+            _status=status,
         )
 
     def test_reference_query_can_include_or_withhold_exact_identity(self):

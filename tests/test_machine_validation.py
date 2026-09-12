@@ -152,6 +152,12 @@ class MachineValidationTests(unittest.TestCase):
         self.assertEqual(len(status["unmeasurable_width_identities"]), 1)
         manifest = tomllib.loads(document["rendered_manifest"])
         self.assertEqual(document["summary"]["work_units"], 1)
+        self.assertEqual(manifest["summary"]["unmeasurable_width_identities"], 1)
+        self.assertEqual(len(manifest["unmeasurable_width_identity"]), 1)
+        self.assertEqual(
+            manifest["unmeasurable_width_identity"][0]["reason"],
+            "no-applicable-owner-in-one-frozen-fold",
+        )
         self.assertEqual(
             manifest["work_unit"][0]["fold_a_owners"],
             authority["randomization"]["fold_a"],
