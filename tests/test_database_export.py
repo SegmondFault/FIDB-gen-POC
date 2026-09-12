@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fidb_poc.database_export import (
     EXPORT_SAFEGUARD_SCHEMA,
     _Artifact,
+    _expected_identities,
     _population_digest,
     _safeguard_status,
     build_export,
@@ -173,6 +174,25 @@ class DatabaseExportTests(unittest.TestCase):
     def test_build_is_reproducible_and_contains_catalogue_quality_and_raw_fidbf(self):
         sources = {"library": {"id": "library", "version": "1.0", "rank": 1}}
         artifacts = {self.identity: self.artifact}
+        (self.root / "validation/report-2.json").write_text(
+            json.dumps({"schema_version": "test-report/v1", "cohort": 2}),
+            encoding="utf-8",
+        )
+        self.authority["validation"] = {
+            "required": True,
+            "reports": [
+                {
+                    "id": "cohort-1",
+                    "report": "validation/report.json",
+                    "package_path": "validation/cohort-1.json",
+                },
+                {
+                    "id": "cohort-2",
+                    "report": "validation/report-2.json",
+                    "package_path": "validation/cohort-2.json",
+                },
+            ],
+        }
 
         with (
             patch(
@@ -209,6 +229,8 @@ class DatabaseExportTests(unittest.TestCase):
         self.assertIn("evidence/source-safeguard.json", members)
         self.assertIn("manifest.md", members)
         self.assertIn("checksums.sha256", members)
+        self.assertIn("validation/cohort-1.json", members)
+        self.assertIn("validation/cohort-2.json", members)
         self.assertEqual(len(members), len(set(members)))
 
         readme = subprocess.run(
@@ -260,6 +282,68 @@ records cross-library signature ownership and validation observations.
         self.assertIn("#### `evidence`", manifest)
         self.assertIn("| Native Ghidra `.fidb` files | 0 |", manifest)
         self.assertIn("| Raw Ghidra `.fidbf` files | 1 |", manifest)
+        self.assertIn("cohort-1 matching/validation report", manifest)
+        self.assertIn("cohort-2 matching/validation report", manifest)
+
+    def test_applicability_aware_campaign_group_resolves_exact_identities(self):
+        (self.root / "sources").mkdir()
+        (self.root / "plans").mkdir()
+        (self.root / "sources/group.toml").write_text(
+            """schema_version = "fidb-source-pack/v1"
+[[source]]
+rank = 1
+id = "library"
+label = "Library"
+version = "1.0"
+""",
+            encoding="utf-8",
+        )
+        plan = self.root / "plans/chunk.toml"
+        plan.write_text(
+            """schema_version = "fidb-plan/v1"
+[[matrix]]
+id = "matrix-1"
+kind = "width-native"
+width_batch = "batches/test.toml"
+recipes = ["library@1.0"]
+routes = ["linux-x86-64-gcc", "android-arm64-clang"]
+treatments = ["baseline_o2", "optimization_o0"]
+""",
+            encoding="utf-8",
+        )
+        plan_sha = hashlib.sha256(plan.read_bytes()).hexdigest()
+        (self.root / "plans/manifest.toml").write_text(
+            f"""schema_version = "fidb-auto-batch-campaign/v1"
+[summary]
+executions = 4
+[[chunks]]
+plan = "plans/chunk.toml"
+plan_sha256 = "{plan_sha}"
+executions = 4
+""",
+            encoding="utf-8",
+        )
+        authority = {
+            "population": {
+                "expected_libraries": 1,
+                "expected_artifacts": 4,
+                "groups": [
+                    {
+                        "source_pack": "sources/group.toml",
+                        "campaign_manifest": "plans/manifest.toml",
+                        "expected_libraries": 1,
+                        "expected_artifacts": 4,
+                    }
+                ],
+            }
+        }
+
+        sources, identities, routes = _expected_identities(self.root, authority)
+
+        self.assertEqual(set(sources), {"library"})
+        self.assertEqual(len(identities), 4)
+        self.assertIn("library@1.0:android-arm64-clang:optimization_o0", identities)
+        self.assertEqual(routes, {"linux-x86-64-gcc", "android-arm64-clang"})
 
     def test_safeguard_snapshots_idle_ledger_and_receipts_exact_artifacts(self):
         sources = {"library": {"id": "library", "version": "1.0", "rank": 1}}

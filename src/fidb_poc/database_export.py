@@ -211,18 +211,129 @@ def _source_rows(
 ) -> list[dict[str, object]]:
     population = authority["population"]
     assert isinstance(population, dict)
-    source_path = _managed_path(root, population["source_pack"])
-    document = tomllib.loads(source_path.read_text(encoding="utf-8"))
-    sources = document.get("source")
-    if not isinstance(sources, list):
-        raise ExportError("source pack has no source rows")
-    rows = [dict(row) for row in sources if isinstance(row, dict)]
-    expected = int(population["expected_libraries"])
-    if len(rows) != expected:
+    raw_groups = population.get("groups")
+    if raw_groups is None:
+        groups: list[Mapping[str, object]] = [population]
+    elif isinstance(raw_groups, list) and all(
+        isinstance(row, dict) for row in raw_groups
+    ):
+        groups = raw_groups
+    else:
+        raise ExportError("population.groups must be an array of tables")
+
+    rows: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for group in groups:
+        source_path = _managed_path(root, group["source_pack"])
+        document = tomllib.loads(source_path.read_text(encoding="utf-8"))
+        sources = document.get("source")
+        if not isinstance(sources, list):
+            raise ExportError(f"source pack has no source rows: {source_path}")
+        group_rows = [dict(row) for row in sources if isinstance(row, dict)]
+        expected = int(group["expected_libraries"])
+        if len(group_rows) != expected:
+            raise ExportError(
+                f"source pack contains {len(group_rows)} libraries; expected {expected}"
+            )
+        for row in group_rows:
+            source_id = str(row.get("id", ""))
+            if not source_id or source_id in seen:
+                raise ExportError(f"duplicate or empty export source id: {source_id!r}")
+            seen.add(source_id)
+            row["rank"] = len(rows) + 1
+            rows.append(row)
+
+    expected_total = int(population["expected_libraries"])
+    if len(rows) != expected_total:
         raise ExportError(
-            f"source pack contains {len(rows)} libraries; expected {expected}"
+            f"population resolves {len(rows)} libraries; expected {expected_total}"
         )
     return rows
+
+
+def _manifest_identities(
+    root: Path,
+    manifest_value: object,
+    source_by_id: Mapping[str, Mapping[str, object]],
+) -> tuple[set[str], set[str]]:
+    """Resolve exact applicability-aware identities from a frozen campaign."""
+
+    manifest_path = _managed_path(root, manifest_value)
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema_version") != "fidb-auto-batch-campaign/v1":
+        raise ExportError(f"unsupported campaign manifest: {manifest_path}")
+    chunks = manifest.get("chunks")
+    if not isinstance(chunks, list) or not chunks:
+        raise ExportError(f"campaign manifest has no chunks: {manifest_path}")
+
+    identities: set[str] = set()
+    routes: set[str] = set()
+    counted = 0
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            raise ExportError("campaign chunk must be a table")
+        plan = _managed_path(root, chunk.get("plan"))
+        expected_sha256 = str(chunk.get("plan_sha256", ""))
+        if not expected_sha256 or _sha256(plan) != expected_sha256:
+            raise ExportError(f"campaign plan digest mismatch: {plan}")
+        document = tomllib.loads(plan.read_text(encoding="utf-8"))
+        if document.get("schema_version") != "fidb-plan/v1":
+            raise ExportError(f"unsupported campaign plan: {plan}")
+        matrices = document.get("matrix")
+        if not isinstance(matrices, list):
+            raise ExportError(f"campaign plan has no matrix rows: {plan}")
+        chunk_count = 0
+        for matrix in matrices:
+            if not isinstance(matrix, dict) or matrix.get("kind") != "width-native":
+                raise ExportError(
+                    f"export campaign contains a non-width matrix: {plan}"
+                )
+            recipes = matrix.get("recipes")
+            matrix_routes = matrix.get("routes")
+            treatments = matrix.get("treatments")
+            if not all(
+                isinstance(value, list)
+                for value in (recipes, matrix_routes, treatments)
+            ):
+                raise ExportError(f"campaign matrix axes are invalid: {plan}")
+            for recipe in recipes:
+                source_id, separator, version = str(recipe).partition("@")
+                source = source_by_id.get(source_id)
+                if (
+                    separator != "@"
+                    or source is None
+                    or str(source.get("version")) != version
+                ):
+                    raise ExportError(
+                        f"campaign recipe is outside the export population: {recipe}"
+                    )
+                for route in matrix_routes:
+                    route_id = str(route)
+                    routes.add(route_id)
+                    for treatment in treatments:
+                        identity = f"{source_id}@{version}:{route_id}:{str(treatment)}"
+                        if identity in identities:
+                            raise ExportError(
+                                f"campaign repeats exact identity: {identity}"
+                            )
+                        identities.add(identity)
+                        chunk_count += 1
+        expected_chunk = int(chunk.get("executions", -1))
+        if chunk_count != expected_chunk:
+            raise ExportError(
+                f"campaign chunk resolves {chunk_count} identities; "
+                f"expected {expected_chunk}: {plan}"
+            )
+        counted += chunk_count
+    summary = manifest.get("summary")
+    expected_total = (
+        int(summary.get("executions", -1)) if isinstance(summary, dict) else -1
+    )
+    if counted != expected_total:
+        raise ExportError(
+            f"campaign resolves {counted} identities; expected {expected_total}"
+        )
+    return identities, routes
 
 
 def _expected_identities(
@@ -230,31 +341,67 @@ def _expected_identities(
 ) -> tuple[dict[str, dict[str, object]], set[str], set[str]]:
     population = authority["population"]
     assert isinstance(population, dict)
-    width_id = Path(str(population["width_authority"])).stem
-    width = compile_c_width(root, width_id)
-    pairs = {
-        (str(row["route_id"]), str(row["treatment_id"]))
-        for row in width["applicability"]
-        if row["state"] == "executable"
-    }
-    per_library = int(population["expected_identities_per_library"])
-    if len(pairs) != per_library:
-        raise ExportError(
-            f"width authority resolves {len(pairs)} identities per library; expected {per_library}"
-        )
     sources = _source_rows(root, authority)
     source_by_id = {str(row["id"]): row for row in sources}
-    identities = {
-        f"{source_id}@{source['version']}:{route}:{treatment}"
-        for source_id, source in source_by_id.items()
-        for route, treatment in pairs
-    }
+    raw_groups = population.get("groups")
+    groups: list[Mapping[str, object]] = (
+        [population] if raw_groups is None else list(raw_groups)  # type: ignore[arg-type]
+    )
+    identities: set[str] = set()
+    routes: set[str] = set()
+    for group in groups:
+        source_document = tomllib.loads(
+            _managed_path(root, group["source_pack"]).read_text(encoding="utf-8")
+        )
+        group_ids = {
+            str(row["id"])
+            for row in source_document.get("source", [])
+            if isinstance(row, dict)
+        }
+        group_sources = {source_id: source_by_id[source_id] for source_id in group_ids}
+        if "campaign_manifest" in group:
+            group_identities, group_routes = _manifest_identities(
+                root, group["campaign_manifest"], group_sources
+            )
+        else:
+            width_id = Path(str(group["width_authority"])).stem
+            width = compile_c_width(root, width_id)
+            pairs = {
+                (str(row["route_id"]), str(row["treatment_id"]))
+                for row in width["applicability"]
+                if row["state"] == "executable"
+            }
+            per_library = int(group["expected_identities_per_library"])
+            if len(pairs) != per_library:
+                raise ExportError(
+                    f"width authority resolves {len(pairs)} identities per library; "
+                    f"expected {per_library}"
+                )
+            group_identities = {
+                f"{source_id}@{source['version']}:{route}:{treatment}"
+                for source_id, source in group_sources.items()
+                for route, treatment in pairs
+            }
+            group_routes = {route for route, _ in pairs}
+        expected_group = int(group["expected_artifacts"])
+        if len(group_identities) != expected_group:
+            raise ExportError(
+                f"population group resolves {len(group_identities)} artifacts; "
+                f"expected {expected_group}"
+            )
+        overlap = identities & group_identities
+        if overlap:
+            raise ExportError(
+                f"population groups repeat {len(overlap)} exact identities"
+            )
+        identities.update(group_identities)
+        routes.update(group_routes)
     expected = int(population["expected_artifacts"])
     if len(identities) != expected:
         raise ExportError(
             f"authority resolves {len(identities)} artifacts; expected {expected}"
         )
-    return source_by_id, identities, {route for route, _ in pairs}
+    return source_by_id, identities, routes
 
 
 def _read_artifacts(
@@ -379,6 +526,54 @@ def _sidecar_status(root: Path, authority: Mapping[str, object]) -> dict[str, ob
         return {"state": "missing-or-invalid", "error": str(error)}
 
 
+def _validation_config_rows(
+    validation: Mapping[str, object],
+) -> list[dict[str, object]]:
+    raw_reports = validation.get("reports")
+    if raw_reports is None:
+        raw_reports = [
+            {
+                "id": "validation",
+                "report": validation["report"],
+                "package_path": validation["package_path"],
+            }
+        ]
+    if not isinstance(raw_reports, list) or not raw_reports:
+        raise ExportError("validation.reports must be a non-empty array of tables")
+    reports: list[dict[str, object]] = []
+    package_paths: set[str] = set()
+    for raw in raw_reports:
+        if not isinstance(raw, dict):
+            raise ExportError("validation report entry must be a table")
+        report_id = str(raw.get("id", ""))
+        package_path = str(raw.get("package_path", ""))
+        if not report_id or not package_path:
+            raise ExportError("validation reports require id and package_path")
+        if package_path in package_paths:
+            raise ExportError(f"duplicate validation package path: {package_path}")
+        packaged = PurePosixPath(package_path)
+        if packaged.is_absolute() or ".." in packaged.parts:
+            raise ExportError(
+                f"validation package path must be package-relative: {package_path}"
+            )
+        package_paths.add(package_path)
+        reports.append(dict(raw))
+    return reports
+
+
+def _validation_reports(
+    root: Path, validation: Mapping[str, object]
+) -> list[dict[str, object]]:
+    return [
+        {
+            "id": str(row["id"]),
+            "path": _managed_path(root, row.get("report"), must_exist=False),
+            "package_path": str(row["package_path"]),
+        }
+        for row in _validation_config_rows(validation)
+    ]
+
+
 def inspect_export(
     project_root: str | Path,
     authority_path: Path = DEFAULT_AUTHORITY,
@@ -397,10 +592,12 @@ def inspect_export(
     missing = sorted(expected - present)
     unexpected = sorted(set(artifacts) - expected)
     by_library = []
-    expected_per_library = int(population["expected_identities_per_library"])
     for source_id, source in sorted(
         source_by_id.items(), key=lambda item: int(item[1]["rank"])
     ):
+        expected_for_library = sum(
+            key.startswith(f"{source_id}@{source['version']}:") for key in expected
+        )
         count = sum(
             key.startswith(f"{source_id}@{source['version']}:") for key in present
         )
@@ -411,9 +608,9 @@ def inspect_export(
                 "version": source["version"],
                 "rank": int(source["rank"]),
                 "present": count,
-                "expected": expected_per_library,
-                "missing": expected_per_library - count,
-                "complete": count == expected_per_library,
+                "expected": expected_for_library,
+                "missing": expected_for_library - count,
+                "complete": count == expected_for_library,
                 "bytes": sum(
                     artifact.artifact_bytes
                     for key, artifact in artifacts.items()
@@ -425,7 +622,7 @@ def inspect_export(
     validation = authority["validation"]
     compatibility = authority["compatibility"]
     assert isinstance(validation, dict) and isinstance(compatibility, dict)
-    report = _managed_path(root, validation["report"], must_exist=False)
+    reports = _validation_reports(root, validation)
     registry = _managed_path(root, compatibility["lane_registry"], must_exist=False)
     blockers = []
     if missing:
@@ -434,8 +631,9 @@ def inspect_export(
         blockers.append(f"{len(unexpected)} unexpected C10 identities were found")
     if bool(quality.get("state") != "ready") and bool(authority["hash_quality"].get("required")):  # type: ignore[union-attr]
         blockers.append("hash-quality sidecar is missing, incomplete or invalid")
-    if not report.is_file() and bool(validation.get("required")):
-        blockers.append("validation report is missing")
+    missing_reports = [row for row in reports if not row["path"].is_file()]
+    if missing_reports and bool(validation.get("required")):
+        blockers.append(f"{len(missing_reports)} validation reports are missing")
     if not registry.is_file():
         blockers.append("lane compatibility registry is missing")
     raw_bytes = sum(row.artifact_bytes for row in present_artifacts)
@@ -483,7 +681,7 @@ def inspect_export(
             "libraries_expected": len(source_by_id),
             "libraries_complete": sum(bool(row["complete"]) for row in by_library),
             "routes": len(routes),
-            "treatments": expected_per_library // len(routes),
+            "treatments": len({identity.rsplit(":", 1)[-1] for identity in expected}),
             "raw_bytes": raw_bytes,
             "duplicate_completed_identities": len(duplicates),
             "unexpected": len(unexpected),
@@ -493,9 +691,29 @@ def inspect_export(
         "duplicates": duplicates[:20],
         "hash_quality": quality,
         "validation": {
-            "state": "ready" if report.is_file() else "missing",
-            "path": str(report.relative_to(root)),
-            "bytes": report.stat().st_size if report.is_file() else 0,
+            "state": "ready" if not missing_reports else "missing",
+            "reports": [
+                {
+                    "id": row["id"],
+                    "path": str(row["path"].relative_to(root)),
+                    "package_path": row["package_path"],
+                    "state": "ready" if row["path"].is_file() else "missing",
+                    "bytes": row["path"].stat().st_size if row["path"].is_file() else 0,
+                }
+                for row in reports
+            ],
+            **(
+                {
+                    "path": str(reports[0]["path"].relative_to(root)),
+                    "bytes": (
+                        reports[0]["path"].stat().st_size
+                        if reports[0]["path"].is_file()
+                        else 0
+                    ),
+                }
+                if len(reports) == 1
+                else {}
+            ),
         },
         "compatibility": {
             "state": "ready" if registry.is_file() else "missing",
@@ -714,49 +932,66 @@ def _release_toml(
     assert isinstance(generation, dict)
     safeguard = status["safeguard"]
     assert isinstance(safeguard, dict)
-    return "\n".join(
-        [
-            f"schema_version = {_toml_string(EXPORT_MANIFEST_SCHEMA)}",
-            f"release_id = {_toml_string(authority['release_id'])}",
-            f"built_at = {_toml_string(built_at)}",
-            f"authority_path = {_toml_string(authority['authority_path'])}",
-            f"authority_sha256 = {_toml_string(authority['authority_sha256'])}",
-            f"language_id = {_toml_string(authority['language_id'])}",
-            f"artifact_kind = {_toml_string('fidbf')}",
-            f"artifact_count = {int(population['present'])}",
-            f"raw_artifact_bytes = {int(population['raw_bytes'])}",
-            "",
-            "[safeguard]",
-            f"receipt = {_toml_string(authority['safeguard']['package_path'])}",  # type: ignore[index]
-            f"receipt_sha256 = {_toml_string(safeguard.get('receipt_sha256', ''))}",
-            f"population_sha256 = {_toml_string(safeguard.get('population_sha256', ''))}",
-            "",
-            "[catalogue]",
-            f"schema_version = {_toml_string('fidb-export-catalogue/v1')}",
-            f"path = {_toml_string(authority['catalogue']['path'])}",  # type: ignore[index]
-            "",
-            "[hash_quality]",
-            f"path = {_toml_string(authority['hash_quality']['package_path'])}",  # type: ignore[index]
-            f"generation_ordinal = {int(generation.get('ordinal', 0))}",
-            f"generation_digest = {_toml_string(generation.get('digest', ''))}",
-            f"owners = {int(generation.get('owners', 0))}",
-            f"signatures = {int(generation.get('signatures', 0))}",
-            "",
-            "[validation]",
-            f"report = {_toml_string(authority['validation']['package_path'])}",  # type: ignore[index]
-            "",
-            "[compatibility]",
-            f"lane_registry = {_toml_string(authority['compatibility']['package_path'])}",  # type: ignore[index]
-            "",
-        ]
-    )
+    validation = authority["validation"]
+    assert isinstance(validation, dict)
+    lines = [
+        f"schema_version = {_toml_string(EXPORT_MANIFEST_SCHEMA)}",
+        f"release_id = {_toml_string(authority['release_id'])}",
+        f"built_at = {_toml_string(built_at)}",
+        f"authority_path = {_toml_string(authority['authority_path'])}",
+        f"authority_sha256 = {_toml_string(authority['authority_sha256'])}",
+        f"language_id = {_toml_string(authority['language_id'])}",
+        f"artifact_kind = {_toml_string('fidbf')}",
+        f"artifact_count = {int(population['present'])}",
+        f"raw_artifact_bytes = {int(population['raw_bytes'])}",
+        "",
+        "[safeguard]",
+        f"receipt = {_toml_string(authority['safeguard']['package_path'])}",  # type: ignore[index]
+        f"receipt_sha256 = {_toml_string(safeguard.get('receipt_sha256', ''))}",
+        f"population_sha256 = {_toml_string(safeguard.get('population_sha256', ''))}",
+        "",
+        "[catalogue]",
+        f"schema_version = {_toml_string('fidb-export-catalogue/v1')}",
+        f"path = {_toml_string(authority['catalogue']['path'])}",  # type: ignore[index]
+        "",
+        "[hash_quality]",
+        f"path = {_toml_string(authority['hash_quality']['package_path'])}",  # type: ignore[index]
+        f"generation_ordinal = {int(generation.get('ordinal', 0))}",
+        f"generation_digest = {_toml_string(generation.get('digest', ''))}",
+        f"owners = {int(generation.get('owners', 0))}",
+        f"signatures = {int(generation.get('signatures', 0))}",
+        "",
+        "[compatibility]",
+        f"lane_registry = {_toml_string(authority['compatibility']['package_path'])}",  # type: ignore[index]
+        "",
+    ]
+    reports = _validation_config_rows(validation)
+    if len(reports) == 1:
+        lines.extend(
+            [
+                "[validation]",
+                f"report = {_toml_string(reports[0]['package_path'])}",
+                "",
+            ]
+        )
+    else:
+        for report in reports:
+            lines.extend(
+                [
+                    "[[validation.reports]]",
+                    f"id = {_toml_string(report['id'])}",
+                    f"report = {_toml_string(report['package_path'])}",
+                    "",
+                ]
+            )
+    return "\n".join(lines)
 
 
-def _readme(release_id: str) -> str:
+def _readme(release_id: str, population_label: str = "C10") -> str:
     return f"""# {release_id}
 
 This portable research release contains one raw Ghidra `.fidbf` database for
-each C10 library, route and treatment identity. `index/catalogue.sqlite3` maps
+each {population_label} library, route and treatment identity. `index/catalogue.sqlite3` maps
 every file back to its library, build identity, provenance seal and digest.
 
 Start with `manifest.md` for the complete human-readable inventory: covered
@@ -866,7 +1101,7 @@ def _manifest_markdown(
         "|---|---:|",
         f"| Libraries | {len(libraries):,} |",
         f"| Library releases | {len(libraries):,} |",
-        f"| Exact execution variants per library | {len(variants):,} |",
+        f"| Distinct execution variants | {len(variants):,} |",
         f"| Toolchain/target routes | {len(routes):,} |",
         f"| Treatment profiles | {len(treatments):,} |",
         "| Native Ghidra `.fidb` files | 0 |",
@@ -895,9 +1130,9 @@ def _manifest_markdown(
             "",
             "## Execution variants covered",
             "",
-            f"Every library has **{len(variants):,}** exact route/treatment executions.",
-            "The table below is the covered applicability set—not a theoretical Cartesian",
-            "product. Each row lists the treatment profiles actually present for that route.",
+            "The table below is the union of the covered applicability sets—not a",
+            "theoretical Cartesian product. Library-specific counts are listed above;",
+            "each row below lists treatment profiles present for that route.",
             "",
             "| Route / compiler-target identity | Treatments | Exact variants |",
             "|---|---|---:|",
@@ -931,7 +1166,10 @@ def _manifest_markdown(
             *_database_structure(quality, str(authority["hash_quality"]["package_path"])),  # type: ignore[index]
             "## Other release evidence",
             "",
-            f"- `{authority['validation']['package_path']}` — matching/validation report",  # type: ignore[index]
+            *[
+                f"- `{row['package_path']}` — {row['id']} matching/validation report"
+                for row in _validation_config_rows(authority["validation"])  # type: ignore[arg-type]
+            ],
             f"- `{authority['compatibility']['package_path']}` — lane compatibility authority",  # type: ignore[index]
             "- `release.toml` — machine-readable release identity and generation binding",
             f"- `{authority['safeguard']['package_path']}` — pre-export source safeguard receipt",  # type: ignore[index]
@@ -1003,7 +1241,13 @@ def build_export(
         release = temp / "release.toml"
         release.write_text(_release_toml(authority, status, built_at), encoding="utf-8")
         readme = temp / "README.md"
-        readme.write_text(_readme(str(authority["release_id"])), encoding="utf-8")
+        readme.write_text(
+            _readme(
+                str(authority["release_id"]),
+                str(population.get("label", "C10")),
+            ),
+            encoding="utf-8",
+        )
         manifest = temp / "manifest.md"
         manifest.write_text(
             _manifest_markdown(
@@ -1016,7 +1260,9 @@ def build_export(
             ),
             encoding="utf-8",
         )
-        validation = _managed_path(root, authority["validation"]["report"])  # type: ignore[index]
+        validation_config = authority["validation"]
+        assert isinstance(validation_config, dict)
+        validation_reports = _validation_reports(root, validation_config)
         registry = _managed_path(root, authority["compatibility"]["lane_registry"])  # type: ignore[index]
         safeguard_receipt = _managed_path(root, authority["safeguard"]["receipt"])  # type: ignore[index]
         fixed = [
@@ -1026,7 +1272,7 @@ def build_export(
             (safeguard_receipt, str(authority["safeguard"]["package_path"])),  # type: ignore[index]
             (catalogue, str(authority["catalogue"]["path"])),  # type: ignore[index]
             (quality_snapshot, str(authority["hash_quality"]["package_path"])),  # type: ignore[index]
-            (validation, str(authority["validation"]["package_path"])),  # type: ignore[index]
+            *((row["path"], str(row["package_path"])) for row in validation_reports),
             (registry, str(authority["compatibility"]["package_path"])),  # type: ignore[index]
         ]
         payload = [
