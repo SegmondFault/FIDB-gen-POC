@@ -24,8 +24,8 @@ tool = "scripts/fid_build_policy_oracle.py"
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
-objects_tested = 18
-fallback_completed = 18
+objects_tested = 20
+fallback_completed = 20
 
 [release_gate]
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
@@ -37,7 +37,7 @@ status = "pending"
 failure_class = "PathologicalCellError"
 failure_stage = "ghidra-import-analysis"
 progress_stall_seconds = 2400
-objects_exposed_after_first_repair = 11
+objects_exposed_after_first_repair = 13
 watchdog_receipts_preserved = true
 
 [[cascade_objects]]
@@ -70,6 +70,38 @@ fallback_excluded = 1759
 fallback_semantic_records = 3462
 fallback_semantic_sha256 = "dd6ad031e4ef1c9bb8130eb4976fa527b247a141e014ce0ddc0a29adde7017ac"
 fallback_fidb_sha256 = "30ba9e4e0446c9b77e831ae3d836b9e5c2cf2b403624d33be297ed48c42e2c78"
+reviewed_progress_stall_seconds = 2400
+
+[[cascade_objects]]
+canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256 = "94f0dad30c93ecc0774e1ac8b638dfa1ab71839027f9607109afa95a840fd734"
+object_bytes = 1781268
+fallback_wall_time_ns = 77401591010
+fallback_attempted = 1698
+fallback_added = 1364
+fallback_excluded = 334
+fallback_semantic_records = 1109
+fallback_semantic_sha256 = "716e6a5b6bb02165e52d19e5e6b32171fc7b03087576c4d73962aceb257e510d"
+fallback_fidb_sha256 = "ae3d451baff8c78be11a3f62f02b74f2f3f14a365e050b640edecd6d49c2f605"
+reviewed_progress_stall_seconds = 2400
+
+[[cascade_objects]]
+canary_job_id = "job-3566d931aedbb7be35c0b0852a21d7e55d55533fdf323e77590ca6d56bfa8da4"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256 = "bc5043af73bbf1ac4362d18197d4abd00576a4e48950938db25afe2c371ddc07"
+object_bytes = 1815364
+fallback_wall_time_ns = 78330707154
+fallback_attempted = 1691
+fallback_added = 1360
+fallback_excluded = 331
+fallback_semantic_records = 1106
+fallback_semantic_sha256 = "ddc59019f8cb322c0f54d5905a6c5f5ec2648d5ffabacf7e4ae872fce10693e3"
+fallback_fidb_sha256 = "b8fcce90e2ddc801da7d33d9a855198c4efe3015fd244ff8e0604b6347e7b30d"
 reviewed_progress_stall_seconds = 2400
 
 [[cascade_objects]]

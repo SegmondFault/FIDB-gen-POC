@@ -427,6 +427,18 @@ class FidBuildPolicyTests(unittest.TestCase):
             ),
             (
                 "linux-mips32-le-gcc-12",
+                "optimization_o0",
+                "generated_message_tctable_lite.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-le-gcc-13",
+                "optimization_o0",
+                "generated_message_tctable_lite.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-le-gcc-12",
                 "stack_protector_strong",
                 "descriptor.cc.o",
                 600,
