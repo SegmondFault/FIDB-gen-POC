@@ -643,6 +643,34 @@ progress_stall_seconds = 600
 reason = "exact full-cell canary made no object progress for 2400 seconds after lite-table recovery; bounded fallback completed in 133 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc12-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["b8923a45036aa5fa2198739893177d4756b6cc8dcf4995dc81b3f1c2b099ab77"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after message recovery; bounded fallback completed in 127 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["4dfe24f4530163cc745e94696e6740793ffffd8a800e3c8e8f8c08875c70f47a"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after message recovery; bounded fallback completed in 113 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]

@@ -24,8 +24,8 @@ tool = "scripts/fid_build_policy_oracle.py"
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
-objects_tested = 22
-fallback_completed = 22
+objects_tested = 24
+fallback_completed = 24
 
 [release_gate]
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
@@ -37,7 +37,7 @@ status = "pending"
 failure_class = "PathologicalCellError"
 failure_stage = "ghidra-import-analysis"
 progress_stall_seconds = 2400
-objects_exposed_after_first_repair = 15
+objects_exposed_after_first_repair = 17
 watchdog_receipts_preserved = true
 
 [[cascade_objects]]
@@ -279,6 +279,38 @@ fallback_semantic_records = 1307
 fallback_semantic_sha256 = "2d8d0461df19b9376b59c179f95832efda3c8c3707e362dc1218d66dedf1934a"
 fallback_fidb_sha256 = "253f8b6bb626228a44f90973082d676ae4877bd0d6df0dee46e3b10e32d398a8"
 reviewed_progress_stall_seconds = 600
+
+[[cascade_objects]]
+canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "message_differencer.cc.o"
+observed_object_sha256 = "b8923a45036aa5fa2198739893177d4756b6cc8dcf4995dc81b3f1c2b099ab77"
+object_bytes = 2674968
+fallback_wall_time_ns = 126957456218
+fallback_attempted = 4426
+fallback_added = 2955
+fallback_excluded = 1471
+fallback_semantic_records = 2011
+fallback_semantic_sha256 = "0c1c91afc85e9f841dfd42c273bdae0a150cc48c9d9f56a42ef73332e1ce09c2"
+fallback_fidb_sha256 = "1e7766455e7afe9abdb54a893e1820e0a780e338e26740165863479505330c96"
+reviewed_progress_stall_seconds = 2400
+
+[[cascade_objects]]
+canary_job_id = "job-3566d931aedbb7be35c0b0852a21d7e55d55533fdf323e77590ca6d56bfa8da4"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "message_differencer.cc.o"
+observed_object_sha256 = "4dfe24f4530163cc745e94696e6740793ffffd8a800e3c8e8f8c08875c70f47a"
+object_bytes = 2539644
+fallback_wall_time_ns = 113455787219
+fallback_attempted = 4030
+fallback_added = 2741
+fallback_excluded = 1289
+fallback_semantic_records = 1909
+fallback_semantic_sha256 = "1fb09edf931cc21318ea82bceae1784fa5d5eb9bd69ca1c6c3a2834d5ec560f6"
+fallback_fidb_sha256 = "995065aec52111763e526bcd8d337125ee616a11c80d0d88915f5535b4a1a3d0"
+reviewed_progress_stall_seconds = 2400
 
 [[exceptional_objects]]
 job_id = "job-1eee106497fb1712776e220fcad7635651fb1434b93abf5a982ba36b3d00f036"
