@@ -24,8 +24,8 @@ tool = "scripts/fid_build_policy_oracle.py"
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
-objects_tested = 12
-fallback_completed = 12
+objects_tested = 14
+fallback_completed = 14
 
 [release_gate]
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
@@ -37,8 +37,40 @@ status = "pending"
 failure_class = "PathologicalCellError"
 failure_stage = "ghidra-import-analysis"
 progress_stall_seconds = 2400
-objects_exposed_after_first_repair = 5
+objects_exposed_after_first_repair = 7
 watchdog_receipts_preserved = true
+
+[[cascade_objects]]
+canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "descriptor_database.cc.o"
+observed_object_sha256 = "6da48af9a6e54295e8b9ddf93b74bd1a2f3d9cae63ca07ef4bdf24c2a1332a86"
+object_bytes = 3218376
+fallback_wall_time_ns = 148094662016
+fallback_attempted = 5036
+fallback_added = 3047
+fallback_excluded = 1989
+fallback_semantic_records = 1588
+fallback_semantic_sha256 = "c2da5f482a92be18f549519fe24c0f4b50995bcc3b7556e4a3e8b9b928a3d32b"
+fallback_fidb_sha256 = "f4afbe30a664307fad48c1f55ea17c15f9db802a29dbbcec48cf99e4dd957989"
+reviewed_progress_stall_seconds = 2400
+
+[[cascade_objects]]
+canary_job_id = "job-3566d931aedbb7be35c0b0852a21d7e55d55533fdf323e77590ca6d56bfa8da4"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "descriptor_database.cc.o"
+observed_object_sha256 = "79af2e0f9a1c8a49bb9b381bf5543f8ab7e4a6a1da8ad1ce32a89ce212568f72"
+object_bytes = 3077892
+fallback_wall_time_ns = 134231307082
+fallback_attempted = 4659
+fallback_added = 2835
+fallback_excluded = 1824
+fallback_semantic_records = 1479
+fallback_semantic_sha256 = "ba4925a85d2d6017170075e23142d6558f6dfc7127c7afc3eed20a77edbd359b"
+fallback_fidb_sha256 = "109add72089bdb76a04ab5fa8297461cffabad35a4747955438eb109cd2e81d2"
+reviewed_progress_stall_seconds = 2400
 
 [[cascade_objects]]
 canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"
