@@ -3,8 +3,10 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 
+from fidb_poc.cell_runner import CellAuthorityResolver
 from fidb_poc.config import load_configuration, select_configuration
 from fidb_poc.fid_build_policy import load_fid_build_policy
+from fidb_poc.plan_request import resolve_plan
 from fidb_poc.validation_analysis import (
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
@@ -331,6 +333,89 @@ class FidBuildPolicyTests(unittest.TestCase):
             selection.object_overrides[0].object_name,
             "descriptor.cc.o",
         )
+
+    def test_production_tail_overrides_match_the_seven_exact_cells(self):
+        authority = load_fid_build_policy(self.project_root)
+        plan = resolve_plan(
+            self.project_root
+            / "plans/materialized/canaries/c-protobuf-mips-production-tail-recovery.toml",
+            self.project_root,
+        )
+        cells = {
+            (cell["toolchain"]["route"], cell["build"]["treatment"]): cell
+            for cell in plan["cells"]
+        }
+        resolver = CellAuthorityResolver(self.project_root)
+        expected = (
+            (
+                "linux-mips32-le-gcc-12",
+                "optimization_o0",
+                "0001-parser.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-be-gcc-13",
+                "optimization_o0",
+                "descriptor.cc.o",
+                1500,
+            ),
+            (
+                "linux-mips32-le-gcc-13",
+                "optimization_o0",
+                "0001-parser.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-le-gcc-12",
+                "stack_protector_strong",
+                "descriptor.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-le-gcc-12",
+                "frame_pointer_omitted",
+                "descriptor.cc.o",
+                600,
+            ),
+            (
+                "linux-mips32-be-gcc-12",
+                "optimization_o0",
+                "descriptor.cc.o",
+                1800,
+            ),
+            (
+                "linux-mips32-le-gcc-13",
+                "frame_pointer_omitted",
+                "descriptor.cc.o",
+                600,
+            ),
+        )
+
+        for route_id, treatment_id, object_name, stall_seconds in expected:
+            with self.subTest(route=route_id, treatment=treatment_id):
+                cell = cells[(route_id, treatment_id)]
+                configuration, _compiler_id, _width = resolver.native_configuration(
+                    cell,
+                    "protobuf@36.1",
+                    route_id,
+                    treatment_id,
+                )
+                selection = authority.select(
+                    configuration.libraries[0],
+                    configuration.routes[0],
+                    configuration.treatments[0],
+                )
+                matching = tuple(
+                    item
+                    for item in selection.object_overrides
+                    if item.object_name == object_name
+                )
+                self.assertEqual(len(matching), 1)
+                self.assertEqual(
+                    matching[0].analysis_policy,
+                    FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+                )
+                self.assertEqual(matching[0].progress_stall_seconds, stall_seconds)
 
 
 if __name__ == "__main__":

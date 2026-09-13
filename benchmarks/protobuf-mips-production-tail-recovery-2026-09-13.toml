@@ -1,0 +1,146 @@
+schema_version = "fidb-performance-evidence/v1"
+id = "protobuf-mips-production-tail-recovery-2026-09-13"
+host = "reference-host"
+subject = "protobuf-36.1-mips32-production-tail-recovery"
+ghidra_version = "12.1.2"
+java_major = 21
+decision = "Apply the existing exception-disabled fallback only to the seven exact logical Protobuf/MIPS objects retained by production generation 432. Bind every override to the pinned source digest, route, treatment, static-archive shape and collision-resolved member name. Preserve the observed raw object digest as evidence, not as the rebuild selector."
+caveat = "The canonical GCC exception analysis made no object progress for the reviewed 2400-second production boundary, so no canonical semantic output exists for equality comparison. Each retained object completed under the already-reviewed narrow fallback. Production quarantine release remains prohibited until the exact seven-cell full-pipeline canary seals."
+
+[failure_set]
+batch = "c-malware-priority-native-v1-auto-30m-45m-chunk-038"
+sync_generation = 432
+failed_cells = 7
+job_ids_sha256 = "70bcd0b53b7fa1c4c9f5b4e7265bfa6aef44f4b59acb5f9417c635f5c3741a1d"
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+attempt = 3
+failure_stage = "ghidra-import-analysis"
+failure_class = "PathologicalCellError"
+production_progress_stall_seconds = 2400
+attempt_evidence_preserved = true
+
+[oracle]
+tool = "scripts/fid_build_policy_oracle.py"
+canonical_policy = "ghidra-fid-safe-analysis-v1"
+fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+objects_tested = 7
+fallback_completed = 7
+
+[release_gate]
+canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
+canary_plan = "plans/materialized/canaries/c-protobuf-mips-production-tail-recovery.toml"
+expected_cells = 7
+status = "pending"
+
+[[exceptional_objects]]
+job_id = "job-1eee106497fb1712776e220fcad7635651fb1434b93abf5a982ba36b3d00f036"
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "0001-parser.cc.o"
+observed_object_sha256 = "976266eaad94e542c32a8055b28bc08acc7a2814287b680c82a6eb4fda6f08aa"
+object_bytes = 2408056
+fallback_wall_time_ns = 141322829874
+fallback_attempted = 3562
+fallback_added = 2616
+fallback_excluded = 946
+fallback_semantic_records = 1997
+fallback_semantic_sha256 = "b9b3cb5a5dbe0c40f198be867a32abbc480344396c9bc6faab56e27d00226ed1"
+fallback_fidb_sha256 = "a22aa6df435799ea00a06a3d2b9959334c893fd8627dcf76a179b7622d2d1524"
+reviewed_progress_stall_seconds = 600
+
+[[exceptional_objects]]
+job_id = "job-24348e1ae7f9b5b96c8961d04c20ba82b9a4d581bf8a9c53cc308d57e407e149"
+route = "linux-mips32-be-gcc-13"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+observed_object_sha256 = "8d721b48dc447c49a740c792800c4e02171638f303e122f7c04de3bf8b700414"
+object_bytes = 9786272
+fallback_wall_time_ns = 1146081297692
+fallback_attempted = 12846
+fallback_added = 11054
+fallback_excluded = 1792
+fallback_semantic_records = 10357
+fallback_semantic_sha256 = "07b48317ea46f68aeb8355de1ff4eb8bb705216e6610598816e1e80bafafb2a0"
+fallback_fidb_sha256 = "7b5b63427de0531513cfd3e0a7180ac377e5724ff178aa6db525553b5e6b7181"
+reviewed_progress_stall_seconds = 1500
+
+[[exceptional_objects]]
+job_id = "job-32f6d8e46582297ef735e46a712c3f33c625bbb9935a5832fa8447d457b90044"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "0001-parser.cc.o"
+observed_object_sha256 = "bd424372212630d966c28db7b01f7583dad22dd713587eeeadc7e6275b7350cf"
+object_bytes = 2342964
+fallback_wall_time_ns = 93466985049
+fallback_attempted = 3424
+fallback_added = 2524
+fallback_excluded = 900
+fallback_semantic_records = 1927
+fallback_semantic_sha256 = "c9d92b4f9fcfeda64ce86c450b37b8f95509833a5aa04dac79dda548073a5c7c"
+fallback_fidb_sha256 = "6fff6f74587b3aabebac8a7eb5d2be88470e4b6a5521f6f32480c67dc752f0a4"
+reviewed_progress_stall_seconds = 600
+
+[[exceptional_objects]]
+job_id = "job-af90f5ee084c8521a2f9676c9d8f202f61731dfe6df39d15640fb59b6f794860"
+route = "linux-mips32-le-gcc-12"
+treatment = "stack_protector_strong"
+name = "descriptor.cc.o"
+observed_object_sha256 = "58e3cf3775bbf7e4db9880e7bf21c08c3e4a2a06364469ee1ca097e834a6d713"
+object_bytes = 1902552
+fallback_wall_time_ns = 54198167783
+fallback_attempted = 1409
+fallback_added = 1183
+fallback_excluded = 226
+fallback_semantic_records = 982
+fallback_semantic_sha256 = "0e6c4e16dd5eae33a6612086a8549dc1824c8557a7b6b596211641048d4579f0"
+fallback_fidb_sha256 = "565793055abd42399437850cab8957f5702ee4c4b50350ded24824c0ee2c3999"
+reviewed_progress_stall_seconds = 600
+
+[[exceptional_objects]]
+job_id = "job-b10efaa72d2503c8dcd99f0721b1b1c43d590fcd2bd9826150174746db80cc6b"
+route = "linux-mips32-le-gcc-12"
+treatment = "frame_pointer_omitted"
+name = "descriptor.cc.o"
+observed_object_sha256 = "506bc5a3c6ee2b42182c7a4f379131a873ff62970fc774ef05e58d705ac37f9d"
+object_bytes = 1833816
+fallback_wall_time_ns = 53127376661
+fallback_attempted = 1406
+fallback_added = 1164
+fallback_excluded = 242
+fallback_semantic_records = 966
+fallback_semantic_sha256 = "2f2efb694d709d2185f1cdfe23ee480b86e9387fce3ada2408057f6ba3251aa8"
+fallback_fidb_sha256 = "d1cb961c00e12d8cb52b78dfaac922d704a684c44bed57c1a8030d727474698e"
+reviewed_progress_stall_seconds = 600
+
+[[exceptional_objects]]
+job_id = "job-b3a5fd772025d3677e20b33295490b2c8a9d77fc1090a1d334870b5d5b519b71"
+route = "linux-mips32-be-gcc-12"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+observed_object_sha256 = "0d316ffd1206e0e12c1b1a722c9a2ed767a34e2ff55151b6b698d9a754b76f1a"
+object_bytes = 10080432
+fallback_wall_time_ns = 1303810060012
+fallback_attempted = 13485
+fallback_added = 11521
+fallback_excluded = 1964
+fallback_semantic_records = 10774
+fallback_semantic_sha256 = "083fa024af670babb4a607a9e4d754feb4f022dae1d9d85f08441180dbe7d7d1"
+fallback_fidb_sha256 = "aabc7d2bbfa63f9e46b5d496869800bf7dacaef27d221f1bec2420438e2c7401"
+reviewed_progress_stall_seconds = 1800
+
+[[exceptional_objects]]
+job_id = "job-d7b695e034125a36b203d70a3d6740545704844558af7afe86fe4594e4881612"
+route = "linux-mips32-le-gcc-13"
+treatment = "frame_pointer_omitted"
+name = "descriptor.cc.o"
+observed_object_sha256 = "39f086b8c59c8e937651caf9c05983e16f4866ac2293103b40bdbc4d0c21337f"
+object_bytes = 1832692
+fallback_wall_time_ns = 50371476410
+fallback_attempted = 1397
+fallback_added = 1153
+fallback_excluded = 244
+fallback_semantic_records = 954
+fallback_semantic_sha256 = "d58aca6678eea148e0f75533ad8601b5acfd9f1bcf74c8d35d61637ac0da6793"
+fallback_fidb_sha256 = "e7dccf3bdbfe5abd4f7feb118874cc58a6e2e4db24991861cd1fd9406588f581"
+reviewed_progress_stall_seconds = 600
