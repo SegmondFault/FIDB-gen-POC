@@ -503,6 +503,20 @@ progress_stall_seconds = 600
 reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser and descriptor-family recovery; bounded fallback completed in 76 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc12-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["3f309cc59a77ababac7e85ccca0c2f71a285f2bce88e907c74b9a65588f769a1"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after extension-set recovery; bounded fallback completed in 460 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc13-o0-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]
@@ -557,6 +571,20 @@ observed_object_sha256s = ["53dfe9209c09c34bdedf8969ecea4b186e8383c233aa910dc047
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 progress_stall_seconds = 600
 reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser and descriptor-family recovery; bounded fallback completed in 74 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["303e2dc1707a305747b5002cf914329b02b915b38b79737cfc801e9f12d3f00b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after extension-set recovery; bounded fallback completed in 472 seconds"
 
 [[object_override]]
 id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
