@@ -543,3 +543,17 @@ observed_object_sha256s = ["0d316ffd1206e0e12c1b1a722c9a2ed767a34e2ff55151b6b698
 analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 progress_stall_seconds = 1800
 reason = "production made no object progress for 2400 seconds; bounded fallback completed in 1304 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc12-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["58eb74eea363bd3bfbb43397cb790530a9a166d59cfe02d36387966b3d93cfb1"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after the descriptor recovered; bounded fallback completed in 75 seconds"
