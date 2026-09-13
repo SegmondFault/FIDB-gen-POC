@@ -372,6 +372,12 @@ class FidBuildPolicyTests(unittest.TestCase):
                 1800,
             ),
             (
+                "linux-mips32-le-gcc-12",
+                "optimization_o0",
+                "descriptor.pb.cc.o",
+                600,
+            ),
+            (
                 "linux-mips32-le-gcc-13",
                 "optimization_o0",
                 "descriptor.cc.o",
