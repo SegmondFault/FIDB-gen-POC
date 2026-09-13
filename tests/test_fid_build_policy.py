@@ -334,7 +334,7 @@ class FidBuildPolicyTests(unittest.TestCase):
             "descriptor.cc.o",
         )
 
-    def test_production_tail_overrides_match_the_seven_exact_cells(self):
+    def test_production_tail_overrides_match_the_exact_cells(self):
         authority = load_fid_build_policy(self.project_root)
         plan = resolve_plan(
             self.project_root
@@ -364,6 +364,18 @@ class FidBuildPolicyTests(unittest.TestCase):
                 "optimization_o0",
                 "0001-parser.cc.o",
                 600,
+            ),
+            (
+                "linux-mips32-le-gcc-12",
+                "optimization_o0",
+                "descriptor.cc.o",
+                1800,
+            ),
+            (
+                "linux-mips32-le-gcc-13",
+                "optimization_o0",
+                "descriptor.cc.o",
+                1500,
             ),
             (
                 "linux-mips32-le-gcc-12",

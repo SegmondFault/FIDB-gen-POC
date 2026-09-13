@@ -447,6 +447,34 @@ progress_stall_seconds = 600
 reason = "production made no object progress for 2400 seconds; bounded fallback completed in 93 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc12-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["9073ee1f1a58b20537238d5e27c856acda589452cb8385782f9c3a94b285eea5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1800
+reason = "exact full-cell canary made no object progress for 2400 seconds after the compiler parser recovered; bounded fallback completed in 1456 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["49e0cbdc4c3d9f09d5697d7709392f763f449126a6f8f5f5f8a405bb6a06e6b2"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "exact full-cell canary made no object progress for 2400 seconds after the compiler parser recovered; bounded fallback completed in 1310 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]

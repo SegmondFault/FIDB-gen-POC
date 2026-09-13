@@ -4,8 +4,8 @@ host = "reference-host"
 subject = "protobuf-36.1-mips32-production-tail-recovery"
 ghidra_version = "12.1.2"
 java_major = 21
-decision = "Apply the existing exception-disabled fallback only to the seven exact logical Protobuf/MIPS objects retained by production generation 432. Bind every override to the pinned source digest, route, treatment, static-archive shape and collision-resolved member name. Preserve the observed raw object digest as evidence, not as the rebuild selector."
-caveat = "The canonical GCC exception analysis made no object progress for the reviewed 2400-second production boundary, so no canonical semantic output exists for equality comparison. Each retained object completed under the already-reviewed narrow fallback. Production quarantine release remains prohibited until the exact seven-cell full-pipeline canary seals."
+decision = "Apply the existing exception-disabled fallback only to the exact logical Protobuf/MIPS objects demonstrated by production generation 432 or its seven-cell recovery canary. Bind every override to the pinned source digest, route, treatment, static-archive shape and collision-resolved member name. Preserve the observed raw object digest as evidence, not as the rebuild selector."
+caveat = "The canonical GCC exception analysis made no object progress for the reviewed 2400-second boundary, so no canonical semantic output exists for equality comparison. Each retained or cascade-exposed object completed under the already-reviewed narrow fallback. Production quarantine release remains prohibited until the exact seven-cell full-pipeline canary seals."
 
 [failure_set]
 batch = "c-malware-priority-native-v1-auto-30m-45m-chunk-038"
@@ -24,14 +24,53 @@ tool = "scripts/fid_build_policy_oracle.py"
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
-objects_tested = 7
-fallback_completed = 7
+objects_tested = 9
+fallback_completed = 9
 
 [release_gate]
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
 canary_plan = "plans/materialized/canaries/c-protobuf-mips-production-tail-recovery.toml"
 expected_cells = 7
 status = "pending"
+
+[cascade]
+failure_class = "PathologicalCellError"
+failure_stage = "ghidra-import-analysis"
+progress_stall_seconds = 2400
+objects_exposed_after_first_repair = 2
+watchdog_receipts_preserved = true
+
+[[cascade_objects]]
+canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+observed_object_sha256 = "9073ee1f1a58b20537238d5e27c856acda589452cb8385782f9c3a94b285eea5"
+object_bytes = 10077384
+fallback_wall_time_ns = 1456364602070
+fallback_attempted = 16433
+fallback_added = 11520
+fallback_excluded = 4913
+fallback_semantic_records = 7824
+fallback_semantic_sha256 = "b25a540e250dc343694b2118a4ce799e831913e43a1cbeb2a7becc6c1d37bfb5"
+fallback_fidb_sha256 = "6a1e005e6f33b6addf9a5b842febcd0e68ab93d6976307df50b6b7af458d4a16"
+reviewed_progress_stall_seconds = 1800
+
+[[cascade_objects]]
+canary_job_id = "job-3566d931aedbb7be35c0b0852a21d7e55d55533fdf323e77590ca6d56bfa8da4"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+observed_object_sha256 = "49e0cbdc4c3d9f09d5697d7709392f763f449126a6f8f5f5f8a405bb6a06e6b2"
+object_bytes = 9783248
+fallback_wall_time_ns = 1310061100603
+fallback_attempted = 15640
+fallback_added = 11053
+fallback_excluded = 4587
+fallback_semantic_records = 7561
+fallback_semantic_sha256 = "3305e7a7f78dda1d1906b444fc98f5fd8d37fd143208ff7fd8f937bb18ebceb5"
+fallback_fidb_sha256 = "90d838079bbf8313b7376b0784b226b0f8eeffe3401289398f01904922dc9f4e"
+reviewed_progress_stall_seconds = 1500
 
 [[exceptional_objects]]
 job_id = "job-1eee106497fb1712776e220fcad7635651fb1434b93abf5a982ba36b3d00f036"
