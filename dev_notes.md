@@ -144,6 +144,43 @@ changing job identities or artifacts. This clears the 10% model gate, but it is
 not a production measurement. The first resumed campaign must still record
 actual wall time, failures and resource-gate behaviour.
 
+## Live Ghidra object-throughput visibility
+
+Status: object-boundary receipts exist; control-panel aggregation and
+historical ETA modelling remain future work.
+
+Cells/hour becomes uninformative when the campaign tail consists of several
+long-running cells inside `ghidra-import-analysis`. Each active Ghidra project
+already writes `fidb-object-analysis-progress.json`, which identifies the
+current object and its position in the submitted object population. Surface
+that evidence in the operations and performance views without polling or
+mutating Ghidra itself.
+
+For every active cell, show:
+
+- current object and total object count;
+- completed bytes and total submitted bytes;
+- elapsed time on the current object;
+- historical duration for the same logical object, target architecture,
+  compiler/toolchain identity and analysis-policy version; and
+- an ETA derived from comparable historical object timings.
+
+Also show aggregate completed objects and bytes per minute across the active
+pool, but do not present raw object count as a precise percentage or ETA.
+Objects vary substantially in size and analyzer complexity, and the existing
+receipt advances only at object boundaries; it cannot reveal partial progress
+inside one expensive object. The interface must distinguish measured progress,
+historical prediction and watchdog ceilings, and it must widen or suppress the
+ETA when no sufficiently comparable history exists.
+
+Retain compact per-object start, finish, duration, byte size and outcome
+records as timing evidence. Key historical observations by logical object,
+architecture, compiler/toolchain, treatment and analysis policy so results
+remain reproducible and are invalidated naturally when any relevant authority
+changes. This observability path must remain wall-time neutral: reuse the
+existing progress receipt and append-only timing evidence rather than adding
+extra Ghidra analysis or synchronous logging.
+
 ## OpenSSL linker-sensitivity investigation
 
 Status: proposed bounded study. The existing C10 reference-form result proves
