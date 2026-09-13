@@ -24,8 +24,8 @@ tool = "scripts/fid_build_policy_oracle.py"
 canonical_policy = "ghidra-fid-safe-analysis-v1"
 fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
 diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
-objects_tested = 10
-fallback_completed = 10
+objects_tested = 11
+fallback_completed = 11
 
 [release_gate]
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
@@ -37,8 +37,24 @@ status = "pending"
 failure_class = "PathologicalCellError"
 failure_stage = "ghidra-import-analysis"
 progress_stall_seconds = 2400
-objects_exposed_after_first_repair = 3
+objects_exposed_after_first_repair = 4
 watchdog_receipts_preserved = true
+
+[[cascade_objects]]
+canary_job_id = "job-3566d931aedbb7be35c0b0852a21d7e55d55533fdf323e77590ca6d56bfa8da4"
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "descriptor.pb.cc.o"
+observed_object_sha256 = "a93a52bbe01b903e915631e7df7d9c70035b465b8ffef42b09b2b47940482dde"
+object_bytes = 1719540
+fallback_wall_time_ns = 77295210864
+fallback_attempted = 2985
+fallback_added = 2111
+fallback_excluded = 874
+fallback_semantic_records = 1589
+fallback_semantic_sha256 = "2735f1f181eaa33ef6ed9df06ab1dcf6de7e401ef39a35a4042e689908f973eb"
+fallback_fidb_sha256 = "c0731da9acd916f7a1b1ded904a74829bb3d530283b372d014e8f428cebd7002"
+reviewed_progress_stall_seconds = 600
 
 [[cascade_objects]]
 canary_job_id = "job-d106614e826b942fc62ee5a15eb22ecaaef1b12f5646a2f0505e5406c022a23b"

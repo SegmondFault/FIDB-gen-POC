@@ -475,6 +475,20 @@ progress_stall_seconds = 1500
 reason = "exact full-cell canary made no object progress for 2400 seconds after the compiler parser recovered; bounded fallback completed in 1310 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc13-o0-descriptor-pb-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.pb.cc.o"
+observed_object_sha256s = ["a93a52bbe01b903e915631e7df7d9c70035b465b8ffef42b09b2b47940482dde"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after both compiler parser and descriptor recovered; bounded fallback completed in 77 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]
