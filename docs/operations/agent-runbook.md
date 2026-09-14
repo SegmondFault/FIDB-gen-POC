@@ -864,6 +864,18 @@ uv run fidb-poc queue release-pathological \
   --reason '<repair commit and passing canary>'
 ```
 
+Protobuf 36.1 MIPS `-O0` can expose a cascade of pathological objects: repairing
+the first stalled member allows the full cell to reach the next one. When an
+adjacent compiler generation has already established the logical tail, run
+bounded canonical and fallback object oracles for the exact rebuilt objects
+before another full-cell replay. Preserve both outcomes, and select the narrow
+fallback only when canonical analysis does not complete inside its reviewed
+bound. Do not infer that every same-named object needs the fallback: the GCC 13
+`untyped_message.cc.o` oracle completed canonically and remains canonical.
+The exact seven-cell recovery canary, tail sweep, final seal digests and rollback
+evidence are recorded in
+`benchmarks/protobuf-mips-production-tail-recovery-2026-09-13.toml`.
+
 An in-process `TaskMonitor.cancel()` experiment did not interrupt the observed
 LSDA analyzer storm, so cooperative cancellation is only the first step. The
 production watchdog in the reviewed queue TOML measures

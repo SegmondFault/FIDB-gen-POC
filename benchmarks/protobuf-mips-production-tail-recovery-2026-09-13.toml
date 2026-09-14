@@ -31,7 +31,18 @@ fallback_completed = 34
 canary_queue = "plans/c-protobuf-mips-production-tail-recovery-canary-queue.toml"
 canary_plan = "plans/materialized/canaries/c-protobuf-mips-production-tail-recovery.toml"
 expected_cells = 7
-status = "pending"
+status = "passed"
+completed_cells = 7
+failed_cells = 0
+completed_at = "2026-09-14T01:16:23.201220Z"
+recovery_commit = "8741d60b"
+gcc12_final_attempt = 11
+gcc12_final_wall_time_ns = 3102902000000
+gcc12_seal_sha256 = "458cc5777aac4ec757bd2d049d659bcd9db133ebc53b7995ef93044f287e70a5"
+gcc13_final_attempt = 11
+gcc13_final_wall_time_ns = 3139920000000
+gcc13_seal_sha256 = "3e641845ffe7771e3d736555c0360ceeb4794556b75891d96eaef140fbd0cf63"
+attempt_evidence_preserved = true
 
 [cascade]
 failure_class = "PathologicalCellError"
