@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import io
+import os
 import subprocess
 import tarfile
 import tempfile
@@ -20,6 +21,7 @@ from fidb_poc.pipeline import (
     _validate_population_report,
     compiler_identity,
     download_library,
+    find_ghidra,
     find_pyghidra,
     ghidra_environment,
     _safe_member_path,
@@ -326,6 +328,19 @@ class PipelineTests(unittest.TestCase):
             launcher.touch()
 
             self.assertEqual(find_pyghidra(headless), launcher)
+
+    def test_ghidra_headless_uses_standard_linux_install_without_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "ghidra"
+            headless = root / "support" / "analyzeHeadless"
+            headless.parent.mkdir(parents=True)
+            headless.touch()
+
+            with (
+                patch.dict(os.environ, {}, clear=True),
+                patch("fidb_poc.pipeline.STANDARD_GHIDRA_HEADLESS", headless),
+            ):
+                self.assertEqual(find_ghidra(), (headless, root))
 
     def test_missing_pyghidra_launcher_is_explicit(self):
         with tempfile.TemporaryDirectory() as temporary:

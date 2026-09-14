@@ -90,6 +90,8 @@ PASSTHROUGH_ENVIRONMENT = {
     "_JAVA_OPTIONS",
 }
 
+STANDARD_GHIDRA_HEADLESS = Path("/opt/ghidra/support/analyzeHeadless")
+
 
 @dataclass
 class BuildRecord:
@@ -1206,6 +1208,8 @@ def build_library(
 def find_ghidra() -> tuple[Path, Path]:
     configured = os.environ.get("GHIDRA_HEADLESS")
     candidates = [Path(configured)] if configured else []
+    if STANDARD_GHIDRA_HEADLESS not in candidates:
+        candidates.append(STANDARD_GHIDRA_HEADLESS)
     candidates.extend(
         sorted(
             Path("/opt/homebrew/Cellar/ghidra").glob(

@@ -262,6 +262,17 @@ the production `GHIDRA_HEADLESS` path and JVM limits from
 `~/.config/fidb-factory/library-local-worker.env`; a manually launched worker
 without that environment is not representative.
 
+The manual seven-cell Protobuf/MIPS production release exposed a cheaper
+startup failure before analysis: terminal workers did not inherit the systemd
+environment and compiled successfully before discovering that
+`GHIDRA_HEADLESS` was unset. The pipeline now recognizes the standard reviewed
+Linux installation at `/opt/ghidra/support/analyzeHeadless` when no explicit
+path is configured; an explicit environment path still has priority. Queue
+workers continue to derive bounded JVM heap and processor settings from their
+reviewed performance profile. Prefer the installed worker environment for a
+representative canary, but do not spend a full compile merely to discover a
+standard local Ghidra installation.
+
 `plans/materialized/canaries/c-android-x86-sqlite-readline.toml` covers both affected libraries,
 Android x86 32/64, and NDK r27d/r29 base/versioned identities. Its queue remains
 disarmed in Git. The repaired canary completed 8/8 cells on 2026-09-03 in the
