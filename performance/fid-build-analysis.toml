@@ -671,6 +671,132 @@ progress_stall_seconds = 600
 reason = "exact full-cell canary made no object progress for 2400 seconds after message recovery; bounded fallback completed in 113 seconds"
 
 [[object_override]]
+id = "protobuf-mips-le-gcc12-o0-printer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "printer.cc.o"
+observed_object_sha256s = ["bcc367e6519db881031bdc5fda22f12b93db687df05ea37bba2a8682e716cfc8"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 119 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-printer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "printer.cc.o"
+observed_object_sha256s = ["0e6a7416b90780787cf0a48c0cb1aef0d57491376e093695d61c459e0857c6ad"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 107 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-text-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "text_format.cc.o"
+observed_object_sha256s = ["1941e177c7cf2fabf1dcdf3350028e6ea64deac64dd292082c436bdacc4072cf"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 170 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-text-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "text_format.cc.o"
+observed_object_sha256s = ["b661387416069429167f586a499951ba2e4e6d13ef8bf074fbef3961ba4c5202"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 161 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["6a075416ef512960df8d5f6779adb827c7ac8866474e640813f7c11ffc94ccc5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 157 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["06a55a8ee7ac81349b626df7cedb5e849456453da9775edae1755fb7b2e41d1c"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 149 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-untyped-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "untyped_message.cc.o"
+observed_object_sha256s = ["1220578d40fa22f7cfa9687ffcfeb222be062f944201093696a58939644f17c3"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 166 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-wire-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "wire_format.cc.o"
+observed_object_sha256s = ["95ee28fe62d93f0227f3cb5bef7c61fedd9b6406ecc4f94af8acedba043fce67"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 650 seconds; exception-disabled fallback completed in 58 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-wire-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "wire_format.cc.o"
+observed_object_sha256s = ["a722c5a38cd8bb0801fc99cf703af8b024a5c5c11cbcde27610b87f4b19e37e5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 650 seconds; exception-disabled fallback completed in 54 seconds"
+
+[[object_override]]
 id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
 enabled = true
 libraries = ["protobuf"]
