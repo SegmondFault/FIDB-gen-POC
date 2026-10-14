@@ -708,6 +708,21 @@ the same target-family/oldest-generation qualification is run and reviewed.
 Never infer qualification from the projection's `materializable_executions`;
 that field currently means only source/recipe/toolchain resolution.
 
+The later four-source C80 ranks 21–30 recovery established two narrower build
+facts that must remain explicit:
+
+- Windows LLVM-MinGW builds that execute target probes or host tools through
+  Wine must set `WINEPATH` to the target runtime directory shipped by the same
+  pinned toolchain (for example, `x86_64-w64-mingw32/bin`). This is required by
+  stack-protected probes that load `libssp-0.dll`; do not satisfy them from an
+  unpinned host-global Wine installation. Restart long-lived worker services
+  after changing adapter code, because an already imported Python module will
+  continue using the old environment construction.
+- The reviewed SH4 GCC 12 `-Os` accommodation for Cairo changes only the
+  bundled Pixman dependency to `-O2`. Cairo itself remains at the requested
+  `-Os` treatment. Do not broaden that exception to the whole cell or describe
+  the sealed result as an O2 Cairo build.
+
 ## Rollback
 
 Stop new claims with `queue pause`, commit `armed=false`, synchronize it, and let
@@ -886,6 +901,13 @@ bound. Do not infer that every same-named object needs the fallback: the GCC 13
 The exact seven-cell recovery canary, tail sweep, final seal digests and rollback
 evidence are recorded in
 `benchmarks/protobuf-mips-production-tail-recovery-2026-09-13.toml`.
+The supported production replay then sealed all seven released cells on attempt
+five and completed chunk 038 at 36/36, leaving the generation at 3,426 complete,
+zero failed and zero queued. The two big-endian O0 cells remained legitimately
+slow—about 212 and 240 minutes end to end—so object progress and the reviewed
+stall watchdog, rather than cell throughput alone, are the liveness boundary.
+After verification, restore the reviewed schedule policy but leave the drained
+production ledger paused and disarmed.
 
 An in-process `TaskMonitor.cancel()` experiment did not interrupt the observed
 LSDA analyzer storm, so cooperative cancellation is only the first step. The
@@ -1538,6 +1560,11 @@ do not erase valid inputs. A generated work unit records the exact owners
 present in each frozen fold and is executable only when both owner lists are
 non-empty. Preserve one-fold-only identities in the status as unmeasurable;
 never invent unsupported jobs to make the folds rectangular.
+Explicit recipe-unsupported blocked jobs are not applicable inputs. When an
+exact identity has no active completion but several preserved historical
+completions, validation selects the uniquely newest completed seal by ledger
+timestamp, records that selected evidence in the run, and fails closed on a
+timestamp tie. Never delete older completed attempts to remove the ambiguity.
 Recipe and qualification preparation may proceed one cohort ahead; no more
 than one completed unvalidated width cohort may be admitted. A validation
 failure pauses the next cohort. Require terminal validation,
@@ -1615,3 +1642,220 @@ it is not a second export implementation. The package contains archive/object
 derived raw FIDBFs. Linked-reference validation is included as a report, not as
 another FIDBF population. Future admitted lane-pack exports remain a separate
 publication phase.
+
+# BSim evidence capture
+
+The current C10 implementation authority is the fresh sealed-object successor,
+not the retained-project-only path below.  Its reviewed source is
+`bsim/backfill-c10-fresh-v1.intent.toml`; intent is immutable review input, not
+execution state.  The deterministic materializer must reproduce a v2 plan, a
+2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
+222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
+Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
+do not remove their cells from those production batches.
+
+The successor reuses the normal FID coordinator SQLite schema and lifecycle
+through the typed BSim resolver and worker.  Never initialize or repair that
+ledger with `sqlite3`; use `fidb-poc bsim-queue` materialization, sync,
+inspection, recovery and worker commands.  Reviewed queue TOML remains the
+arming authority.  The generated queue has `armed = false`,
+`finish_started_batch = true`, `chain_batches = false` and tail fill disabled.
+Arming and starting are separate reviewed transitions; `start-block` admits
+only the next explicit library and no completion may admit its successor.
+
+Every claim owns one whole source cell.  It rehashes the exact ordered object
+paths in the selected cell seal, copies them into an isolated attempt, creates
+a new Ghidra project, imports and analyzes one Program per object, then invokes
+the official pinned BSim exporter.  Acceptance requires structured
+function/skip/error reconciliation, full-vector normalization, zero
+64-bit-hash/full-vector conflicts, a scratch H2 commit/dump round trip, strict
+content-bundle reopen, separate provenance verification and a relationship-
+complete `fidb-bsim-cell-seal/v1`.  A subprocess exit code is never enough.
+Preserve Ghidra's executable MD5 compatibility key but independently bind every
+input, Program, receipt and output with SHA-256.
+
+Each capture stage starts its external command in a new process group.  A stage
+timeout sends `SIGTERM` to that whole group, waits a bounded grace period, then
+sends `SIGKILL` and records both the cleanup outcome and combined output in the
+stage log.  Do not replace this with a direct-child-only timeout: that can leave
+Ghidra JVM descendants running after the cell has failed.  The capture process
+also forwards an outer `SIGTERM` through this bounded cleanup before returning a
+signal-derived failure, so the isolated stage group cannot escape the cell
+wrapper's outer timeout.
+
+The worker requires a fresh digest-bound allocation receipt over the exact
+plan, manifest, library chunk, dispatch/qualification authority and host facts.
+The fresh path is conservatively capped at ten workers until fresh-import
+concurrency evidence qualifies a named small/medium stratum.  OpenSSL, GMP,
+large, unknown and timeout-sensitive strata remain capped at ten; never apply
+a historical 32-worker retained-project result to fresh analysis.  Workers
+operate across cells and never cooperate inside one cell.
+
+Retained analyzed projects may be copied only for semantic comparison.  Do not
+rebuild from current recipes and do not recover objects from FIDB/FIDBF
+containers.  Publication follows independent verification.  BSim evidence
+does not relax any existing FID relationship, lane-import or retention gate,
+and no work tree is pruned before all of them pass.  Fresh capture therefore
+rejects `--prune-work-after-pass` until those FID retention gates are integrated
+with the successor worker; preserve the work tree as diagnostic evidence.
+
+The successor production path is guarded rather than enabled by a source-code
+switch.  The ten exact canaries use the separate
+`qualification-ledger.sqlite3`; production uses `coordinator.sqlite3`.  Never
+alias or replace either database with the other.  `arm`, `start-block` and
+`run` can proceed only through all of these jointly enforced controls:
+
+- a digest-bound prearm receipt proving the idle main FID ledger, disarmed
+  historical C53 path and all ten fresh qualifications;
+- a durable arm/admission binding for the exact queue SHA-256 and no-chain
+  policy;
+- one global allocation-generation fence that prevents multiple otherwise
+  valid receipts from exceeding the resolved cap;
+- an atomic fail-and-pause/expiry-stop transition, so no second cell can lease
+  after the first failure; and
+- a success-only 222-cell library drain requiring the exact complete count and zero
+  failed, blocked, queued or live cells.
+
+The preflight receipt is valid for at most five minutes and is recomputed at
+arm time.  The arm receipt binds the immutable armed successor queue, its
+disarmed predecessor, the plan, manifest, preflight and target coordinator
+generation.  Each explicit `start-block` creates a content-addressed library
+admission; a worker rejects any other active block.  The first worker creates
+the sole allocation-generation document for that admission.  A later receipt
+with a different resolved cap conflicts at the same generation path, and all
+worker ordinals lock below that common generation rather than below an
+individual short-lived receipt.
+
+Worker failure records the fenced job transition and queue pause in one SQLite
+transaction.  Expired-lease recovery similarly pauses and recovers the exact
+expected set atomically.  Ordinary resume, runtime reconfiguration and requeue
+commands remain disabled until a fresh reviewed recovery admission is added;
+pause, read-only inspection, recovery disarm and exact expired-lease stop stay
+available.  Never bypass these boundaries by calling coordinator methods or
+editing SQLite directly.
+
+The normal worker template is
+`operations/fidb-bsim-worker@.service`; its reviewed environment example is
+`operations/bsim-worker.env.example`.  Install them manually rather than
+generating a unit from a shell script:
+
+```bash
+install -m 0600 operations/bsim-worker.env.example \
+  "$HOME/.config/fidb-factory/bsim-worker.env"
+install -m 0644 operations/fidb-bsim-worker@.service \
+  "$HOME/.config/systemd/user/fidb-bsim-worker@.service"
+systemctl --user daemon-reload
+```
+
+After a reboot or service-manager restart, do not assume an allocation receipt
+is still current and do not use `enable --now`.  First inspect the durable queue
+and preserved attempts, then inspect only the explicitly reviewed instances:
+
+```bash
+.venv/bin/fidb-poc bsim-queue status --project-root . --full
+.venv/bin/fidb-poc bsim-queue doctor --project-root .
+systemctl --user status 'fidb-bsim-worker@*.service'
+journalctl --user -u 'fidb-bsim-worker@*.service' -n 200
+```
+
+Issue a new short-lived worker allocation only after read-only authority and
+resolution preflight.  Start no more numbered instances than its exact
+`resolved_workers`, and never reuse the environment file for another chunk.
+`bsim-queue doctor --services` deliberately refuses generic FID service
+inspection; the commands above are the BSim-specific read-only inspection
+path.  Unexpected live leases require exact-count `recover-expired` review;
+failed or interrupted attempts remain evidence and must use the guarded
+recovery commands rather than deletion.
+
+The remainder of this section documents the historical C53 retained-project
+capture and bespoke ledger so old evidence remains reproducible.  It is not a
+production instruction for the C10 successor.
+
+The BSim backfill authority is `bsim/backfill-c53-v1.toml`. It remains
+`proposed-disarmed`, with zero production workers and no outer production
+timeout. Do not reinterpret a passing small canary as permission to run the
+9,750-cell C53 population.
+
+The supported diagnostic capture entry point is
+`scripts/capture_bsim_project.py`. It requires an exact C53 cell seal, verifies
+the frozen safeguard receipt and population, hashes the untouched source
+project, opens only a fresh deep copy, runs official `bsim generatesigs`, and
+collects a separate structured Program/function inventory. Acceptance requires
+exact eligible/emitted reconciliation, no vector-hash/full-vector conflicts,
+verified retained input objects, a deterministic bundle reopen and an
+unchanged source-project digest. Use `--h2-round-trip` for every admission
+canary; it creates only a scratch file-backed H2 database, commits the export,
+dumps each executable by MD5 and requires normalized semantic equality.
+
+Ghidra requires MD5 as its executable database key and `sigs_<md5>` filename.
+That field is compatibility metadata, never the evidence trust boundary. Bind
+it to the independently calculated input SHA-256 and Program semantic SHA-256;
+quarantine one MD5 mapped to differing SHA-256 values before any database
+import.
+
+`scripts/build_bsim_capture_catalogue.py --canary` consumes passing,
+H2-qualified receipts and seals a subset catalogue with
+`bsim/catalogue-v1.sql`. Without `--canary`, the builder refuses any population
+other than all 9,750 frozen C53 cells. Neither command edits the FID coordinator
+ledger or a live BSim database. Preserve capture receipts and failed evidence;
+never repair them in place.
+
+`scripts/plan_bsim_backfill.py` is the read-only population and capacity
+materializer. Its current receipt is
+`bsim/materialized-preview-c53-2026-10-08.toml`. Work is always selected by an
+explicit chunk ID: at most one chunk active, no automatic next chunk, and no
+implicit all-population mode. The current preview uses 11 canary chunks and 459
+conservative production chunks, bounded by cell count, project bytes and
+FID-attempted functions. Oversized cells are isolated. Do not treat these
+bounds as time estimates; revise them only in a successor authority after
+sealed canary timing and resource evidence.
+
+The current materialization actually contains 11 canary chunks and 459
+production chunks after the reviewed 32-cell cap. Initialize and inspect its
+separate, disarmed work ledger only through:
+
+```bash
+.venv/bin/python scripts/bsim_work.py init \
+  var/fidb-bsim/c53-bsim-backfill-v1.sqlite3 \
+  var/diagnostics/c53-bsim-materialized-work-plan-20261008-v8.json
+.venv/bin/python scripts/bsim_work.py status \
+  var/fidb-bsim/c53-bsim-backfill-v1.sqlite3
+```
+
+The runner requires an explicit chunk, output root, timeout and `--execute`.
+Disarmed execution is limited to an explicitly allowed canary, and every
+canary requires H2 round-trip. Production execution additionally requires a
+passing hardware-worker-resolution receipt; a bare worker count is rejected.
+The ledger enforces one running chunk, records every terminal job, fails a
+running chunk on runner exceptions and never advances to another chunk. The
+first five-cell runner canary completed 5/5, removed all copied work trees and
+left all other 469 chunks planned.
+
+The 2,046 older C10 cells that lack a timing-span policy are not silently
+inferred at execution time. They are exact-matched through
+`bsim/c10-analysis-policy-bridge-v1.json`, which binds the source cell, cell
+seal, LanguageID, CompilerSpecID and reviewed default policy. This is an
+explicit compatibility admission, not retrospective proof of the historical
+timing metadata, and the production plan remains disarmed.
+
+The initial zlib result is recorded in
+`bsim/canary-zlib-x86-64-gcc13-o2-2026-10-08.toml`. Raw XML bytes differ across
+copies because Ghidra records the copy-specific repository URL, while the
+canonical semantic digest is stable. Compare semantic identity for
+repeatability, but retain and hash every raw XML representation.
+
+Worker scaling is workload-specific. The single-Program fmt cohort selects 10
+workers for efficiency, and the exact 26-Program libssh2 proxy selects 32. The
+1,100-plus-Program OpenSSL cohort rejects 32: 10 workers passed 32/32 cells,
+whereas 32 workers passed only 6/32 because the remaining cells lost the same
+two AVX-512 signatures to Ghidra's fixed 30-second per-function timeout. The
+28-worker arm was stopped to return the workstation and is censored, not a
+result. `bsim/worker-scaling-large-openssl-v1.toml` therefore caps that exact
+class at 10. Never apply the libssh2 32-worker result to OpenSSL/GMP or a mixed
+chunk. Until a successor plan implements digest-bound workload dispatch,
+unknown and mixed classes remain blocked rather than silently selecting a
+worker count.
+
+Production remains blocked until the planned small/median/p95 lane set, format
+and policy boundaries, known repeatability tails, wall time, peak memory and
+free-space watermarks are reviewed in a successor authority.

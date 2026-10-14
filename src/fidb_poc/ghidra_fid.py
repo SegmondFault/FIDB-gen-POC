@@ -17,7 +17,7 @@ from pathlib import Path
 import shutil
 import threading
 import time
-from typing import Callable, ContextManager, Mapping, TypeVar
+from typing import Callable, ContextManager, Mapping, Sequence, TypeVar
 
 import pyghidra
 
@@ -451,6 +451,308 @@ def _configure_fid_build_analysis(program, analysis_policy: str) -> None:
         )
         return
     raise ValueError(f"unsupported FID build analysis policy: {analysis_policy}")
+
+
+def _file_digest(path: Path, algorithm: str) -> str:
+    if algorithm == "md5":
+        digest = hashlib.md5(usedforsecurity=False)
+    else:
+        digest = hashlib.new(algorithm)
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _validated_import_inputs(
+    objects: Sequence[Path],
+    expected_sha256: Sequence[str],
+    expected_md5: Sequence[str],
+    expected_bytes: Sequence[int],
+) -> list[dict[str, object]]:
+    """Bind ordered staged inputs before a Ghidra project is created."""
+
+    if not objects:
+        raise ValueError("fresh Ghidra import requires at least one object")
+    if not (
+        len(objects) == len(expected_sha256) == len(expected_md5) == len(expected_bytes)
+    ):
+        raise ValueError("fresh Ghidra import identity lists differ in length")
+
+    rows: list[dict[str, object]] = []
+    seen_paths: set[Path] = set()
+    seen_names: set[str] = set()
+    for position, (raw_path, sha256, executable_md5, byte_count) in enumerate(
+        zip(
+            objects,
+            expected_sha256,
+            expected_md5,
+            expected_bytes,
+            strict=True,
+        ),
+        start=1,
+    ):
+        path = Path(raw_path).expanduser()
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"fresh import object {position} is unavailable or unsafe")
+        path = path.resolve()
+        if path in seen_paths:
+            raise ValueError(f"fresh import repeats object path at position {position}")
+        if path.name in seen_names:
+            raise ValueError(f"fresh import repeats object name: {path.name}")
+        seen_paths.add(path)
+        seen_names.add(path.name)
+        if (
+            not isinstance(sha256, str)
+            or len(sha256) != 64
+            or any(character not in "0123456789abcdef" for character in sha256)
+        ):
+            raise ValueError(f"fresh import object {position} has an invalid SHA-256")
+        if (
+            not isinstance(executable_md5, str)
+            or len(executable_md5) != 32
+            or any(character not in "0123456789abcdef" for character in executable_md5)
+        ):
+            raise ValueError(
+                f"fresh import object {position} has an invalid executable MD5"
+            )
+        if (
+            isinstance(byte_count, bool)
+            or not isinstance(byte_count, int)
+            or byte_count < 1
+        ):
+            raise ValueError(
+                f"fresh import object {position} has an invalid byte count"
+            )
+        observed_size = path.stat().st_size
+        observed_sha256 = _file_digest(path, "sha256")
+        observed_md5 = _file_digest(path, "md5")
+        if (
+            observed_size != byte_count
+            or observed_sha256 != sha256
+            or observed_md5 != executable_md5
+        ):
+            raise ValueError(f"fresh import object {position} identity differs")
+        rows.append(
+            {
+                "position": position,
+                "path": path,
+                "name": path.name,
+                "bytes": byte_count,
+                "sha256": sha256,
+                "executable_md5": executable_md5,
+            }
+        )
+    return rows
+
+
+def _program_domain_files(project) -> list[object]:
+    from ghidra.program.database import ProgramContentHandler
+
+    programs: list[object] = []
+    pyghidra.walk_project(
+        project,
+        programs.append,
+        file_filter=lambda file: (
+            file.getContentType() == ProgramContentHandler.PROGRAM_CONTENT_TYPE
+        ),
+    )
+    return programs
+
+
+def import_analyzed_objects(
+    *,
+    objects: Sequence[Path],
+    expected_sha256: Sequence[str],
+    expected_md5: Sequence[str],
+    expected_bytes: Sequence[int],
+    project_dir: Path,
+    project_name: str,
+    language: str,
+    compiler_spec: str,
+    analysis_policy: str,
+) -> dict[str, object]:
+    """Create one new project by importing exact ordered object byte streams.
+
+    This is the shared clean-import boundary for portable BSim generation.  It
+    deliberately uses the same loader, FID-safe analyzer configuration, and
+    analysis call as ``build_library_fidb`` while omitting FID population.  A
+    staged object is accepted only when its SHA-256, Ghidra-compatible MD5,
+    size, loaded Program identity, language, and compiler specification all
+    agree.  Exactly one Program must result from every input.
+    """
+
+    supported_policies = {
+        FID_BUILD_ANALYSIS_POLICY,
+        FID_BUILD_RECOVERY_ANALYSIS_POLICY,
+        FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+    }
+    if analysis_policy not in supported_policies:
+        raise ValueError(f"unsupported FID build analysis policy: {analysis_policy}")
+    if not isinstance(language, str) or not language or "\x00" in language:
+        raise ValueError("fresh import language must be a non-empty string")
+    if (
+        not isinstance(compiler_spec, str)
+        or not compiler_spec
+        or "\x00" in compiler_spec
+    ):
+        raise ValueError("fresh import compiler specification must be non-empty")
+    if _ACTIVE_FID_BUILD_POLICY is not None:
+        raise RuntimeError("fresh BSim import refuses an implicit FID build policy")
+
+    inputs = _validated_import_inputs(
+        objects, expected_sha256, expected_md5, expected_bytes
+    )
+    raw_project_dir = Path(project_dir).expanduser()
+    if raw_project_dir.is_symlink():
+        raise ValueError("fresh import project parent must not be a symlink")
+    requested_project_dir = raw_project_dir.resolve()
+    safe_project_dir = _safe_project_location(requested_project_dir)
+    safe_project_name = _safe_project_name(project_name)
+    if safe_project_dir != requested_project_dir or safe_project_name != project_name:
+        raise ValueError(
+            "fresh import project path and name must already be Ghidra-safe"
+        )
+    requested_project_dir.mkdir(parents=True, exist_ok=True)
+    project_file = requested_project_dir / f"{project_name}.gpr"
+    repository = requested_project_dir / f"{project_name}.rep"
+    if (
+        project_file.exists()
+        or project_file.is_symlink()
+        or repository.exists()
+        or repository.is_symlink()
+    ):
+        raise ValueError("fresh import project already exists")
+
+    configure_ghidra_diagnostics(GHIDRA_DEFAULT_DIAGNOSTIC_POLICY)
+    monitor = pyghidra.task_monitor()
+    imported: list[dict[str, object]] = []
+    with pyghidra.open_project(
+        requested_project_dir, project_name, create=True
+    ) as project:
+        with _active_task_monitor(monitor):
+            for row in inputs:
+                position = int(row["position"])
+                path = Path(row["path"])
+                # Starting the JVM may take long enough for mutable staged input
+                # to drift.  Recheck immediately before opening each object.
+                before = _validated_import_inputs(
+                    [path],
+                    [str(row["sha256"])],
+                    [str(row["executable_md5"])],
+                    [int(row["bytes"])],
+                )[0]
+                loaded_programs: list[dict[str, str]] = []
+
+                def _prepare_and_analyze(program) -> None:
+                    observed = {
+                        "name": str(program.getName()),
+                        "input_sha256": str(program.getExecutableSHA256()).lower(),
+                        "executable_md5": str(program.getExecutableMD5()).lower(),
+                        "language_id": str(program.getLanguageID()),
+                        "compiler_spec_id": str(
+                            program.getCompilerSpec().getCompilerSpecID()
+                        ),
+                    }
+                    expected = {
+                        "name": str(row["name"]),
+                        "input_sha256": str(row["sha256"]),
+                        "executable_md5": str(row["executable_md5"]),
+                        "language_id": language,
+                        "compiler_spec_id": compiler_spec,
+                    }
+                    for key, value in expected.items():
+                        if observed[key] != value:
+                            raise RuntimeError(
+                                f"fresh import Program {position} differs: {key}"
+                            )
+                    _configure_fid_build_analysis(program, analysis_policy)
+                    pyghidra.analyze(program, monitor)
+                    loaded_programs.append(observed)
+
+                loader = (
+                    pyghidra.program_loader()
+                    .project(project)
+                    .source(str(path))
+                    .language(language)
+                    .compiler(compiler_spec)
+                )
+                with loader.load() as loaded:
+                    loaded_items = list(loaded)
+                    if len(loaded_items) != 1:
+                        raise RuntimeError(
+                            f"fresh import object {position} yielded "
+                            f"{len(loaded_items)} load results"
+                        )
+                    loaded_items[0].apply(_prepare_and_analyze)
+                    if len(loaded_programs) != 1:
+                        raise RuntimeError(
+                            f"fresh import object {position} did not map to one Program"
+                        )
+                    loaded.save(monitor)
+                after = _validated_import_inputs(
+                    [path],
+                    [str(row["sha256"])],
+                    [str(row["executable_md5"])],
+                    [int(row["bytes"])],
+                )[0]
+                if before != after:
+                    raise RuntimeError(
+                        f"fresh import object {position} changed during analysis"
+                    )
+                imported.append(
+                    {
+                        "position": position,
+                        "name": row["name"],
+                        "path": str(path),
+                        "bytes": row["bytes"],
+                        "sha256": row["sha256"],
+                        "executable_md5": row["executable_md5"],
+                        "program": loaded_programs[0],
+                    }
+                )
+
+        programs = _program_domain_files(project)
+        if len(programs) != len(imported):
+            raise RuntimeError(
+                "fresh import Program count differs from the ordered object count"
+            )
+        by_name: dict[str, object] = {}
+        for program in programs:
+            name = str(program.getName())
+            if name in by_name:
+                raise RuntimeError(
+                    f"fresh import has an ambiguous Program name: {name}"
+                )
+            by_name[name] = program
+        if set(by_name) != {str(row["name"]) for row in imported}:
+            raise RuntimeError("fresh import Program names differ from staged objects")
+        for row in imported:
+            domain_file = by_name[str(row["name"])]
+            row["program"] = {
+                **dict(row["program"]),
+                "domain_path": str(domain_file.getPathname()),
+            }
+
+    if project_file.is_symlink() or not project_file.is_file():
+        raise RuntimeError("fresh import did not create a regular Ghidra project file")
+    if repository.is_symlink() or not repository.is_dir():
+        raise RuntimeError("fresh import did not create a regular Ghidra repository")
+    return {
+        "schema_version": "fidb-ghidra-fresh-analyzed-project/v1",
+        "status": "pass",
+        "project": {
+            "parent": str(requested_project_dir),
+            "name": project_name,
+        },
+        "language_id": language,
+        "compiler_spec_id": compiler_spec,
+        "analysis_policy_id": analysis_policy,
+        "object_count": len(imported),
+        "object_bytes": sum(int(row["bytes"]) for row in imported),
+        "program_count": len(programs),
+        "inputs": imported,
+    }
 
 
 def build_library_fidb(

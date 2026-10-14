@@ -22,10 +22,12 @@ from typing import Mapping, Sequence
 from urllib.parse import urlsplit
 
 from .cell_runner import CellRunResult
-from .coordinator import Coordinator, CoordinatorError, QueueConfig, WORKER_POOLS
+from .coordinator import Coordinator, CoordinatorError, FID_WORKER_POOLS, QueueConfig
 from .external_workers import load_external_toolchain, validate_registration
 from .queue_cli import (
     JOB_TIMING_SCHEMA,
+    QueueCliError,
+    _assert_loaded_queue_workload,
     _durably_publish,
     _result_document,
     _validate_cell_timing,
@@ -110,12 +112,12 @@ def load_credentials(path: str | Path) -> dict[str, WorkerCredential]:
         if (
             not isinstance(pools, list)
             or not pools
-            or any(pool not in WORKER_POOLS for pool in pools)
+            or any(pool not in FID_WORKER_POOLS for pool in pools)
             or len(set(pools)) != len(pools)
         ):
             raise ValueError(
                 f"worker credential {worker_id} pools must be unique values from "
-                f"{list(WORKER_POOLS)}"
+                f"{list(FID_WORKER_POOLS)}"
             )
         result[worker_id] = WorkerCredential(worker_id, digest, tuple(pools))
     return result
@@ -684,10 +686,21 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                 )
             document = self._body()
             credential = self._authenticate(document)
+            queue = None
+            if target.path in {
+                "/api/v1/worker/register",
+                "/api/v1/worker/claim",
+            }:
+                queue = QueueConfig.load(
+                    self.remote_server.config.queue_path,
+                    self.remote_server.config.project_root,
+                )
+                _assert_loaded_queue_workload(queue, "fid")
             if target.path != "/api/v1/worker/register":
                 with Coordinator(
                     self.remote_server.config.state_path,
                     self.remote_server.config.project_root,
+                    expected_workload="fid",
                 ) as coordinator:
                     coordinator.touch_worker(
                         credential.worker_id,
@@ -695,7 +708,7 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                         pools=credential.pools,
                         metadata={"last_operation": target.path.rsplit("/", 1)[-1]},
                     )
-            result = self._operation(target.path, document, credential)
+            result = self._operation(target.path, document, credential, queue=queue)
             self._response(HTTPStatus.OK, result)
         except RemoteApiError as error:
             self._error(error)
@@ -703,7 +716,7 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
             self._error(
                 RemoteApiError(HTTPStatus.CONFLICT, "lease-conflict", str(error))
             )
-        except (OSError, ValueError) as error:
+        except (OSError, QueueCliError, ValueError) as error:
             self._error(
                 RemoteApiError(HTTPStatus.CONFLICT, "operation-failed", str(error))
             )
@@ -721,6 +734,8 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
         path: str,
         document: dict[str, object],
         credential: WorkerCredential,
+        *,
+        queue: QueueConfig | None = None,
     ) -> dict[str, object]:
         config = self.remote_server.config
         if path == "/api/v1/worker/register":
@@ -748,7 +763,9 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     "worker is not authorized for the external toolchain pool",
                 )
             preflight = validate_registration(raw_preflight, definition)
-            with Coordinator(config.state_path, config.project_root) as coordinator:
+            with Coordinator(
+                config.state_path, config.project_root, expected_workload="fid"
+            ) as coordinator:
                 worker = coordinator.touch_worker(
                     credential.worker_id,
                     transport="remote-http",
@@ -769,10 +786,17 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     "pool-denied",
                     "worker is not authorized for this pool",
                 )
-            queue = QueueConfig.load(config.queue_path, config.project_root)
+            if queue is None:
+                raise RemoteApiError(
+                    HTTPStatus.CONFLICT,
+                    "operation-failed",
+                    "claim request lacks verified FID queue authority",
+                )
             schedule = queue.operations.schedule.evaluate()
             if not queue.armed:
-                with Coordinator(config.state_path, config.project_root) as coordinator:
+                with Coordinator(
+                    config.state_path, config.project_root, expected_workload="fid"
+                ) as coordinator:
                     pool_status = coordinator.pool_status(pool)
                 return {
                     "schema_version": REMOTE_API_SCHEMA,
@@ -783,7 +807,9 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     },
                     "pool": pool_status,
                 }
-            with Coordinator(config.state_path, config.project_root) as coordinator:
+            with Coordinator(
+                config.state_path, config.project_root, expected_workload="fid"
+            ) as coordinator:
                 block = (
                     coordinator.execution_block()
                     if queue.operations.schedule.finish_started_batch
@@ -864,6 +890,7 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                 lease = coordinator.claim(
                     credential.worker_id,
                     pool=pool,
+                    workload="fid",
                     batch_ids=tuple(claim_batches) if claim_batches else None,
                 )
                 if block is not None and lease is None:
@@ -880,7 +907,9 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
             try:
                 _staging(config, str(lease["job_id"]), int(lease["lease_generation"]))
             except Exception as error:
-                with Coordinator(config.state_path, config.project_root) as coordinator:
+                with Coordinator(
+                    config.state_path, config.project_root, expected_workload="fid"
+                ) as coordinator:
                     coordinator.fail(
                         str(lease["job_id"]),
                         str(lease["lease_token"]),
@@ -897,7 +926,9 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
 
         common = {"worker_id", "job_id", "lease_token", "lease_generation"}
         job_id, token, generation = _lease_fields(document)
-        with Coordinator(config.state_path, config.project_root) as coordinator:
+        with Coordinator(
+            config.state_path, config.project_root, expected_workload="fid"
+        ) as coordinator:
             durable_job = coordinator.get_job(job_id)
             if durable_job["leased_by"] != credential.worker_id:
                 raise RemoteApiError(

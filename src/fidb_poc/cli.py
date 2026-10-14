@@ -1393,6 +1393,10 @@ def main(argv: list[str] | None = None) -> int:
         from .queue_cli import main as queue_main
 
         return queue_main(tokens[1:])
+    if tokens and tokens[0] == "bsim-queue":
+        from .bsim_queue_cli import main as bsim_queue_main
+
+        return bsim_queue_main(tokens[1:])
     if tokens and tokens[0] == "api":
         from .local_api import main as api_main
 

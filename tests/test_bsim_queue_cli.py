@@ -1,0 +1,562 @@
+from __future__ import annotations
+
+import argparse
+from contextlib import nullcontext
+import io
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from fidb_poc import bsim_queue_cli, cli
+from fidb_poc.bsim_queue_cli import (
+    BSimQueueCliError,
+    WorkerAllocation,
+    _bsim_doctor,
+    _capture_command,
+    _capture_work_retention,
+    _portable_catalogue_entry,
+    _run_worker,
+    _validate_executor_code_identity,
+    parser,
+)
+from fidb_poc.bsim_evidence import sha256_file
+from fidb_poc.bsim_evidence import project_tree_snapshot
+
+
+class BSimQueueCliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        (self.root / "scripts").mkdir()
+        (self.root / "var").mkdir()
+        (self.root / "java/bin").mkdir(parents=True)
+        (self.root / "java/bin/java").write_text("", encoding="utf-8")
+        for relative in (
+            "queue.toml",
+            "manifest.json",
+            "plan.toml",
+            "allocation.json",
+            "seal.json",
+            "scripts/capture_bsim_objects.py",
+        ):
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def allocation(self) -> WorkerAllocation:
+        return WorkerAllocation(
+            receipt_path=self.root / "allocation.json",
+            receipt_sha256="a" * 64,
+            receipt={},
+            resolved_workers=10,
+            worker_ordinal=1,
+            chunk={
+                "chunk_id": "production-01-openssl",
+                "library_id": "openssl",
+                "workload_stratum_id": "c10-openssl",
+                "cell_count": 1,
+                "source_cell_ids": ["source-cell"],
+            },
+            batch_id="c10-openssl",
+            queue_path=self.root / "queue.toml",
+            queue_sha256="b" * 64,
+            manifest_path=self.root / "manifest.json",
+            manifest_sha256="c" * 64,
+            plan_path=self.root / "plan.toml",
+            plan_sha256="d" * 64,
+            plan={},
+            queued_cells=({},),
+            executor_code_identity={
+                "bsim_queue_cli_module": {
+                    "path": "src/fidb_poc/bsim_queue_cli.py",
+                    "bytes": 1,
+                    "sha256": "f" * 64,
+                }
+            },
+            capture_driver=self.root / "scripts/capture_bsim_objects.py",
+            capture_driver_sha256="e" * 64,
+            capture_timeout_seconds=60,
+            outer_timeout_seconds=120,
+            termination_grace_seconds=5,
+            runtime_root=self.root / "var/runtime",
+            production_root=self.root / "var/runtime/production",
+            prune_work_after_pass=True,
+        )
+
+    def test_run_parser_requires_allocation_chunk_and_worker_ordinal(self) -> None:
+        errors = io.StringIO()
+        with self.assertRaises(SystemExit), patch("sys.stderr", errors):
+            parser().parse_args(["run", "--worker-id", "worker-1"])
+        self.assertIn("--worker-ordinal", errors.getvalue())
+        self.assertIn("--worker-allocation", errors.getvalue())
+        self.assertIn("--chunk-id", errors.getvalue())
+
+    def test_start_block_uses_content_addressed_admission_path_by_default(self) -> None:
+        arguments = parser().parse_args(
+            [
+                "start-block",
+                "--batch",
+                "c10-openssl",
+                "--expected-sync-generation",
+                "2",
+                "--expected-active-jobs",
+                "2220",
+                "--arm-receipt",
+                "var/runtime/admissions/arm.json",
+            ]
+        )
+        self.assertIsNone(arguments.admission_receipt)
+
+    def test_capture_command_always_uses_h2_and_never_prunes_attempt_work(self) -> None:
+        command = _capture_command(
+            root=self.root,
+            allocation=self.allocation(),
+            lease={"job_id": "job-" + "1" * 64, "lease_generation": 1},
+            checked={
+                "cell_seal": self.root / "seal.json",
+                "object_inventory": {
+                    "inventory_sha256": "f" * 64,
+                    "object_count": 2,
+                    "object_bytes": 3,
+                },
+                "comparison_project": {"available": False},
+            },
+            capture_output=self.root / "var/capture",
+            java_home=self.root / "java",
+            java_tool_options="-Xmx4g",
+            vm_arguments=("-Dexample=true",),
+        )
+        self.assertIn("--h2-round-trip", command)
+        self.assertNotIn("--prune-work-after-pass", command)
+        self.assertEqual(command[1], str(self.root / "scripts/capture_bsim_objects.py"))
+        self.assertIn("--vm-arg=-Dexample=true", command)
+        project_name = command[command.index("--project-name") + 1]
+        self.assertEqual(project_name, "fresh_1111111111111111_g1")
+        self.assertNotIn("-", project_name)
+
+    def test_publication_retention_gate_rejects_pruned_or_legacy_work(self) -> None:
+        capture_output = self.root / "var/capture"
+        (capture_output / "work").mkdir(parents=True)
+        expected = {
+            "status": "retained-fid-retention-gates-pending",
+            "relative_path": "work",
+            "exists_after": True,
+        }
+        self.assertEqual(
+            _capture_work_retention({"work_cleanup": expected}, capture_output),
+            expected,
+        )
+        for invalid in (
+            {"status": "retained-diagnostic"},
+            {
+                "status": "pruned-after-pass",
+                "relative_path": "work",
+                "exists_after": False,
+            },
+        ):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(BSimQueueCliError, "work retention contract"),
+            ):
+                _capture_work_retention({"work_cleanup": invalid}, capture_output)
+        (capture_output / "work").rmdir()
+        with self.assertRaisesRegex(BSimQueueCliError, "unavailable or unsafe"):
+            _capture_work_retention({"work_cleanup": expected}, capture_output)
+
+    def test_retained_comparison_must_equal_plan_pinned_tree(self) -> None:
+        parent = self.root / "retained"
+        parent.mkdir()
+        (parent / "sample.gpr").write_bytes(b"project")
+        (parent / "sample.rep").mkdir()
+        (parent / "sample.rep/data.bin").write_bytes(b"repository")
+        snapshot = project_tree_snapshot(parent, "sample")
+        checked = {
+            "cell_seal": self.root / "seal.json",
+            "object_inventory": {
+                "inventory_sha256": "f" * 64,
+                "object_count": 2,
+                "object_bytes": 3,
+            },
+            "comparison_project": {
+                "available": True,
+                "source_project_parent": "retained",
+                "project_name": "sample",
+                "project_tree_snapshot": snapshot,
+                "project_tree_sha256": snapshot["sha256"],
+            },
+        }
+        arguments = dict(
+            root=self.root,
+            allocation=self.allocation(),
+            lease={"job_id": "job-" + "1" * 64, "lease_generation": 1},
+            checked=checked,
+            capture_output=self.root / "var/capture",
+            java_home=self.root / "java",
+            java_tool_options="-Xmx4g",
+            vm_arguments=(),
+        )
+        command = _capture_command(**arguments)
+        self.assertIn(snapshot["sha256"], command)
+
+        (parent / "sample.rep/data.bin").write_bytes(b"drift")
+        with self.assertRaisesRegex(BSimQueueCliError, "changed since plan"):
+            _capture_command(**arguments)
+
+    def test_top_level_cli_dispatches_bsim_queue(self) -> None:
+        with patch("fidb_poc.bsim_queue_cli.main", return_value=7) as target:
+            self.assertEqual(cli.main(["bsim-queue", "status"]), 7)
+        target.assert_called_once_with(["status"])
+
+    def test_executor_code_chain_is_exact_and_rehashed(self) -> None:
+        expected = {
+            "coordinator_module": "src/fidb_poc/coordinator.py",
+            "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
+            "plan_request_module": "src/fidb_poc/plan_request.py",
+            "bsim_queue_module": "src/fidb_poc/bsim_queue.py",
+            "bsim_queue_cli_module": "src/fidb_poc/bsim_queue_cli.py",
+            "bsim_admission_module": "src/fidb_poc/bsim_admission.py",
+            "bsim_preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
+            "evidence_module": "src/fidb_poc/bsim_evidence.py",
+            "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
+            "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
+            "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
+            "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
+            "queue_service_module": "src/fidb_poc/queue_cli.py",
+            "operations_policy_module": "src/fidb_poc/operations_policy.py",
+            "pipeline_module": "src/fidb_poc/pipeline.py",
+            "validation_analysis_module": "src/fidb_poc/validation_analysis.py",
+        }
+        execution = {}
+        for index, (key, relative) in enumerate(expected.items(), start=1):
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"module {index}\n", encoding="utf-8")
+            execution[key] = relative
+            execution[f"{key}_sha256"] = sha256_file(path)
+
+        identities = _validate_executor_code_identity(self.root, execution)
+        self.assertEqual(set(identities), set(expected))
+        self.assertEqual(
+            identities["collision_index_module"]["path"],
+            "src/fidb_poc/bsim_collision_index.py",
+        )
+
+        (self.root / expected["plan_request_module"]).write_text(
+            "drift\n", encoding="utf-8"
+        )
+        with self.assertRaisesRegex(BSimQueueCliError, "plan_request_module differs"):
+            _validate_executor_code_identity(self.root, execution)
+
+    def test_portable_catalogue_entry_is_deterministic_and_separates_provenance(
+        self,
+    ) -> None:
+        core = {
+            "schema_version": "fidb-bsim-portable-catalogue-entry/v1",
+            "status": "pass",
+            "source_cell_id": "cell-one",
+            "bundle": {
+                "relative_path": "objects/bsim-signatures.tar.zst",
+                "bytes": 12,
+                "sha256": "a" * 64,
+                "content_sha256": "b" * 64,
+            },
+            "provenance_receipt": {
+                "relative_path": "provenance/capture-pass-before-cleanup.json",
+                "bytes": 34,
+                "sha256": "c" * 64,
+            },
+        }
+        first = _portable_catalogue_entry(core)
+        second = _portable_catalogue_entry(dict(reversed(list(core.items()))))
+        self.assertEqual(first, second)
+        self.assertNotEqual(
+            first["bundle"]["relative_path"],
+            first["provenance_receipt"]["relative_path"],
+        )
+        self.assertNotEqual(
+            first["bundle"]["sha256"], first["provenance_receipt"]["sha256"]
+        )
+        self.assertEqual(len(first["entry_sha256"]), 64)
+        with self.assertRaisesRegex(BSimQueueCliError, "own digest"):
+            _portable_catalogue_entry(first)
+
+    def test_bsim_worker_service_is_typed_guarded_and_retains_evidence(self) -> None:
+        service = (
+            Path(__file__).resolve().parents[1] / "operations/fidb-bsim-worker@.service"
+        ).read_text(encoding="utf-8")
+        self.assertIn("fidb-poc bsim-queue run", service)
+        for argument in (
+            "--worker-ordinal %i",
+            "--worker-allocation ${FIDB_BSIM_WORKER_ALLOCATION}",
+            "--chunk-id ${FIDB_BSIM_CHUNK_ID}",
+            "--use-synced-queue",
+        ):
+            self.assertIn(argument, service)
+        self.assertNotIn("fidb-poc queue run", service)
+        self.assertNotIn("--prune-work-after-pass", service)
+
+    def test_doctor_services_fail_closed_before_generic_fid_inspection(self) -> None:
+        arguments = argparse.Namespace(services=True)
+        with (
+            patch("fidb_poc.bsim_queue_cli._paths") as paths,
+            self.assertRaisesRegex(BSimQueueCliError, "fidb-bsim-worker"),
+        ):
+            _bsim_doctor(arguments)
+        paths.assert_not_called()
+
+    def test_worker_claim_is_typed_and_stops_after_one_cell(self) -> None:
+        allocation = self.allocation()
+        config = SimpleNamespace(
+            armed=True,
+            name="bsim-test",
+            source_path=self.root / "queue.toml",
+            lease_seconds=60,
+            poll_seconds=1,
+        )
+        block = {
+            "active": True,
+            "batch_id": "c10-openssl",
+            "claim_batch_ids": ["c10-openssl"],
+        }
+
+        class FakeCoordinator:
+            def __init__(self) -> None:
+                self.claims = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_error):
+                return None
+
+            def status(self):
+                return {
+                    "config_name": config.name,
+                    "config_path": str(config.source_path),
+                    "armed": True,
+                }
+
+            def execution_block(self):
+                return block
+
+            def claim(self, worker_id, *, pool, workload, batch_id):
+                self.claims += 1
+                self.pool = pool
+                self.workload = workload
+                self.batch_id = batch_id
+                return {"job_id": "job-" + "1" * 64}
+
+            def finish_active_block_if_drained(self, *, actor, expected_complete=None):
+                return False
+
+        fake = FakeCoordinator()
+        arguments = argparse.Namespace(
+            project_root=self.root,
+            state=Path("state.sqlite3"),
+            queue=Path("queue.toml"),
+            worker_id="worker-1",
+            worker_ordinal=1,
+            worker_allocation=Path("allocation.json"),
+            chunk_id="production-01-openssl",
+            once=True,
+            use_synced_queue=True,
+            java_home=self.root / "java",
+            java_tool_options="-Xmx4g",
+            vm_arg=[],
+        )
+        with (
+            patch("fidb_poc.bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED", True),
+            patch(
+                "fidb_poc.bsim_queue_cli._paths",
+                return_value=(
+                    self.root,
+                    self.root / "state.sqlite3",
+                    self.root / "queue.toml",
+                ),
+            ),
+            patch("fidb_poc.bsim_queue_cli._existing_state"),
+            patch("fidb_poc.bsim_queue_cli.QueueConfig.load", return_value=config),
+            patch("fidb_poc.bsim_queue_cli.Coordinator", return_value=fake),
+            patch(
+                "fidb_poc.bsim_queue_cli._validate_worker_allocation",
+                return_value=allocation,
+            ),
+            patch(
+                "fidb_poc.bsim_queue_cli._bind_worker_admission",
+                return_value=allocation,
+            ),
+            patch("fidb_poc.bsim_queue_cli.prepare_bsim_preflight_authority"),
+            patch(
+                "fidb_poc.bsim_queue_cli._worker_slot_lock",
+                return_value=nullcontext(),
+            ),
+            patch("fidb_poc.bsim_queue_cli._execute_claim", return_value=True),
+        ):
+            self.assertEqual(_run_worker(arguments), 0)
+        self.assertEqual(fake.claims, 1)
+        self.assertEqual(fake.pool, "bsim-local")
+        self.assertEqual(fake.workload, "bsim")
+        self.assertEqual(fake.batch_id, "c10-openssl")
+
+    def test_production_execution_uses_guarded_admission_instead_of_global_switch(
+        self,
+    ) -> None:
+        self.assertTrue(bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED)
+        self.assertIsNone(bsim_queue_cli.PRODUCTION_EXECUTION_BLOCKER)
+
+    def test_executor_pin_drift_stops_worker_before_any_claim(self) -> None:
+        config = SimpleNamespace(
+            armed=True,
+            name="bsim-test",
+            source_path=self.root / "queue.toml",
+        )
+
+        class NoClaimCoordinator:
+            claimed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_error):
+                return None
+
+            def status(self):
+                return {
+                    "config_name": config.name,
+                    "config_path": str(config.source_path),
+                    "armed": True,
+                }
+
+            def execution_block(self):
+                return {
+                    "active": True,
+                    "batch_id": "c10-openssl",
+                    "claim_batch_ids": ["c10-openssl"],
+                }
+
+            def claim(self, *_args, **_kwargs):
+                self.claimed = True
+                raise AssertionError("claim crossed a failed code-identity gate")
+
+        fake = NoClaimCoordinator()
+        arguments = argparse.Namespace(
+            project_root=self.root,
+            state=Path("state.sqlite3"),
+            queue=Path("queue.toml"),
+            worker_id="worker-1",
+            worker_ordinal=1,
+            worker_allocation=Path("allocation.json"),
+            chunk_id="production-01-openssl",
+            once=True,
+            use_synced_queue=True,
+            java_home=self.root / "java",
+            java_tool_options=None,
+            vm_arg=[],
+        )
+        with (
+            patch("fidb_poc.bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED", True),
+            patch(
+                "fidb_poc.bsim_queue_cli._paths",
+                return_value=(
+                    self.root,
+                    self.root / "state.sqlite3",
+                    self.root / "queue.toml",
+                ),
+            ),
+            patch("fidb_poc.bsim_queue_cli._existing_state"),
+            patch("fidb_poc.bsim_queue_cli.QueueConfig.load", return_value=config),
+            patch("fidb_poc.bsim_queue_cli.Coordinator", return_value=fake),
+            patch(
+                "fidb_poc.bsim_queue_cli._validate_worker_allocation",
+                side_effect=BSimQueueCliError(
+                    "plan_request_module differs from generated authority"
+                ),
+            ),
+            self.assertRaisesRegex(BSimQueueCliError, "plan_request_module differs"),
+        ):
+            _run_worker(arguments)
+        self.assertFalse(fake.claimed)
+
+    def test_disabled_production_rejects_all_forward_requeue_and_recovery_commands(
+        self,
+    ) -> None:
+        commands = (
+            ("resume",),
+            (
+                "reconfigure-runtime",
+                "--expected-sync-generation",
+                "1",
+                "--expected-active-jobs",
+                "1",
+                "--reason",
+                "test",
+            ),
+            (
+                "requeue-failed",
+                "--batch",
+                "c10-openssl",
+                "--expected-count",
+                "1",
+                "--reason",
+                "test",
+            ),
+            (
+                "requeue-interrupted",
+                "--batch",
+                "c10-openssl",
+                "--expected-count",
+                "1",
+                "--reason",
+                "test",
+            ),
+            (
+                "requeue-interrupted-set",
+                "--scope",
+                "c10-openssl=1",
+                "--reason",
+                "test",
+            ),
+        )
+        for command in commands:
+            with self.subTest(command=command[0]):
+                errors = io.StringIO()
+                with (
+                    patch("fidb_poc.bsim_queue_cli.Coordinator") as coordinator,
+                    patch("fidb_poc.bsim_queue_cli._existing_state") as state,
+                    patch("sys.stderr", errors),
+                ):
+                    self.assertEqual(bsim_queue_cli.main(command), 1)
+                coordinator.assert_not_called()
+                state.assert_not_called()
+                self.assertIn("recovery mutations require", errors.getvalue())
+
+    def test_disabled_production_keeps_pause_and_disarm_available(self) -> None:
+        with patch("fidb_poc.bsim_queue_cli._pause", return_value=17) as pause:
+            self.assertEqual(bsim_queue_cli.main(("pause",)), 17)
+        pause.assert_called_once()
+
+        arguments = (
+            "disarm-for-recovery",
+            "--expected-sync-generation",
+            "1",
+            "--expected-active-jobs",
+            "1",
+            "--expected-live-jobs",
+            "0",
+            "--reason",
+            "safe stop",
+        )
+        with patch(
+            "fidb_poc.bsim_queue_cli._disarm_for_recovery", return_value=19
+        ) as disarm:
+            self.assertEqual(bsim_queue_cli.main(arguments), 19)
+        disarm.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

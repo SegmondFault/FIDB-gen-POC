@@ -8,12 +8,15 @@ from pathlib import Path
 from unittest import mock
 
 from fidb_poc.coordinator import (
+    BSIM_WORKER_POOLS,
     Coordinator,
     CoordinatorError,
+    FID_WORKER_POOLS,
     LeaseConflictError,
     QueueConfig,
     load_queue_config,
     worker_pool_accepts_cell,
+    worker_workload_accepts_cell,
 )
 from fidb_poc.host_capacity import GIB, HostCapacity
 
@@ -42,6 +45,35 @@ class CoordinatorTests(unittest.TestCase):
 
         with Coordinator(self.database, initialize_schema=False) as coordinator:
             self.assertEqual(coordinator.status()["sync_generation"], 0)
+
+    def test_typed_coordinator_rejects_foreign_legacy_bsim_ledger(self):
+        connection = sqlite3.connect(self.database)
+        try:
+            connection.execute("CREATE TABLE campaign (schema_version TEXT NOT NULL)")
+            connection.execute(
+                "INSERT INTO campaign (schema_version) VALUES (?)",
+                ("fidb-bsim-work-ledger/v1",),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(
+            CoordinatorError, "not a compatible coordinator ledger"
+        ):
+            Coordinator(self.database, expected_workload="bsim")
+
+        connection = sqlite3.connect(self.database)
+        try:
+            tables = {
+                str(row[0])
+                for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+        finally:
+            connection.close()
+        self.assertEqual(tables, {"campaign"})
 
     def test_runtime_transaction_waits_for_transient_writer_contention(self):
         with Coordinator(self.database):
@@ -605,6 +637,28 @@ matrices = ["tier0-uclibc-powerpc"]
                 ["batch.admitted", "batch.drained", "batch.admitted"],
             )
 
+    def test_explicit_block_expectation_rejects_before_admission(self):
+        path = self.write_queue(
+            batches=(
+                ("batch-mirai", "mirai", "plans/mirai-baseline.toml"),
+                ("batch-bzip2", "bzip2", "plans/bzip2-native.toml"),
+            )
+        )
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            events_before = coordinator.events()
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from explicit admission"
+            ):
+                coordinator.start_next_block(
+                    "manual-wrong",
+                    scheduled=False,
+                    expected_batch_id="batch-bzip2",
+                    now=20,
+                )
+            self.assertFalse(coordinator.execution_block()["active"])
+            self.assertEqual(coordinator.events(), events_before)
+
     def test_chaining_schedule_admits_next_batch_after_durable_drain(self):
         path = self.write_queue(
             batches=(
@@ -704,9 +758,7 @@ matrices = ["tier0-uclibc-powerpc"]
             coordinator.start_next_block(
                 "manual:completed-frontier", scheduled=False, now=20
             )
-            primary = coordinator.claim(
-                "primary-worker", batch_id="batch-one", now=21
-            )
+            primary = coordinator.claim("primary-worker", batch_id="batch-one", now=21)
             coordinator.admit_lookahead_block(
                 "manual:completed-frontier:lookahead",
                 minimum_idle_slots=1,
@@ -959,6 +1011,365 @@ matrices = ["tier0-uclibc-powerpc"]
             )
         )
 
+    def test_bsim_pool_accepts_only_typed_sealed_object_cells(self):
+        bsim = {
+            "kind": "bsim-sealed",
+            "routing": {
+                "executor": "bsim-local",
+                "worker_pool": "bsim-local",
+            },
+        }
+        self.assertTrue(worker_pool_accepts_cell("bsim-local", bsim))
+        self.assertFalse(worker_pool_accepts_cell("library-local", bsim))
+        self.assertFalse(
+            worker_pool_accepts_cell(
+                "bsim-local",
+                {
+                    "kind": "native",
+                    "routing": {
+                        "executor": "native-local",
+                        "worker_pool": "library-local",
+                    },
+                },
+            )
+        )
+        self.assertFalse(
+            worker_pool_accepts_cell(
+                "bsim-local",
+                {
+                    "kind": "bsim-sealed",
+                    "routing": {"executor": "bsim-local"},
+                },
+            )
+        )
+
+    def test_fid_and_bsim_workload_predicates_are_disjoint(self):
+        fid = {
+            "kind": "malware",
+            "routing": {"executor": "qemu"},
+        }
+        bsim = {
+            "kind": "bsim-sealed",
+            "routing": {
+                "executor": "bsim-local",
+                "worker_pool": "bsim-local",
+            },
+        }
+        self.assertEqual(FID_WORKER_POOLS, ("library-local", "macos-native"))
+        self.assertEqual(BSIM_WORKER_POOLS, ("bsim-local",))
+        self.assertTrue(worker_workload_accepts_cell("fid", fid))
+        self.assertFalse(worker_workload_accepts_cell("bsim", fid))
+        self.assertTrue(
+            worker_workload_accepts_cell(
+                "fid",
+                {
+                    "kind": "native",
+                    "routing": {"executor": "native-local"},
+                },
+            )
+        )
+        self.assertTrue(worker_workload_accepts_cell("bsim", bsim))
+        self.assertFalse(worker_workload_accepts_cell("fid", bsim))
+        self.assertFalse(worker_workload_accepts_cell("unknown", fid))
+
+    def test_claim_workload_fence_prevents_fid_worker_leasing_bsim_cell(self):
+        plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-bsim-cell",
+            "plan_digest": "b" * 64,
+            "matrices": [{"id": "c10-openssl", "kind": "bsim-sealed"}],
+            "cells": [
+                {
+                    "id": "sealed-cell",
+                    "matrix": "c10-openssl",
+                    "kind": "bsim-sealed",
+                    "status": "planned",
+                    "routing": {
+                        "executor": "bsim-local",
+                        "worker_pool": "bsim-local",
+                    },
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "sealed-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+
+        def resolve_bsim(*_args, **_kwargs):
+            return plan
+
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(), now=10, plan_resolver=resolve_bsim)
+            self.assertIsNone(
+                coordinator.claim("ordinary-worker", workload="fid", now=20)
+            )
+            self.assertEqual(coordinator.status()["counts"]["queued"], 1)
+            self.assertEqual(coordinator.snapshot()["attempts"], [])
+
+            lease = coordinator.claim(
+                "bsim-worker",
+                pool="bsim-local",
+                workload="bsim",
+                now=21,
+            )
+            self.assertIsNotNone(lease)
+            assert lease is not None
+            self.assertEqual(lease["cell"]["kind"], "bsim-sealed")
+            identity = coordinator.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(identity), ("bsim", "sync"))
+
+    def test_sync_rejects_mixed_fid_and_bsim_cells_before_state_change(self):
+        plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "mixed-workload-plan",
+            "plan_digest": "d" * 64,
+            "matrices": [
+                {"id": "ordinary", "kind": "native"},
+                {"id": "signatures", "kind": "bsim-sealed"},
+            ],
+            "cells": [
+                {
+                    "id": "a-fid-cell",
+                    "matrix": "ordinary",
+                    "kind": "native",
+                    "status": "planned",
+                    "routing": {"executor": "native-local"},
+                },
+                {
+                    "id": "z-bsim-cell",
+                    "matrix": "signatures",
+                    "kind": "bsim-sealed",
+                    "status": "planned",
+                    "routing": {
+                        "executor": "bsim-local",
+                        "worker_pool": "bsim-local",
+                    },
+                },
+            ],
+            "queue_preview": [
+                {
+                    "position": index,
+                    "base_cell": cell_id,
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+                for index, cell_id in enumerate(("a-fid-cell", "z-bsim-cell"), start=1)
+            ],
+        }
+
+        with Coordinator(self.database) as coordinator:
+            with self.assertRaisesRegex(CoordinatorError, "cannot mix FID and BSim"):
+                coordinator.sync(
+                    self.config(),
+                    now=10,
+                    plan_resolver=lambda *_args, **_kwargs: plan,
+                )
+            self.assertEqual(coordinator.status()["sync_generation"], 0)
+            self.assertEqual(sum(coordinator.status()["counts"].values()), 0)
+            identity = coordinator.connection.execute(
+                "SELECT workload FROM coordinator_workload_identity"
+            ).fetchone()
+            self.assertIsNone(identity)
+
+    def test_workload_identity_migrates_legacy_fid_ledger_once(self):
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(), now=10)
+        connection = sqlite3.connect(self.database)
+        try:
+            connection.execute("DROP TABLE coordinator_workload_identity")
+            connection.commit()
+        finally:
+            connection.close()
+
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            identity = coordinator.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(identity), ("fid", "legacy-inference"))
+
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            identity = coordinator.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(identity), ("fid", "legacy-inference"))
+
+    def test_runtime_worker_requires_one_time_durable_workload_migration(self):
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(), now=10)
+        connection = sqlite3.connect(self.database)
+        try:
+            connection.execute("DROP TABLE coordinator_workload_identity")
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(CoordinatorError, "no durable workload identity"):
+            Coordinator(
+                self.database,
+                initialize_schema=False,
+                expected_workload="fid",
+                require_durable_workload_identity=True,
+            )
+
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            identity = coordinator.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(identity), ("fid", "legacy-inference"))
+
+        with Coordinator(
+            self.database,
+            initialize_schema=False,
+            expected_workload="fid",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            self.assertEqual(coordinator.status()["sync_generation"], 1)
+
+    def test_durable_workload_identity_is_immutable(self):
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            coordinator.sync(self.config(), now=10)
+            with self.assertRaisesRegex(
+                sqlite3.IntegrityError, "workload identity is immutable"
+            ):
+                coordinator.connection.execute(
+                    "UPDATE coordinator_workload_identity SET workload = 'bsim' "
+                    "WHERE singleton = 1"
+                )
+
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            identity = coordinator.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(identity), ("fid", "sync"))
+
+    def test_cross_workload_resync_is_rejected_atomically(self):
+        bsim_plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-bsim-cell",
+            "plan_digest": "e" * 64,
+            "matrices": [{"id": "signatures", "kind": "bsim-sealed"}],
+            "cells": [
+                {
+                    "id": "sealed-cell",
+                    "matrix": "signatures",
+                    "kind": "bsim-sealed",
+                    "status": "planned",
+                    "routing": {
+                        "executor": "bsim-local",
+                        "worker_pool": "bsim-local",
+                    },
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "sealed-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(), now=10)
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from coordinator ledger identity"
+            ):
+                coordinator.sync(
+                    self.config(),
+                    now=20,
+                    plan_resolver=lambda *_args, **_kwargs: bsim_plan,
+                )
+            after = coordinator.snapshot()
+
+        self.assertEqual(after, before)
+
+    def test_open_fid_coordinator_rechecks_identity_before_mutation(self):
+        bsim_plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-bsim-cell",
+            "plan_digest": "f" * 64,
+            "matrices": [{"id": "signatures", "kind": "bsim-sealed"}],
+            "cells": [
+                {
+                    "id": "sealed-cell",
+                    "matrix": "signatures",
+                    "kind": "bsim-sealed",
+                    "status": "planned",
+                    "routing": {
+                        "executor": "bsim-local",
+                        "worker_pool": "bsim-local",
+                    },
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "sealed-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+
+        fid = Coordinator(self.database, expected_workload="fid")
+        bsim = Coordinator(self.database, expected_workload="bsim")
+        try:
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from required coordinator workload"
+            ):
+                fid.sync(
+                    self.config(),
+                    now=9,
+                    plan_resolver=lambda *_args, **_kwargs: bsim_plan,
+                )
+            self.assertEqual(fid.status()["sync_generation"], 0)
+            bsim.sync(
+                self.config(),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: bsim_plan,
+            )
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from required workload"
+            ):
+                fid.status()
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from required workload"
+            ):
+                fid.pause("must not cross workload boundary", now=20)
+            self.assertFalse(bsim.status()["paused"])
+        finally:
+            bsim.close()
+            fid.close()
+
+    def test_pristine_coordinator_can_bind_fid_workload_on_retry(self):
+        with Coordinator(self.database) as coordinator:
+            self.assertEqual(coordinator.status()["sync_generation"], 0)
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            coordinator.sync(self.config(), now=10)
+            identity = coordinator.connection.execute(
+                "SELECT workload FROM coordinator_workload_identity "
+                "WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(identity["workload"], "fid")
+
     def test_unknown_worker_pool_fails_without_mutating_jobs(self):
         path = self.write_mixed_pool_queue()
         with Coordinator(self.database) as coordinator:
@@ -991,11 +1402,16 @@ matrices = ["tier0-uclibc-powerpc"]
 
         with Coordinator(self.database) as reopened:
             snapshot = reopened.snapshot()
+            identity = reopened.connection.execute(
+                "SELECT workload, established_from "
+                "FROM coordinator_workload_identity WHERE singleton = 1"
+            ).fetchone()
 
         self.assertEqual(registered["registered_at"], "1970-01-01T00:00:10+00:00")
         self.assertEqual(heartbeat["last_seen_at"], "1970-01-01T00:00:20+00:00")
         self.assertEqual(heartbeat["metadata"]["last_operation"], "renew")
         self.assertEqual(len(snapshot["workers"]), 1)
+        self.assertEqual(tuple(identity), ("fid", "worker-registration"))
         self.assertNotIn("token", json.dumps(snapshot["workers"]))
         self.assertEqual(
             len(
@@ -1035,6 +1451,48 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(bounded["attempts_total"], 2)
             self.assertTrue(bounded["attempts_truncated"])
             self.assertEqual(bounded["attempts"][0]["attempt_number"], 2)
+
+    def test_expected_expired_recovery_count_rejects_before_mutation(self):
+        path = self.write_queue(
+            batches=(("batch-mirai", "mirai baseline", "plans/mirai-baseline.toml"),),
+            lease_seconds=10,
+            max_attempts=2,
+        )
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            lease = coordinator.claim("worker-one", now=100)
+            before = coordinator.snapshot()
+
+            with self.assertRaisesRegex(
+                CoordinatorError, "recovery count differs from expectation"
+            ):
+                coordinator.recover_expired(now=111, expected_count=2)
+
+            after = coordinator.snapshot()
+            self.assertEqual(after, before)
+            self.assertEqual(coordinator.get_job(lease["job_id"])["state"], "leased")
+            self.assertEqual(coordinator.recover_expired(now=111, expected_count=1), 1)
+
+    def test_expired_recovery_pauses_atomically_before_requeue(self):
+        path = self.write_queue(lease_seconds=10)
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            lease = coordinator.claim("worker-one", now=100)
+            self.assertIsNotNone(lease)
+            self.assertEqual(
+                coordinator.recover_expired(
+                    now=111,
+                    expected_count=1,
+                    pause_reason="BSim expiry stop",
+                ),
+                1,
+            )
+            self.assertTrue(coordinator.status()["paused"])
+            self.assertIsNone(coordinator.claim("worker-two", now=112))
+            events = coordinator.events()
+            paused = [row for row in events if row["event_type"] == "queue.paused"]
+            self.assertEqual(1, len(paused))
+            self.assertTrue(paused[0]["payload"]["atomic_with_expired_recovery"])
 
     def test_retry_backoff_is_durable_exponential_and_capped(self):
         path = self.write_queue(
@@ -1138,6 +1596,82 @@ matrices = ["tier0-uclibc-powerpc"]
         self.assertEqual(len(circuit_events), 1)
         self.assertEqual(circuit_events[0]["payload"]["failure_count"], 3)
         self.assertEqual(circuit_events[0]["payload"]["threshold"], 3)
+
+    def test_success_only_drain_requires_exact_complete_population(self):
+        plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-cell-plan",
+            "plan_digest": "e" * 64,
+            "matrices": [{"id": "one", "kind": "native"}],
+            "cells": [
+                {
+                    "id": "one-cell",
+                    "matrix": "one",
+                    "kind": "native",
+                    "status": "planned",
+                    "blockers": [],
+                    "routing": {"executor": "native-local"},
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "one-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(
+                self.config(),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+            )
+            block = coordinator.start_next_block(
+                "success-only", scheduled=False, now=11
+            )
+            lease = coordinator.claim("worker", batch_id=block["batch_id"], now=12)
+            coordinator.complete(
+                lease["job_id"],
+                lease["lease_token"],
+                lease["lease_generation"],
+                now=13,
+            )
+            self.assertFalse(
+                coordinator.finish_active_block_if_drained(expected_complete=2, now=14)
+            )
+            self.assertTrue(coordinator.execution_block()["active"])
+            self.assertTrue(
+                coordinator.finish_active_block_if_drained(expected_complete=1, now=15)
+            )
+            self.assertFalse(coordinator.execution_block()["active"])
+
+    def test_worker_failure_can_pause_atomically_before_another_claim(self):
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(), now=10)
+            lease = coordinator.claim("worker-one", now=20)
+            self.assertIsNotNone(lease)
+            coordinator.fail(
+                lease["job_id"],
+                lease["lease_token"],
+                lease["lease_generation"],
+                "capture failed",
+                retryable=True,
+                failure_class="bsim:test",
+                pause_reason="BSim stop on first failure",
+                now=21,
+            )
+            self.assertTrue(coordinator.status()["paused"])
+            self.assertIsNone(coordinator.claim("worker-two", now=22))
+            paused = [
+                row
+                for row in coordinator.events()
+                if row["event_type"] == "queue.paused"
+            ]
+            self.assertEqual(1, len(paused))
+            self.assertTrue(paused[0]["payload"]["atomic_with_job_failure"])
 
     def test_authority_failure_circuit_breaker_groups_normalized_classes(self):
         path = self.write_queue(

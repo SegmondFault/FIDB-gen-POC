@@ -1,0 +1,67 @@
+schema_version = "fidb-bsim-capture-canary/v1"
+id = "zlib-1.3.2-linux-x86-64-gcc13-o2-2026-10-08"
+status = "pass-single-lane-not-production-admission"
+executed_on = "2026-10-08"
+
+[authority]
+plan = "bsim/backfill-c53-v1.toml"
+executed_plan_sha256 = "d42f4e96a02d4388fca96841db58a298b32be4565dfea485196c80e38ad3780a"
+source_population_sha256 = "a72c136ed70e1d18e7f0288e50bf8a906740b2879e96fdc666c53781a73b944a"
+source_cell_identity = "zlib@1.3.2:linux-x86-64-gcc-13:baseline_o2"
+source_cell_seal_sha256 = "d46e251e9949d22e9c5ab5134019b980c50448bc6556b4e497313f14a51f55bf"
+source_project_tree_sha256 = "0f7dfa4b8a01a6edeae54d844c731d4b3b62d82cebf9b69e38305150bf24980b"
+ghidra_runtime_manifest_sha256 = "ef835a147157030c8d7c0bf2241f736874f6a7a84d1e5d74e889aefc9f53d173"
+
+[implementation]
+semantic_normalizer_and_reconciler_sha256 = "c8547555390330f1a6c62fc08acf5505015ae4563ee7be8247cf3d9b63de02b0"
+program_inventory_exporter_sha256 = "37ec7a77795065d77702b5b914ae211e363e60f22e13e95520d8922fbfd072bc"
+capture_driver_sha256 = "7d27beb6b2d366d73a65cee64d8347ec74473f52b6f3284ebb4319ded8e1ce96"
+catalogue_builder_sha256 = "2a2521bc33c934a83015e96ce5678e0f9409f3fb268c40e4933e825667a46e21"
+
+[result]
+semantic_sha256 = "4f1d281e8110a6dc83a48a95cc60f2df6f97367f75322c84af5c9c95715b123b"
+fresh_exports_compared = 2
+source_bound_exports = 2
+programs_expected = 15
+programs_vectorized = 15
+programs_zero_signature = 0
+functions_total = 209
+functions_statically_eligible = 131
+signatures_emitted = 131
+unique_vectors = 122
+callgraph_edges = 237
+function_errors = 0
+vector_hash_conflicts = 0
+source_project_unchanged = true
+h2_round_trip = "pass-15-programs-131-signatures-semantic-exact"
+
+[[result.receipts]]
+path = "var/diagnostics/bsim-capture-canary-zlib-20261008-08/capture-result.json"
+sha256 = "523692c4ac4e42021b5a7f1e8e381350c6d4c4f0f651235322817649a5500b36"
+cell_bound = true
+h2_round_trip = false
+bundle_bytes = 53030
+
+[[result.receipts]]
+path = "var/diagnostics/bsim-capture-canary-zlib-20261008-09/capture-result.json"
+sha256 = "cead841718833668d0dc7b90e1f5ea9a023ebd6b427261294b75226380c0da00"
+cell_bound = true
+h2_round_trip = true
+bundle_bytes = 53029
+
+[catalogue_canary]
+path = "var/diagnostics/bsim-capture-canary-zlib-20261008-09/evidence-catalogue.sqlite3"
+sha256 = "e4db35af2807564b1e390275e09cd1eb5a618709b36f55634b557f11de4a0dca"
+source_cells = 1
+assets = 1
+programs = 15
+foreign_key_check = "pass"
+integrity_check = "pass"
+
+[limits]
+scope = "one ELF x86-64 GCC13 O2 archive-object cell"
+raw_xml_bytes_are_repeatable = false
+raw_xml_difference = "copied-project repository path is retained by official XML"
+semantic_repeatability = "pass for this frozen project and profile"
+production_admission = false
+remaining = "stratified lane, policy, format, size and known-tail canaries plus resource envelopes"

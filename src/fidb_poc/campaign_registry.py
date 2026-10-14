@@ -23,6 +23,7 @@ from typing import Mapping, Sequence
 from .coordinator import Coordinator
 from .coordinator_config import QueueConfig
 from .priority_schedule import load_priority_overlay
+from .queue_cli import QueueCliError, _assert_loaded_queue_workload
 
 REGISTRY_SCHEMA = "fidb-campaign-registry/v1"
 SELECTION_SCHEMA = "fidb-campaign-selection/v1"
@@ -336,7 +337,12 @@ def _read_ledger_status(
 ) -> dict[str, object] | None:
     if not binding.ledger_path.is_file():
         return None
-    with Coordinator(binding.ledger_path, registry.root) as coordinator:
+    with Coordinator(
+        binding.ledger_path,
+        registry.root,
+        initialize_schema=False,
+        expected_workload="fid",
+    ) as coordinator:
         return coordinator.status()
 
 
@@ -470,6 +476,10 @@ def select_campaign(
                 f"campaign is not selectable: {target.id} ({target.state})"
             )
         target_queue = QueueConfig.load(target.queue_path, registry.root)
+        try:
+            _assert_loaded_queue_workload(target_queue, "fid")
+        except QueueCliError as error:
+            raise ValueError(str(error)) from error
         if target_queue.armed:
             raise ValueError(
                 f"target campaign queue must be disarmed before selection: {target.id}"

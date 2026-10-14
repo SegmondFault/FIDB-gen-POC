@@ -1,0 +1,150 @@
+schema_version = "fidb-bsim-workload-dispatch/v1"
+id = "c10-portable-signature-generation-v1"
+state = "approved-requires-fresh-h2-stratum-qualification"
+created_on = "2026-10-12"
+host = "reference-host"
+selection = "exact-library-version-and-frozen-program-count-range"
+unknown_workload_action = "block"
+mixed_chunk_action = "block"
+
+[decision]
+outer_workers = 10
+hard_max_workers = 10
+reason = "Ten workers is the common fully passing measured setting for the small, medium, and large diagnostics. Each exact C10 stratum additionally requires a fresh H2-qualified canary through the successor scheduled path."
+
+[jvm]
+active_processor_count = 4
+expected_ghidra_shared_pool_threads = 5
+outer_worker_unit = "one-independent-cell-capture-process"
+
+[limits]
+reserve_logical_cpus = 4
+reserve_memory_gib = 12
+minimum_worker_rss_mib = 2048
+observed_rss_safety_factor = 2.0
+minimum_free_disk_gib = 200
+maximum_load_per_logical_cpu = 1.0
+maximum_start_temperature_c = 90.0
+require_temperature_sensor = true
+resolution_max_age_seconds = 300
+max_active_chunks = 1
+
+[[benchmark]]
+id = "small-single-program-startup-dominated"
+policy = "bsim/worker-scaling-v1.toml"
+policy_sha256 = "b6345a4b295839324f8aa59fcac51968824eb5918e2b59228637585f86d58346"
+result = "var/diagnostics/bsim-capture-concurrency-20261008-v1/benchmark-result.json"
+result_sha256 = "72802163e773811e0f7f22cc14062be789fb08a6a5e296879e8cff583494533f"
+required_passing_workers = 10
+required_completed_cells = 32
+
+[[benchmark]]
+id = "medium-26-program-libssh2-proxy"
+policy = "bsim/worker-scaling-medium-v1.toml"
+policy_sha256 = "08d11e8811822e6c962dc38b29ff93e20be7ea706330a66b7ba9db176b3e2e1f"
+result = "var/diagnostics/bsim-capture-concurrency-libssh2-20261008-v1/benchmark-result.json"
+result_sha256 = "715156accbe52814d9b41b50bd073d28a7fb899b37cd847778eeea3cf6101c23"
+required_passing_workers = 10
+required_completed_cells = 32
+
+[[benchmark]]
+id = "large-openssl-1100-plus-programs"
+policy = "bsim/worker-scaling-large-openssl-v1.toml"
+policy_sha256 = "fa0007cc8ea101d1a718ad3d435b648a5d2f4acd451eac8410f09df5a803d53e"
+result = "bsim/concurrency-canary-openssl-large-2026-10-08.json"
+result_sha256 = "85a383dfc9fbb852f8dc9e305923c7ad5ed5fd36390d6968bd03c798b89e82e1"
+required_passing_workers = 10
+required_completed_cells = 32
+rejected_workers = 32
+rejected_reason = "fixed-per-function-timeout-signature-loss"
+censored_workers = 28
+
+[[stratum]]
+id = "c10-openssl"
+rank = 1
+library_id = "openssl"
+library_version = "3.5.8"
+minimum_programs_per_cell = 1107
+maximum_programs_per_cell = 1139
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-sqlite"
+rank = 2
+library_id = "sqlite"
+library_version = "3.53.4"
+minimum_programs_per_cell = 1
+maximum_programs_per_cell = 1
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-xz"
+rank = 3
+library_id = "xz"
+library_version = "5.8.3"
+minimum_programs_per_cell = 79
+maximum_programs_per_cell = 81
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-zstd"
+rank = 4
+library_id = "zstd"
+library_version = "1.5.7"
+minimum_programs_per_cell = 34
+maximum_programs_per_cell = 34
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-pcre2"
+rank = 5
+library_id = "pcre2"
+library_version = "10.48"
+minimum_programs_per_cell = 31
+maximum_programs_per_cell = 31
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-lz4"
+rank = 6
+library_id = "lz4"
+library_version = "1.10.0"
+minimum_programs_per_cell = 5
+maximum_programs_per_cell = 5
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-gettext"
+rank = 7
+library_id = "gettext"
+library_version = "1.0"
+minimum_programs_per_cell = 88
+maximum_programs_per_cell = 107
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-nghttp2"
+rank = 8
+library_id = "nghttp2"
+library_version = "1.70.0"
+minimum_programs_per_cell = 26
+maximum_programs_per_cell = 26
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-readline"
+rank = 9
+library_id = "readline"
+library_version = "8.3"
+minimum_programs_per_cell = 43
+maximum_programs_per_cell = 43
+qualification = "fresh-successor-path-h2-canary-required"
+
+[[stratum]]
+id = "c10-gmp"
+rank = 10
+library_id = "gmp"
+library_version = "6.3.0"
+minimum_programs_per_cell = 516
+maximum_programs_per_cell = 530
+qualification = "fresh-successor-path-h2-canary-required"

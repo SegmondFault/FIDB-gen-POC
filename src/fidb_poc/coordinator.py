@@ -15,8 +15,9 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
-from typing import Callable, Iterator, Mapping
+from typing import Callable, Iterable, Iterator, Mapping
 
 from .coordinator_config import (
     QUEUE_SCHEMA,
@@ -42,7 +43,14 @@ _JOB_STATES = {
     "failed",
 }
 _LEASED_STATES = {"leased", "running"}
-WORKER_POOLS = ("library-local", "macos-native")
+FID_WORKER_POOLS = ("library-local", "macos-native")
+BSIM_WORKER_POOLS = ("bsim-local",)
+WORKER_POOLS = FID_WORKER_POOLS + BSIM_WORKER_POOLS
+WORKER_WORKLOADS = ("fid", "bsim")
+WORKLOAD_IDENTITY_TABLE = "coordinator_workload_identity"
+COORDINATOR_CORE_TABLES = frozenset(
+    {"coordinator_state", "plans", "resolved_cells", "jobs"}
+)
 STAGE_STATUSES = ("started", "completed", "failed", "skipped")
 STAGE_TERMINAL_STATES = ("completed", "failed", "skipped", "interrupted")
 DEFAULT_TIMING_LIMIT = 100
@@ -220,7 +228,261 @@ def worker_pool_accepts_cell(pool: str, cell: object) -> bool:
             and executor == "native-local"
             and routing.get("worker_pool") == "macos-native"
         )
+    if pool == "bsim-local":
+        return (
+            kind == "bsim-sealed"
+            and executor == "bsim-local"
+            and routing.get("worker_pool") == "bsim-local"
+        )
     return False
+
+
+def worker_workload_accepts_cell(workload: str, cell: object) -> bool:
+    """Fail closed across the ordinary-FID and BSim runner boundary.
+
+    A pool describes host capability. A workload describes which runner may
+    interpret the resolved cell. Keeping the predicates separate prevents an
+    untyped ordinary worker from leasing a BSim cell while leaving the shared
+    coordinator usable by the dedicated BSim CLI.
+    """
+
+    if not isinstance(cell, dict):
+        return False
+    routing = cell.get("routing")
+    if not isinstance(routing, dict):
+        return False
+    kind = cell.get("kind")
+    executor = routing.get("executor")
+    worker_pool = routing.get("worker_pool")
+    if workload == "bsim":
+        return worker_pool_accepts_cell("bsim-local", cell)
+    if workload != "fid":
+        return False
+    if kind == "native":
+        return (
+            executor == "native-local"
+            and routing.get("worker_pool", "library-local") in FID_WORKER_POOLS
+        )
+    if kind in {"source-library", "malware"}:
+        return executor in {"local", "qemu"} and worker_pool in {
+            None,
+            "library-local",
+        }
+    if kind == "archive-library":
+        return executor == "archive-local" and worker_pool in {
+            None,
+            "library-local",
+        }
+    if kind == "runtime-library":
+        return executor == "runtime-archive-local" and worker_pool == "library-local"
+    return False
+
+
+def cell_workload_identity(cell: object) -> str | None:
+    """Return the one supported workload for a resolved cell, if unambiguous."""
+
+    matches = tuple(
+        workload
+        for workload in WORKER_WORKLOADS
+        if worker_workload_accepts_cell(workload, cell)
+    )
+    return matches[0] if len(matches) == 1 else None
+
+
+def worker_pools_workload(pools: Iterable[str]) -> str | None:
+    """Return one workload for a non-empty, non-mixed worker-pool set."""
+
+    selected = set(pools)
+    if selected and selected.issubset(FID_WORKER_POOLS):
+        return "fid"
+    if selected and selected.issubset(BSIM_WORKER_POOLS):
+        return "bsim"
+    return None
+
+
+def infer_cell_workload(cells: Iterable[object]) -> str | None:
+    """Infer one homogeneous workload, rejecting mixed or unknown cells."""
+
+    inferred: str | None = None
+    saw_cell = False
+    for cell in cells:
+        saw_cell = True
+        workload = cell_workload_identity(cell)
+        if workload is None:
+            raise CoordinatorError("resolved cell has no unambiguous workload identity")
+        if inferred is None:
+            inferred = workload
+        elif inferred != workload:
+            raise CoordinatorError("coordinator ledger cannot mix FID and BSim cells")
+    return inferred if saw_cell else None
+
+
+def durable_coordinator_workload(connection: sqlite3.Connection) -> str | None:
+    """Read only the O(1) durable workload marker, if it has been established."""
+
+    try:
+        row = connection.execute(
+            f"SELECT workload FROM {WORKLOAD_IDENTITY_TABLE} WHERE singleton = 1"
+        ).fetchone()
+    except sqlite3.OperationalError:
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (WORKLOAD_IDENTITY_TABLE,),
+        ).fetchone()
+        if table is None:
+            return None
+        raise
+    if row is None:
+        return None
+    workload = str(row[0])
+    if workload not in WORKER_WORKLOADS:
+        raise CoordinatorError("coordinator workload identity is invalid")
+    return workload
+
+
+def inspect_coordinator_workload(connection: sqlite3.Connection) -> str | None:
+    """Read a ledger's durable identity, inferring supported legacy state once.
+
+    ``None`` is returned only for a new database or a pristine generation-zero
+    Coordinator. Any populated, foreign, mixed, or malformed state fails closed.
+    """
+
+    tables = {
+        str(row[0])
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+        )
+    }
+    if not tables:
+        return None
+
+    if "campaign" in tables:
+        campaign_schema = connection.execute(
+            "SELECT sql FROM sqlite_master "
+            "WHERE type = 'table' AND name = 'campaign'"
+        ).fetchone()
+        if (
+            campaign_schema is not None
+            and isinstance(campaign_schema[0], str)
+            and "fidb-bsim-" in campaign_schema[0]
+        ):
+            return "bsim"
+        campaign_columns = {
+            str(row[1]) for row in connection.execute("PRAGMA table_info(campaign)")
+        }
+        if "schema_version" in campaign_columns:
+            campaign_identity = connection.execute(
+                "SELECT schema_version FROM campaign LIMIT 1"
+            ).fetchone()
+            if (
+                campaign_identity is not None
+                and isinstance(campaign_identity[0], str)
+                and campaign_identity[0].startswith("fidb-bsim-")
+            ):
+                return "bsim"
+
+    if not COORDINATOR_CORE_TABLES.issubset(tables):
+        raise CoordinatorError("cannot establish coordinator workload identity")
+    durable_workload = durable_coordinator_workload(connection)
+    if durable_workload is not None:
+        return durable_workload
+
+    cell_rows = connection.execute(
+        "SELECT cell_json FROM resolved_cells ORDER BY plan_digest, cell_id"
+    )
+
+    def decoded_cells() -> Iterator[object]:
+        for row in cell_rows:
+            try:
+                yield json.loads(str(row[0]))
+            except json.JSONDecodeError as error:
+                raise CoordinatorError(
+                    "coordinator resolved-cell JSON is invalid"
+                ) from error
+
+    workload = infer_cell_workload(decoded_cells())
+    if workload is not None:
+        return workload
+
+    state = connection.execute(
+        "SELECT config_name, config_path, armed, paused, active_batch_id, "
+        "active_admission_id, lookahead_batch_id, lookahead_admission_id, "
+        "last_schedule_admission_id, sync_generation, synced_at "
+        "FROM coordinator_state WHERE singleton = 1"
+    ).fetchone()
+    workload_tables = (
+        "plans",
+        "batches",
+        "resolved_cells",
+        "jobs",
+        "attempts",
+        "stage_attempts",
+        "pathological_cell_quarantines",
+    )
+    required_pristine_tables = (*workload_tables, "events", "workers")
+    if any(table not in tables for table in required_pristine_tables):
+        raise CoordinatorError("cannot establish coordinator workload identity")
+    counts = tuple(
+        int(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+        for table in workload_tables
+    )
+    pristine_state = (
+        state is not None
+        and state[0] is None
+        and state[1] is None
+        and int(state[2]) == 0
+        and int(state[3]) == 0
+        and all(value is None for value in state[4:9])
+        and int(state[9]) == 0
+        and state[10] is None
+        and not any(counts)
+    )
+    if not pristine_state:
+        raise CoordinatorError("cannot establish coordinator workload identity")
+
+    workers = connection.execute(
+        "SELECT worker_id, pools_json FROM workers ORDER BY worker_id"
+    ).fetchall()
+    events = connection.execute(
+        "SELECT event_type, actor FROM events ORDER BY event_id"
+    ).fetchall()
+    if not workers and not events:
+        return None
+    if (
+        len(events) != len(workers)
+        or any(str(row[0]) != "worker.registered" for row in events)
+        or {str(row[1]) for row in events} != {str(row[0]) for row in workers}
+    ):
+        raise CoordinatorError("cannot establish coordinator workload identity")
+    worker_workload: str | None = None
+    for row in workers:
+        try:
+            pools = json.loads(str(row[1]))
+        except json.JSONDecodeError as error:
+            raise CoordinatorError("worker pool identity JSON is invalid") from error
+        if not isinstance(pools, list) or not all(
+            isinstance(pool, str) for pool in pools
+        ):
+            raise CoordinatorError("worker pool identity is invalid")
+        current = worker_pools_workload(pools)
+        if current is None:
+            raise CoordinatorError("worker pools cross workload boundaries")
+        if worker_workload is None:
+            worker_workload = current
+        elif worker_workload != current:
+            raise CoordinatorError("workers cross workload boundaries")
+    return worker_workload
+
+
+def _workload_read_snapshot(method: Callable[..., object]) -> Callable[..., object]:
+    """Keep workload validation and a read projection on one SQLite snapshot."""
+
+    @wraps(method)
+    def guarded(self: "Coordinator", *args: object, **kwargs: object) -> object:
+        with self._read_transaction():
+            return method(self, *args, **kwargs)
+
+    return guarded
 
 
 class Coordinator:
@@ -234,6 +496,8 @@ class Coordinator:
         busy_timeout_ms: int = 5_000,
         transaction_retry_seconds: float = 30.0,
         initialize_schema: bool = True,
+        expected_workload: str | None = None,
+        require_durable_workload_identity: bool = False,
         clock: Callable[[], float] = time.time,
     ) -> None:
         if not isinstance(busy_timeout_ms, int) or busy_timeout_ms < 1:
@@ -246,12 +510,22 @@ class Coordinator:
             raise ValueError("transaction_retry_seconds must be non-negative")
         if not isinstance(initialize_schema, bool):
             raise ValueError("initialize_schema must be a boolean")
+        if expected_workload is not None and expected_workload not in WORKER_WORKLOADS:
+            raise ValueError(f"unsupported coordinator workload: {expected_workload}")
+        if not isinstance(require_durable_workload_identity, bool):
+            raise ValueError("require_durable_workload_identity must be a boolean")
+        if require_durable_workload_identity and expected_workload is None:
+            raise ValueError("durable workload identity requires an expected workload")
         self.database_path = database_path
         self.project_root = (
             Path(project_root).resolve() if project_root is not None else None
         )
         self._clock = clock
         self._transaction_retry_seconds = float(transaction_retry_seconds)
+        self._expected_workload = expected_workload
+        self._observed_legacy_workload: str | None = None
+        connection_target = str(database_path)
+        connection_uri = False
         if str(database_path) != ":memory:":
             resolved_database = Path(database_path).resolve()
             if initialize_schema:
@@ -260,15 +534,57 @@ class Coordinator:
                 raise CoordinatorError(
                     f"runtime coordinator ledger does not exist: {resolved_database}"
                 )
-        self._connection = sqlite3.connect(
-            str(database_path),
-            timeout=busy_timeout_ms / 1_000,
-            isolation_level=None,
-        )
+            else:
+                # Runtime/read-only callers must never recreate a ledger that is
+                # removed or replaced between the existence check and connect.
+                connection_target = f"{resolved_database.as_uri()}?mode=rw"
+                connection_uri = True
+        try:
+            self._connection = sqlite3.connect(
+                connection_target,
+                timeout=busy_timeout_ms / 1_000,
+                isolation_level=None,
+                uri=connection_uri,
+            )
+        except sqlite3.OperationalError as error:
+            if not initialize_schema and str(database_path) != ":memory:":
+                raise CoordinatorError(
+                    f"cannot open runtime coordinator ledger: {resolved_database}"
+                ) from error
+            raise
         self._connection.row_factory = sqlite3.Row
         self._connection.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
         self._connection.execute("PRAGMA foreign_keys=ON")
         self._connection.execute("PRAGMA synchronous=FULL")
+        if expected_workload is not None:
+            try:
+                preexisting_workload = inspect_coordinator_workload(self._connection)
+            except BaseException:
+                self._connection.close()
+                raise
+            if (
+                preexisting_workload is not None
+                and preexisting_workload != expected_workload
+            ):
+                self._connection.close()
+                raise CoordinatorError(
+                    "coordinator workload differs from required workload: "
+                    f"{preexisting_workload} != {expected_workload}"
+                )
+            try:
+                self._assert_compatible_coordinator_schema_locked()
+            except BaseException:
+                self._connection.close()
+                raise
+            if (
+                preexisting_workload is not None
+                and durable_coordinator_workload(self._connection) is None
+            ):
+                # A populated legacy ledger cannot change workload through any
+                # supported operation: its first writer must atomically persist
+                # this same inference. Reuse it for this handle so read-only
+                # projections do not repeatedly scan every resolved cell.
+                self._observed_legacy_workload = preexisting_workload
         if initialize_schema:
             self._connection.execute("PRAGMA journal_mode=WAL")
             self._create_schema()
@@ -291,6 +607,20 @@ class Coordinator:
                 raise CoordinatorError(
                     "runtime coordinator ledger has no initialized state"
                 )
+        if require_durable_workload_identity:
+            durable_workload = durable_coordinator_workload(self._connection)
+            if durable_workload is None:
+                self._connection.close()
+                raise CoordinatorError(
+                    "coordinator has no durable workload identity; run a supported "
+                    "schema-initializing queue command before starting workers"
+                )
+            if durable_workload != expected_workload:
+                self._connection.close()
+                raise CoordinatorError(
+                    "coordinator workload differs from required workload: "
+                    f"{durable_workload} != {expected_workload}"
+                )
 
     @property
     def connection(self) -> sqlite3.Connection:
@@ -307,8 +637,40 @@ class Coordinator:
     def close(self) -> None:
         self._connection.close()
 
+    def _assert_compatible_coordinator_schema_locked(self) -> None:
+        tables = {
+            str(row[0])
+            for row in self._connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        if tables and not COORDINATOR_CORE_TABLES.issubset(tables):
+            raise CoordinatorError("state is not a compatible coordinator ledger")
+
     def _create_schema(self) -> None:
-        self._connection.executescript("""
+        # Keep identity inspection, schema migration, and legacy backfill under
+        # one SQLite writer fence. This prevents two typed initializers from
+        # changing the same previously-unbound ledger between those steps.
+        with self._transaction(allow_unbound_workload=True):
+            self._observed_legacy_workload = None
+            self._assert_compatible_coordinator_schema_locked()
+            self._assert_expected_workload_locked(allow_unbound=True)
+            self._create_schema_locked()
+
+    def _execute_schema_script_locked(self, script: str) -> None:
+        """Execute a schema script without ``executescript``'s implicit commit."""
+
+        statement = ""
+        for line in script.splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                self._connection.execute(statement)
+                statement = ""
+        if statement.strip():
+            raise CoordinatorError("coordinator schema script is incomplete")
+
+    def _create_schema_locked(self) -> None:
+        self._execute_schema_script_locked("""
             CREATE TABLE IF NOT EXISTS coordinator_state (
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                 config_name TEXT,
@@ -335,6 +697,27 @@ class Coordinator:
                 sync_generation INTEGER NOT NULL CHECK (sync_generation >= 0),
                 synced_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS coordinator_workload_identity (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                workload TEXT NOT NULL CHECK (workload IN ('fid', 'bsim')),
+                established_from TEXT NOT NULL CHECK (
+                    established_from IN (
+                        'sync', 'legacy-inference', 'worker-registration'
+                    )
+                ),
+                established_at TEXT NOT NULL
+            );
+            CREATE TRIGGER IF NOT EXISTS coordinator_workload_identity_immutable_update
+            BEFORE UPDATE ON coordinator_workload_identity
+            BEGIN
+                SELECT RAISE(ABORT, 'coordinator workload identity is immutable');
+            END;
+            CREATE TRIGGER IF NOT EXISTS coordinator_workload_identity_immutable_delete
+            BEFORE DELETE ON coordinator_workload_identity
+            BEGIN
+                SELECT RAISE(ABORT, 'coordinator workload identity is immutable');
+            END;
 
             CREATE TABLE IF NOT EXISTS plans (
                 plan_digest TEXT PRIMARY KEY,
@@ -665,9 +1048,57 @@ class Coordinator:
         # Keep the query planner's statistics current after migrations add the
         # timing-history indexes above.  This is safe on both new and old ledgers.
         self._connection.execute("PRAGMA optimize")
+        self._backfill_workload_identity_locked()
+
+    def _backfill_workload_identity_locked(self) -> None:
+        """Bind a pre-marker populated ledger under the schema writer fence."""
+
+        existing = self._connection.execute(
+            "SELECT workload FROM coordinator_workload_identity " "WHERE singleton = 1"
+        ).fetchone()
+        if existing is not None:
+            return
+        workload = inspect_coordinator_workload(self._connection)
+        if workload is None:
+            return
+        if self._expected_workload is not None and workload != self._expected_workload:
+            raise CoordinatorError(
+                "coordinator workload differs from required workload: "
+                f"{workload} != {self._expected_workload}"
+            )
+        self._connection.execute(
+            """
+            INSERT INTO coordinator_workload_identity (
+                singleton, workload, established_from, established_at
+            ) VALUES (1, ?, 'legacy-inference', ?)
+            """,
+            (workload, self._timestamp(self._now())),
+        )
+
+    def _assert_expected_workload_locked(self, *, allow_unbound: bool) -> None:
+        if self._expected_workload is None:
+            return
+        workload = durable_coordinator_workload(self._connection)
+        if workload is None:
+            workload = self._observed_legacy_workload
+        if workload is None:
+            workload = inspect_coordinator_workload(self._connection)
+            if workload is not None:
+                self._observed_legacy_workload = workload
+        if workload is None:
+            if allow_unbound:
+                return
+            raise CoordinatorError(
+                "coordinator workload is unbound; synchronize reviewed authority first"
+            )
+        if workload != self._expected_workload:
+            raise CoordinatorError(
+                "coordinator workload differs from required workload: "
+                f"{workload} != {self._expected_workload}"
+            )
 
     @contextmanager
-    def _transaction(self) -> Iterator[None]:
+    def _transaction(self, *, allow_unbound_workload: bool = False) -> Iterator[None]:
         deadline = time.monotonic() + self._transaction_retry_seconds
         delay = 0.025
         while True:
@@ -683,12 +1114,43 @@ class Coordinator:
                 time.sleep(min(delay, remaining))
                 delay = min(delay * 2.0, 0.5)
         try:
+            self._assert_expected_workload_locked(allow_unbound=allow_unbound_workload)
             yield
         except BaseException:
             self._connection.rollback()
             raise
         else:
             self._connection.commit()
+
+    @contextmanager
+    def _read_transaction(self) -> Iterator[None]:
+        """Fence typed reads without migrating or binding an untyped ledger."""
+
+        if self._expected_workload is None:
+            yield
+            return
+        owns_transaction = not self._connection.in_transaction
+        if not owns_transaction:
+            yield
+            return
+        self._connection.execute("BEGIN")
+        try:
+            self._assert_expected_workload_locked(allow_unbound=True)
+            yield
+        except BaseException:
+            if owns_transaction:
+                self._connection.rollback()
+            raise
+        else:
+            if owns_transaction:
+                self._connection.commit()
+
+    @contextmanager
+    def workload_read_snapshot(self) -> Iterator[sqlite3.Connection]:
+        """Expose a typed, mutation-free snapshot for bounded diagnostics."""
+
+        with self._read_transaction():
+            yield self._connection
 
     def _timestamp(self, now: float) -> str:
         return datetime.fromtimestamp(now, timezone.utc).isoformat()
@@ -757,6 +1219,7 @@ class Coordinator:
         *,
         now: float | datetime | None = None,
         actor: str = "coordinator",
+        plan_resolver: Callable[..., dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Resolve and durably synchronize every selected queue row.
 
@@ -778,12 +1241,20 @@ class Coordinator:
                 list[dict[str, object]],
             ]
         ] = []
+        resolved_workload: str | None = None
         qualification_validation_cache: set[str] = set()
-        from .toolchain_packs import load_toolchain_pack_catalog
+        toolchain_catalog = None
+        resolver = plan_resolver or resolve_plan
+        if plan_resolver is None:
+            # The ordinary FID plan resolver shares one verified toolchain
+            # catalogue across batches.  Sibling workloads may supply a
+            # resolver over a different, already-closed authority graph and
+            # must not be forced through unrelated recipe/toolchain gates.
+            from .toolchain_packs import load_toolchain_pack_catalog
 
-        toolchain_catalog = load_toolchain_pack_catalog(queue_config.project_root)
+            toolchain_catalog = load_toolchain_pack_catalog(queue_config.project_root)
         for batch in queue_config.batches:
-            plan = resolve_plan(
+            plan = resolver(
                 batch.plan,
                 queue_config.project_root,
                 _toolchain_catalog=toolchain_catalog,
@@ -810,6 +1281,17 @@ class Coordinator:
                 if isinstance(cell, dict)
                 and str(cell.get("matrix")) in selected_matrices
             ]
+            batch_workload = infer_cell_workload(selected_cells)
+            if batch_workload is None:
+                raise CoordinatorError(
+                    f"batch {batch.id} resolved no workload-bearing cells"
+                )
+            if resolved_workload is None:
+                resolved_workload = batch_workload
+            elif resolved_workload != batch_workload:
+                raise CoordinatorError(
+                    "one coordinator queue cannot mix FID and BSim batches"
+                )
             cells_by_id = {str(cell["id"]): cell for cell in selected_cells}
             selected_rows = [
                 row
@@ -842,7 +1324,35 @@ class Coordinator:
         blocked = 0
         created_jobs = 0
         carried_forward_jobs = 0
-        with self._transaction():
+        if resolved_workload is None:
+            raise CoordinatorError("queue resolved no workload identity")
+        if (
+            self._expected_workload is not None
+            and resolved_workload != self._expected_workload
+        ):
+            raise CoordinatorError(
+                "queue workload differs from required coordinator workload: "
+                f"{resolved_workload} != {self._expected_workload}"
+            )
+        with self._transaction(allow_unbound_workload=True):
+            workload_row = self._connection.execute(
+                "SELECT workload FROM coordinator_workload_identity "
+                "WHERE singleton = 1"
+            ).fetchone()
+            if workload_row is None:
+                self._connection.execute(
+                    """
+                    INSERT INTO coordinator_workload_identity (
+                        singleton, workload, established_from, established_at
+                    ) VALUES (1, ?, 'sync', ?)
+                    """,
+                    (resolved_workload, self._timestamp(timestamp)),
+                )
+            elif str(workload_row["workload"]) != resolved_workload:
+                raise CoordinatorError(
+                    "queue workload differs from coordinator ledger identity: "
+                    f"{resolved_workload} != {workload_row['workload']}"
+                )
             state = self._connection.execute(
                 "SELECT sync_generation FROM coordinator_state WHERE singleton = 1"
             ).fetchone()
@@ -1230,10 +1740,16 @@ class Coordinator:
         *,
         now: float | datetime | None = None,
         actor: str = "coordinator",
+        plan_resolver: Callable[..., dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """Alias for :meth:`sync_queue`, suitable for service integration."""
 
-        return self.sync_queue(config, now=now, actor=actor)
+        return self.sync_queue(
+            config,
+            now=now,
+            actor=actor,
+            plan_resolver=plan_resolver,
+        )
 
     def reconfigure_runtime(
         self,
@@ -1544,6 +2060,7 @@ class Coordinator:
             "remaining": counts["queued"] + counts["leased"] + counts["running"],
         }
 
+    @_workload_read_snapshot
     def execution_block(self) -> dict[str, object]:
         """Return the primary, draining tails and rolling claim frontier."""
 
@@ -1600,6 +2117,7 @@ class Coordinator:
         *,
         scheduled: bool,
         allow_scheduled_reentry: bool = False,
+        expected_batch_id: str | None = None,
         now: float | datetime | None = None,
         actor: str = "operator",
     ) -> dict[str, object] | None:
@@ -1611,13 +2129,27 @@ class Coordinator:
         """
 
         admission = _text(admission_id, "block admission id")
+        expected_batch = (
+            _identifier(expected_batch_id, "expected block batch id")
+            if expected_batch_id is not None
+            else None
+        )
         timestamp = self._now(now)
         with self._transaction():
             state = self._state_locked()
             if not bool(state["armed"]) or bool(state["paused"]):
                 return None
             if state["active_batch_id"] is not None:
-                return self.execution_block()
+                block = self.execution_block()
+                if (
+                    expected_batch is not None
+                    and block.get("batch_id") != expected_batch
+                ):
+                    raise CoordinatorError(
+                        "active batch differs from explicit admission: "
+                        f"{block.get('batch_id')} != {expected_batch}"
+                    )
+                return block
             if state["lookahead_batch_id"] is not None:
                 stale_batch_id = str(state["lookahead_batch_id"])
                 remaining = self._connection.execute(
@@ -1670,6 +2202,11 @@ class Coordinator:
                 """).fetchone()
             if batch is None:
                 return None
+            if expected_batch is not None and str(batch["batch_id"]) != expected_batch:
+                raise CoordinatorError(
+                    "next runnable batch differs from explicit admission: "
+                    f"{batch['batch_id']} != {expected_batch}"
+                )
             self._connection.execute(
                 """
                 UPDATE coordinator_state
@@ -1782,10 +2319,16 @@ class Coordinator:
     def finish_active_block_if_drained(
         self,
         *,
+        expected_complete: int | None = None,
         now: float | datetime | None = None,
         actor: str = "coordinator",
     ) -> bool:
-        """Close an active admission only after queued and live jobs drain."""
+        """Close a drained admission, optionally requiring exact success only."""
+
+        if expected_complete is not None:
+            expected_complete = _positive_integer(
+                expected_complete, "expected complete jobs"
+            )
 
         timestamp = self._now(now)
         with self._transaction():
@@ -1804,6 +2347,24 @@ class Coordinator:
             ).fetchone()
             if int(remaining["count"]):
                 return False
+            if expected_complete is not None:
+                rows = self._connection.execute(
+                    """
+                    SELECT jobs.state, COUNT(*) AS count FROM jobs
+                    JOIN batches ON batches.batch_id = jobs.batch_id
+                    WHERE jobs.batch_id = ? AND jobs.active = 1
+                      AND batches.active = 1
+                    GROUP BY jobs.state
+                    """,
+                    (batch_id,),
+                ).fetchall()
+                counts = {state: 0 for state in _JOB_STATES}
+                counts.update({str(row["state"]): int(row["count"]) for row in rows})
+                if counts["complete"] != expected_complete or any(
+                    counts[state]
+                    for state in ("failed", "blocked", "queued", "leased", "running")
+                ):
+                    return False
             admission_id = str(state["active_admission_id"])
             batch = self._connection.execute(
                 "SELECT plan_digest FROM batches WHERE batch_id = ?", (batch_id,)
@@ -2068,11 +2629,76 @@ class Coordinator:
         *,
         now: float | datetime | None = None,
         actor: str = "coordinator",
+        expected_count: int | None = None,
+        pause_reason: str | None = None,
     ) -> int:
-        """Requeue expired leases, or fail jobs which reached the retry cap."""
+        """Requeue expired leases, optionally fencing the exact recovery set.
+
+        ``expected_count`` is checked inside the same transaction and before
+        any attempt, job, stage, or event row is changed.  Operator recovery
+        commands can therefore fail closed when the stale-lease population
+        differs from the reviewed expectation.
+        """
 
         timestamp = self._now(now)
+        stop_reason = (
+            _text(pause_reason, "expired recovery pause reason")
+            if pause_reason is not None
+            else None
+        )
+        if expected_count is not None and (
+            isinstance(expected_count, bool)
+            or not isinstance(expected_count, int)
+            or expected_count < 0
+        ):
+            raise CoordinatorError(
+                "expected expired-lease recovery count must be a non-negative integer"
+            )
         with self._transaction():
+            observed = None
+            if expected_count is not None:
+                observed = int(
+                    self._connection.execute(
+                        """
+                        SELECT COUNT(*) FROM jobs
+                        WHERE state IN ('leased', 'running')
+                          AND lease_expires_at <= ?
+                        """,
+                        (timestamp,),
+                    ).fetchone()[0]
+                )
+                if observed != expected_count:
+                    raise CoordinatorError(
+                        "expired-lease recovery count differs from expectation: "
+                        f"{observed} != {expected_count}"
+                    )
+            if observed is None and stop_reason is not None:
+                observed = int(
+                    self._connection.execute(
+                        """
+                        SELECT COUNT(*) FROM jobs
+                        WHERE state IN ('leased', 'running')
+                          AND lease_expires_at <= ?
+                        """,
+                        (timestamp,),
+                    ).fetchone()[0]
+                )
+            if stop_reason is not None and observed:
+                state = self._state_locked()
+                if not bool(state["paused"]):
+                    self._connection.execute(
+                        "UPDATE coordinator_state SET paused = 1 WHERE singleton = 1"
+                    )
+                    self._event_locked(
+                        "queue.paused",
+                        now=timestamp,
+                        actor=actor,
+                        payload={
+                            "reason": stop_reason,
+                            "expired_leases": observed,
+                            "atomic_with_expired_recovery": True,
+                        },
+                    )
             return self._recover_expired_locked(timestamp, actor=actor)
 
     def claim(
@@ -2081,6 +2707,7 @@ class Coordinator:
         *,
         now: float | datetime | None = None,
         pool: str | None = None,
+        workload: str | None = None,
         batch_id: str | None = None,
         batch_ids: tuple[str, ...] | None = None,
     ) -> dict[str, object] | None:
@@ -2089,6 +2716,8 @@ class Coordinator:
         worker = _text(worker_id, "worker id")
         if pool is not None and pool not in WORKER_POOLS:
             raise ValueError(f"unsupported worker pool: {pool}")
+        if workload is not None and workload not in WORKER_WORKLOADS:
+            raise ValueError(f"unsupported worker workload: {workload}")
         if batch_id is not None and batch_ids is not None:
             raise ValueError("claim accepts either batch_id or batch_ids")
         selected_batch = (
@@ -2154,9 +2783,17 @@ class Coordinator:
                 (
                     candidate
                     for candidate in candidates
-                    if pool is None
-                    or worker_pool_accepts_cell(
-                        pool, json.loads(candidate["resolved_cell_json"])
+                    if (
+                        workload is None
+                        or worker_workload_accepts_cell(
+                            workload, json.loads(candidate["resolved_cell_json"])
+                        )
+                    )
+                    and (
+                        pool is None
+                        or worker_pool_accepts_cell(
+                            pool, json.loads(candidate["resolved_cell_json"])
+                        )
                     )
                 ),
                 None,
@@ -2212,6 +2849,8 @@ class Coordinator:
             }
             if pool is not None:
                 event_payload["worker_pool"] = pool
+            if workload is not None:
+                event_payload["worker_workload"] = workload
             self._event_locked(
                 "job.claimed",
                 now=timestamp,
@@ -2237,10 +2876,11 @@ class Coordinator:
         *,
         now: float | datetime | None = None,
         pool: str | None = None,
+        workload: str | None = None,
     ) -> dict[str, object] | None:
         """Alias for :meth:`claim`."""
 
-        return self.claim(worker_id, now=now, pool=pool)
+        return self.claim(worker_id, now=now, pool=pool, workload=workload)
 
     def _lease_payload(self, row: sqlite3.Row) -> dict[str, object]:
         cell = self._connection.execute(
@@ -2738,6 +3378,7 @@ class Coordinator:
         retryable: bool = True,
         failure_class: str | None = None,
         pathological: bool = False,
+        pause_reason: str | None = None,
         now: float | datetime | None = None,
     ) -> dict[str, object]:
         """Record a fenced failure and requeue while attempts remain."""
@@ -2749,6 +3390,11 @@ class Coordinator:
             raise ValueError("pathological must be a boolean")
         classified = (
             _text(failure_class, "failure class") if failure_class is not None else None
+        )
+        stop_reason = (
+            _text(pause_reason, "failure pause reason")
+            if pause_reason is not None
+            else None
         )
         timestamp = self._now(now)
         with self._transaction():
@@ -2827,6 +3473,22 @@ class Coordinator:
                     "eligible_at": eligible_at if should_retry else None,
                 },
             )
+            if stop_reason is not None and not bool(state["paused"]):
+                self._connection.execute(
+                    "UPDATE coordinator_state SET paused = 1 WHERE singleton = 1"
+                )
+                self._event_locked(
+                    "queue.paused",
+                    now=timestamp,
+                    actor=str(row["leased_by"]),
+                    batch_id=str(row["batch_id"]),
+                    job_id=job_id,
+                    plan_digest=str(row["plan_digest"]),
+                    payload={
+                        "reason": stop_reason,
+                        "atomic_with_job_failure": True,
+                    },
+                )
             if pathological:
                 pathology_class = classified or "pathological:analysis-timeout"
                 self._connection.execute(
@@ -3533,6 +4195,7 @@ class Coordinator:
             "error": row["error"],
         }
 
+    @_workload_read_snapshot
     def resolution_inputs(
         self, batch_ids: tuple[str, ...] | None = None
     ) -> list[dict[str, object]]:
@@ -3612,6 +4275,7 @@ class Coordinator:
             "error": row["error"],
         }
 
+    @_workload_read_snapshot
     def get_job(self, job_id: str) -> dict[str, object]:
         """Return one durable job record."""
 
@@ -3640,9 +4304,35 @@ class Coordinator:
             raise ValueError("worker pools contain an unsupported pool")
         if len(set(pools)) != len(pools):
             raise ValueError("worker pools contain duplicates")
+        workload = worker_pools_workload(pools)
+        if workload is None:
+            raise ValueError("worker pools cross workload boundaries")
+        if self._expected_workload is not None and workload != self._expected_workload:
+            raise CoordinatorError(
+                "worker pools differ from required coordinator workload: "
+                f"{workload} != {self._expected_workload}"
+            )
         timestamp = self._now(now)
         occurred_at = self._timestamp(timestamp)
-        with self._transaction():
+        with self._transaction(allow_unbound_workload=True):
+            identity = self._connection.execute(
+                "SELECT workload FROM coordinator_workload_identity "
+                "WHERE singleton = 1"
+            ).fetchone()
+            if identity is None:
+                self._connection.execute(
+                    """
+                    INSERT INTO coordinator_workload_identity (
+                        singleton, workload, established_from, established_at
+                    ) VALUES (1, ?, 'worker-registration', ?)
+                    """,
+                    (workload, occurred_at),
+                )
+            elif str(identity["workload"]) != workload:
+                raise CoordinatorError(
+                    "worker pools differ from coordinator ledger identity: "
+                    f"{workload} != {identity['workload']}"
+                )
             existing = self._connection.execute(
                 "SELECT * FROM workers WHERE worker_id = ?", (worker,)
             ).fetchone()
@@ -3685,6 +4375,7 @@ class Coordinator:
         ).fetchone()
         return self._worker_payload(row)
 
+    @_workload_read_snapshot
     def pool_status(self, pool: str) -> dict[str, object]:
         """Return actionable job counts for one fail-closed worker pool."""
 
@@ -3739,6 +4430,7 @@ class Coordinator:
             "last_seen_at": str(row["last_seen_at"]),
         }
 
+    @_workload_read_snapshot
     def status(self) -> dict[str, object]:
         """Return compact queue status and active-state counts."""
 
@@ -3816,6 +4508,7 @@ class Coordinator:
             "last_event_id": int(last_event["event_id"] or 0),
         }
 
+    @_workload_read_snapshot
     def events(self, *, after_event_id: int = 0) -> list[dict[str, object]]:
         """Return append-only events after an event cursor."""
 
@@ -3837,6 +4530,7 @@ class Coordinator:
             for row in rows
         ]
 
+    @_workload_read_snapshot
     def timings(self, *, limit: int = DEFAULT_TIMING_LIMIT) -> dict[str, object]:
         """Return bounded timing history and explicitly sourced aggregates.
 
@@ -4032,6 +4726,7 @@ class Coordinator:
             "recent": [self._stage_attempt_payload(row) for row in recent_rows],
         }
 
+    @_workload_read_snapshot
     def snapshot(
         self,
         *,
@@ -4170,5 +4865,7 @@ def sync_queue(
 ) -> dict[str, object]:
     """One-shot convenience helper for resolving and synchronizing a queue."""
 
-    with Coordinator(database_path, project_root) as coordinator:
+    with Coordinator(
+        database_path, project_root, expected_workload="fid"
+    ) as coordinator:
         return coordinator.sync_queue(queue_path)

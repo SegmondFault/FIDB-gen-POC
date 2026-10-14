@@ -1,0 +1,27 @@
+[Unit]
+Description=FIDB sealed-object BSim worker %i
+Documentation=file://%h/Projects/circl/FIDB-POC-unified/docs/operations/agent-runbook.md
+ConditionFileIsExecutable=%h/Projects/circl/FIDB-POC-unified/.venv/bin/fidb-poc
+ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v1.queue.toml
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Projects/circl/FIDB-POC-unified
+Environment=PYTHONUNBUFFERED=1
+# Install an operator-owned 0600 copy of operations/bsim-worker.env.example.
+EnvironmentFile=%h/.config/fidb-factory/bsim-worker.env
+ExecStart=%h/Projects/circl/FIDB-POC-unified/.venv/bin/fidb-poc bsim-queue run --project-root %h/Projects/circl/FIDB-POC-unified --queue ${FIDB_BSIM_QUEUE} --state ${FIDB_BSIM_STATE} --worker-id fidb-bsim-${FIDB_BSIM_CHUNK_ID}-%i --worker-ordinal %i --worker-allocation ${FIDB_BSIM_WORKER_ALLOCATION} --chunk-id ${FIDB_BSIM_CHUNK_ID} --java-home ${JAVA_HOME} --java-tool-options ${JAVA_TOOL_OPTIONS} --use-synced-queue
+SuccessExitStatus=130 143
+Restart=no
+TimeoutStopSec=180
+KillMode=control-group
+
+# One process leases one cell at a time. The reviewed allocation receipt, not
+# this template, sets the total admitted worker count (currently at most ten).
+CPUQuota=400%
+MemoryHigh=6G
+MemoryMax=8G
+TasksMax=2048
+
+[Install]
+WantedBy=default.target

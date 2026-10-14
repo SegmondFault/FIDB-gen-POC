@@ -25,12 +25,13 @@ from .cell_runner import (
     ProgressEvent,
     run_cell,
 )
-from .coordinator import QueueConfig, WORKER_POOLS
+from .coordinator import FID_WORKER_POOLS, QueueConfig
 from .external_workers import (
     load_external_toolchain,
     preflight_external_toolchain,
 )
 from .operations_policy import evaluate_operations
+from .queue_cli import QueueCliError, _assert_loaded_queue_workload
 from .remote_api import MAX_CHUNK_BYTES
 
 
@@ -355,7 +356,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--coordinator", required=True)
     result.add_argument("--worker-id", required=True)
     result.add_argument("--token-env", default="FIDB_REMOTE_WORKER_TOKEN")
-    result.add_argument("--pool", choices=WORKER_POOLS, required=True)
+    result.add_argument("--pool", choices=FID_WORKER_POOLS, required=True)
     result.add_argument(
         "--external-toolchain",
         help="reviewed toolchains/external definition id for this worker",
@@ -383,6 +384,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     try:
         queue = QueueConfig.load(queue_path, root)
+        _assert_loaded_queue_workload(queue, "fid")
         token = os.environ.get(arguments.token_env, "")
         client = RemoteCoordinatorClient(
             arguments.coordinator,
@@ -494,6 +496,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             signal.signal(signal.SIGTERM, previous_sigterm)
     except KeyboardInterrupt:
         return 130
-    except (OSError, ValueError, RemoteWorkerError) as error:
+    except (OSError, QueueCliError, ValueError, RemoteWorkerError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

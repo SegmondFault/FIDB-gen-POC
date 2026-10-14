@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+from fidb_poc.bsim_queue import (
+    BSimQueueError,
+    LIBRARY_ORDER,
+    preflight_bsim_cell,
+    prepare_bsim_preflight_authority,
+    resolve_bsim_plan,
+)
+from fidb_poc.coordinator import Coordinator
+from fidb_poc.coordinator_config import QueueConfig
+
+
+class BSimCoordinatorAdapterTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        (self.root / "plans").mkdir()
+        (self.root / "artifacts").mkdir()
+        self.plan = self.root / "plans/generated-bsim.toml"
+        self.plan.write_text(
+            '\n'.join(
+                (
+                    'schema_version = "fidb-bsim-backfill-plan/v2"',
+                    'state = "approved-disarmed"',
+                    'portable_signatures_only = true',
+                    'postgresql_materialization = false',
+                    '',
+                    '[sealed_inputs]',
+                    'mode = "fresh-sealed-object-import"',
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        plan_sha = hashlib.sha256(self.plan.read_bytes()).hexdigest()
+        items = []
+        production = []
+        ordinal = 0
+        for rank, library in enumerate(LIBRARY_ORDER, start=1):
+            source_ids = []
+            for position in range(1, 223):
+                ordinal += 1
+                source_id = f"job-{library}-{position:03d}/attempt-1"
+                source_ids.append(source_id)
+                seal = self.root / f"artifacts/{library}-{position:03d}.json"
+                seal.write_text("{}", encoding="utf-8")
+                items.append(
+                    {
+                        "ordinal": ordinal,
+                        "library_rank": rank,
+                        "library_id": library,
+                        "library_version": "1",
+                        "workload_stratum_id": f"c10-{library}",
+                        "source_cell_id": source_id,
+                        "exact_identity": f"{library}@1:r{position}:t",
+                        "resolved_cell_sha256": f"{ordinal:064x}"[-64:],
+                        "cell_seal": seal.relative_to(self.root).as_posix(),
+                        "cell_seal_sha256": hashlib.sha256(seal.read_bytes()).hexdigest(),
+                        "pipeline_manifest": {
+                            "path": "artifacts/pipeline.csv",
+                            "sha256": "1" * 64,
+                            "bytes": 1,
+                        },
+                        "sealed_object_inventory": {
+                            "schema_version": "fidb-bsim-sealed-object-inventory/v1",
+                            "authority": "cell-seal.evidence.analysis_artifact_path+analysis_artifact_sha256",
+                            "order": "cell-seal-semicolon-order",
+                            "cell_seal_sha256": hashlib.sha256(
+                                seal.read_bytes()
+                            ).hexdigest(),
+                            "inventory_sha256": hashlib.sha256(source_id.encode()).hexdigest(),
+                            "object_count": 1,
+                            "object_bytes": 1,
+                            "objects": [
+                                {
+                                    "position": 1,
+                                    "attempt_relative_path": "work/object.o",
+                                    "project_relative_path": "artifacts/object.o",
+                                    "import_name": "0001-object.o",
+                                    "bytes": 1,
+                                    "sha256": "3" * 64,
+                                    "executable_md5": "4" * 32,
+                                }
+                            ],
+                        },
+                        "language_id": "x86:LE:64:default",
+                        "compiler_spec_id": "gcc",
+                        "analysis_policy_ids": ["ghidra-fid-safe-analysis-v1"],
+                        "analysis_policy_source": "sealed-timing",
+                    }
+                )
+            production.append(
+                {
+                    "chunk_id": f"production-{rank:02d}-{library}",
+                    "kind": "production",
+                    "library_id": library,
+                    "cell_count": 222,
+                    "source_cell_ids": source_ids,
+                }
+            )
+        (self.root / "artifacts/pipeline.csv").write_text("x", encoding="utf-8")
+        self.manifest = self.root / "plans/materialized.json"
+        document = {
+            "schema_version": "fidb-bsim-c10-materialized-work-plan/v1",
+            "state": "materialized-disarmed",
+            "campaign_id": "c10-fresh",
+            "plan": {
+                "path": self.plan.relative_to(self.root).as_posix(),
+                "sha256": plan_sha,
+            },
+            "selected_population_sha256": "2" * 64,
+            "input_capture": {"mode": "fresh-sealed-object-import"},
+            "libraries": [
+                {
+                    "library_rank": rank,
+                    "library_id": library,
+                    "library_version": "1",
+                    "workload_stratum_id": f"c10-{library}",
+                    "cell_count": 222,
+                }
+                for rank, library in enumerate(LIBRARY_ORDER, start=1)
+            ],
+            "chunks": {"canary_chunks": [], "production_chunks": production},
+            "work_items": items,
+        }
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.temporary.cleanup()
+
+    def test_resolver_closes_exact_library_granular_population(self) -> None:
+        resolved = resolve_bsim_plan(self.manifest, self.root)
+        self.assertEqual(resolved["summary"]["planned_cells"], 2_220)
+        self.assertEqual(len(resolved["matrices"]), 10)
+        self.assertEqual(resolved["cells"][0]["kind"], "bsim-sealed")
+        expected_inventory = dict(
+            json.loads(self.manifest.read_text(encoding="utf-8"))["work_items"][0][
+                "sealed_object_inventory"
+            ]
+        )
+        expected_inventory.pop("authority")
+        expected_inventory.pop("order")
+        with mock.patch(
+            "fidb_poc.bsim_queue.load_sealed_object_inventory",
+            return_value=expected_inventory,
+        ):
+            checked = preflight_bsim_cell(resolved["cells"][0], self.root)
+        self.assertEqual(checked["library_id"], "openssl")
+
+    def test_preflight_rejects_current_object_inventory_drift(self) -> None:
+        resolved = resolve_bsim_plan(self.manifest, self.root)
+        expected_inventory = dict(
+            json.loads(self.manifest.read_text(encoding="utf-8"))["work_items"][0][
+                "sealed_object_inventory"
+            ]
+        )
+        expected_inventory.pop("authority")
+        expected_inventory.pop("order")
+        expected_inventory["inventory_sha256"] = "f" * 64
+        with mock.patch(
+            "fidb_poc.bsim_queue.load_sealed_object_inventory",
+            return_value=expected_inventory,
+        ):
+            with self.assertRaisesRegex(
+                BSimQueueError, "inventory differs|ordered sealed objects differ"
+            ):
+                preflight_bsim_cell(resolved["cells"][0], self.root)
+
+    def test_shared_preflight_authority_resolves_manifest_once(self) -> None:
+        resolved = resolve_bsim_plan(self.manifest, self.root)
+        cell = resolved["cells"][0]
+        expected_inventory = dict(
+            json.loads(self.manifest.read_text(encoding="utf-8"))["work_items"][0][
+                "sealed_object_inventory"
+            ]
+        )
+        expected_inventory.pop("authority")
+        expected_inventory.pop("order")
+        with (
+            mock.patch(
+                "fidb_poc.bsim_queue.resolve_bsim_plan",
+                wraps=resolve_bsim_plan,
+            ) as resolver,
+            mock.patch(
+                "fidb_poc.bsim_queue.load_sealed_object_inventory",
+                return_value=expected_inventory,
+            ) as inventory,
+        ):
+            authority = prepare_bsim_preflight_authority((cell, cell), self.root)
+            preflight_bsim_cell(cell, self.root, authority=authority)
+            preflight_bsim_cell(cell, self.root, authority=authority)
+        resolver.assert_called_once()
+        self.assertEqual(inventory.call_count, 2)
+
+    def test_resolver_rejects_non_library_granular_chunk(self) -> None:
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        document["chunks"]["production_chunks"][0]["cell_count"] = 221
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(BSimQueueError, "ten ordered 222-cell"):
+            resolve_bsim_plan(self.manifest, self.root)
+
+    def test_standard_coordinator_sync_accepts_explicit_bsim_resolver(self) -> None:
+        queue = self.root / "plans/queue.toml"
+        queue.write_text(
+            "\n".join(
+                (
+                    'schema_version = "fidb-queue/v1"',
+                    'name = "bsim-test"',
+                    "",
+                    "[queue]",
+                    "armed = false",
+                    "max_workers = 10",
+                    'batch_order = ["c10-openssl"]',
+                    "poll_seconds = 1",
+                    "lease_seconds = 60",
+                    "max_attempts = 2",
+                    "",
+                    "[[batch]]",
+                    'id = "c10-openssl"',
+                    'name = "C10 OpenSSL BSim"',
+                    'plan = "plans/materialized.json"',
+                    'matrices = ["c10-openssl"]',
+                    "executions = 222",
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        config = QueueConfig.load(queue, self.root)
+        database = self.root / "coordinator.sqlite3"
+        with Coordinator(database, self.root) as coordinator:
+            coordinator.sync_queue(config, plan_resolver=resolve_bsim_plan)
+            status = coordinator.status()
+        self.assertFalse(status["armed"])
+        self.assertEqual(status["counts"]["queued"], 222)
+        self.assertEqual(status["counts"]["leased"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

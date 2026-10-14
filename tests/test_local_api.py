@@ -20,6 +20,18 @@ from fidb_poc.local_api import (
 )
 
 
+def _ignore_top_level_qualification_evidence(
+    directory: str, names: list[str]
+) -> set[str]:
+    qualification_root = Path(__file__).resolve().parents[1] / "qualification"
+    if (
+        Path(directory).resolve() == qualification_root.resolve()
+        and "evidence" in names
+    ):
+        return {"evidence"}
+    return set()
+
+
 class _OpenBytesIO(io.BytesIO):
     def close(self):
         self.flush()
@@ -78,7 +90,20 @@ class LocalApiTests(unittest.TestCase):
             "toolchains",
             "validation",
         ):
-            shutil.copytree(self.source_root / name, self.root / name)
+            shutil.copytree(
+                self.source_root / name,
+                self.root / name,
+                ignore=(
+                    _ignore_top_level_qualification_evidence
+                    if name == "qualification"
+                    else None
+                ),
+            )
+        self.assertFalse((self.root / "qualification/evidence").exists())
+        shutil.copytree(
+            self.source_root / "src/fidb_poc",
+            self.root / "src/fidb_poc",
+        )
         shutil.copy2(
             self.source_root / "tests/fixtures/local-api-priority-queue.toml",
             self.root / "plans/priority-queue.toml",
@@ -129,6 +154,15 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         return document
 
+    def test_fixture_copies_qualification_authority_without_runtime_evidence(self):
+        source = self.source_root / "qualification"
+        copied = self.root / "qualification"
+        self.assertEqual(
+            {path.name for path in source.iterdir() if path.name != "evidence"},
+            {path.name for path in copied.iterdir()},
+        )
+        self.assertFalse((copied / "evidence").exists())
+
     def claim_synced_job(self, *, now: float = 20) -> dict[str, object]:
         self.sync()
         with Coordinator(self.state, self.root) as coordinator:
@@ -147,6 +181,91 @@ class LocalApiTests(unittest.TestCase):
         self.assertEqual(document["coordinator"]["state"], "not-initialized")
         self.assertFalse(self.state.exists())
         self.assertIsNone(headers.get("Access-Control-Allow-Origin"))
+
+    def test_local_api_refuses_bsim_coordinator_state(self):
+        bsim_state = self.root / "var/fidb-bsim/test.sqlite3"
+        with Coordinator(
+            bsim_state, self.root, expected_workload="bsim"
+        ) as coordinator:
+            coordinator.touch_worker(
+                "bsim-test-worker",
+                transport="local",
+                pools=("bsim-local",),
+                now=10,
+            )
+        self.config = LocalApiConfig.from_paths(
+            self.root,
+            bsim_state,
+            self.queue,
+            allowed_origins=("http://analyst.test:3000",),
+        )
+
+        status, document, _ = self.request("GET", "/api/v1/status")
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "operation-failed")
+        self.assertIn("coordinator workload differs", document["error"]["message"])
+
+    def test_local_preflight_refuses_bsim_queue_authority(self):
+        manifest = self.root / "bsim-materialized.json"
+        manifest.write_text(
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}),
+            encoding="utf-8",
+        )
+        self.queue.write_text(
+            """schema_version = "fidb-queue/v1"
+name = "wrong-workload"
+[queue]
+armed = false
+max_workers = 1
+batch_order = ["bsim"]
+poll_seconds = 1
+lease_seconds = 60
+max_attempts = 2
+[[batch]]
+id = "bsim"
+name = "wrong workload"
+plan = "bsim-materialized.json"
+""",
+            encoding="utf-8",
+        )
+
+        status, document, _ = self.request("GET", "/api/v1/preflight")
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "operation-failed")
+        self.assertIn("refuses BSim authority", document["error"]["message"])
+
+    def test_local_sync_refuses_bsim_authority_before_creating_state(self):
+        manifest = self.root / "bsim-materialized.json"
+        manifest.write_text(
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}),
+            encoding="utf-8",
+        )
+        self.queue.write_text(
+            """schema_version = "fidb-queue/v1"
+name = "wrong-workload"
+[queue]
+armed = false
+max_workers = 1
+batch_order = ["bsim"]
+poll_seconds = 1
+lease_seconds = 60
+max_attempts = 2
+[[batch]]
+id = "bsim"
+name = "wrong workload"
+plan = "bsim-materialized.json"
+""",
+            encoding="utf-8",
+        )
+
+        status, document, _ = self.request("POST", "/api/v1/sync", {})
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "operation-failed")
+        self.assertIn("refuses BSim authority", document["error"]["message"])
+        self.assertFalse(self.state.exists())
 
     def test_campaign_endpoint_switches_the_dynamic_queue_and_ledger(self):
         second_queue = self.root / "plans/second-queue.toml"
@@ -530,7 +649,15 @@ ledger = "var/campaigns/second.sqlite3"
         )
 
     def test_authority_endpoint_projects_reviewed_catalogs_and_plans(self):
-        status, document, _ = self.request("GET", "/api/v1/authority")
+        # Plan executability is host-local and is covered by the plan/queue
+        # tests.  This copied authority tree intentionally has no prepared
+        # cross-toolchains, so keep this API projection test focused on the
+        # reviewed catalogues rather than the workstation's toolchain cache.
+        with patch(
+            "fidb_poc.authority_catalog._plan_authority",
+            return_value=[{"path": "fixture-plan"}],
+        ):
+            status, document, _ = self.request("GET", "/api/v1/authority")
 
         self.assertEqual(status, 200)
         self.assertEqual(document["schema_version"], "fidb-authority-catalog/v21")
@@ -553,7 +680,7 @@ ledger = "var/campaigns/second.sqlite3"
             58,
         )
         self.assertEqual(document["performance_profiles"]["default_profile"], "auto")
-        self.assertEqual(len(document["recipes"]), 50)
+        self.assertEqual(len(document["recipes"]), 66)
         self.assertEqual(len(document["targets"]), 24)
         self.assertEqual(len(document["lane_registry"]["lanes"]), 15)
         self.assertEqual(len(document["coverage_universe"]["dimensions"]), 7)
@@ -585,9 +712,11 @@ ledger = "var/campaigns/second.sqlite3"
         self.assertEqual(next_cohort["summary"]["total_executions"], 2_220)
         self.assertEqual(next_cohort["readiness"]["recipe_ready_libraries"], 10)
         self.assertEqual(next_cohort["readiness"]["blocked_executions"], 0)
+        # The API fixture copies reviewed source authority but deliberately
+        # excludes ignored retained qualification evidence.
         self.assertEqual(
             next_cohort["readiness"]["queue_state"],
-            "qualification-blocked",
+            "qualification-required",
         )
         self.assertTrue(document["plans"])
 

@@ -1,0 +1,47 @@
+schema_version = "fidb-bsim-worker-scaling-policy/v1"
+id = "reference-host-bsim-medium-cell-scaling-v1"
+state = "diagnostic-qualified-production-disarmed"
+created_on = "2026-10-08"
+selection = "highest measured passing throughput for an exact 32-cell chunk, capped by live hardware"
+
+[workload]
+id = "medium-26-program-libssh2-proxy"
+minimum_programs_per_cell = 26
+maximum_programs_per_cell = 26
+qualification = "diagnostic-only"
+
+[jvm]
+active_processor_count = 4
+expected_ghidra_shared_pool_threads = 5
+nested_parallelism = true
+outer_worker_unit = "one independent cell capture process"
+
+[benchmark]
+result = "var/diagnostics/bsim-capture-concurrency-libssh2-20261008-v1/benchmark-result.json"
+result_sha256 = "715156accbe52814d9b41b50bd073d28a7fb899b37cd847778eeea3cf6101c23"
+cells = 32
+workers_tested = [10, 32, 28]
+semantic_equality = true
+failures = 0
+winner_workers = 32
+winner_wall_seconds = 52.22011137698428
+winner_cells_per_minute = 36.767433260055434
+
+[limits]
+hard_max_workers = 32
+reserve_logical_cpus = 0
+reserve_memory_gib = 12
+minimum_worker_rss_mib = 2048
+observed_rss_safety_factor = 2.0
+minimum_free_disk_gib = 200
+maximum_load_per_logical_cpu = 1.0
+maximum_start_temperature_c = 90.0
+throughput_floor_fraction = 0.95
+max_active_chunks = 1
+auto_advance = false
+
+[decision]
+current_reference_host_target = 32
+current_reference_host_ceiling = 32
+production_authorized = false
+reason = "Thirty-two workers reduced elapsed time by 56 percent versus ten for this exact 32-cell, 26-Program workload while passing semantic and resource checks."

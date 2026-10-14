@@ -1,0 +1,211 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from fidb_poc.bsim_evidence import (
+    BSimEvidenceError,
+    INVENTORY_SCHEMA,
+    bsim_vector_hash64,
+    package_content_bundle,
+    parse_signature_xml,
+    profile_signature_directory,
+    project_tree_snapshot,
+    reconcile_profile,
+    semantic_profile_summary,
+    iter_vector_index,
+    write_vector_index,
+)
+
+MD5 = "0123456789abcdef0123456789abcdef"
+INPUT_SHA256 = "a" * 64
+
+
+def signature_xml(*, function_name: str = "function_one", compiler: str = "gcc") -> str:
+    return f"""<description layout_version="5" major="6" minor="1" settings="0x4d">
+<execlist>
+<exe>
+<md5>{MD5}</md5>
+<name>0001-example.o</name>
+<arch>x86:LE:64:default</arch>
+<compiler>{compiler}</compiler>
+<date millis="0">0</date>
+<repository>ghidra:/copied/example</repository>
+</exe>
+<fdesc name="{function_name}" addr="0x1000">
+<lshcosine><hash>0x1</hash><hash tf="2">0x10203040</hash></lshcosine>
+<call dest="external"><name>puts</name><compiler></compiler></call>
+</fdesc>
+</execlist>
+</description>
+"""
+
+
+def inventory(*, eligibility: str = "eligible") -> dict[str, object]:
+    functions = [
+        {
+            "name": "function_one",
+            "address": "0000000000001000",
+            "eligibility": eligibility,
+        }
+    ]
+    return {
+        "schema_version": INVENTORY_SCHEMA,
+        "programs": [
+            {
+                "domain_path": "/0001-example.o",
+                "name": "0001-example.o",
+                "input_sha256": INPUT_SHA256,
+                "executable_md5": MD5,
+                "language_id": "x86:LE:64:default",
+                "compiler_spec_id": "gcc",
+                "functions": functions,
+            }
+        ],
+    }
+
+
+class BSimEvidenceTests(unittest.TestCase):
+    def test_parser_normalizes_official_xml_and_empty_call_compiler(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / f"sigs_{MD5}"
+            path.write_text(signature_xml(), encoding="utf-8")
+            result = parse_signature_xml(
+                path,
+                expected_layout=5,
+                expected_major=6,
+                expected_minor=1,
+                expected_settings="0x4d",
+            )
+
+        self.assertEqual(result["xml"]["member"], f"sigs_{MD5}")
+        self.assertEqual(result["functions_emitted"], 1)
+        vector = result["semantic"]["functions"][0]["vector"]
+        self.assertEqual(vector["vector_hash64"], "5ef6b6dfa09ad751")
+        self.assertEqual(vector["feature_count"], 2)
+        self.assertEqual(result["semantic"]["functions"][0]["calls"][0]["compiler"], "")
+
+    def test_parser_fails_closed_on_unknown_content_and_wrong_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            wrong = root / "sigs_wrong"
+            wrong.write_text(signature_xml(), encoding="utf-8")
+            with self.assertRaisesRegex(BSimEvidenceError, "filename mismatch"):
+                parse_signature_xml(wrong)
+
+            valid = root / f"sigs_{MD5}"
+            valid.write_text(
+                signature_xml().replace("</fdesc>", "<future /></fdesc>"),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(BSimEvidenceError, "unsupported children"):
+                parse_signature_xml(valid)
+
+    def test_reconciliation_requires_every_eligible_function(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / f"sigs_{MD5}").write_text(signature_xml(), encoding="utf-8")
+            profile = profile_signature_directory(root)
+            passing = reconcile_profile(profile, inventory())
+            self.assertEqual(passing["status"], "pass")
+            self.assertEqual(passing["totals"]["functions_eligible"], 1)
+            self.assertEqual(passing["totals"]["signatures_emitted"], 1)
+
+            changed = json.loads(json.dumps(inventory()))
+            changed["programs"][0]["functions"][0]["name"] = "different"
+            quarantined = reconcile_profile(profile, changed)
+            self.assertEqual(quarantined["status"], "quarantine")
+            self.assertEqual(quarantined["totals"]["function_errors"], 2)
+
+    def test_semantic_summary_does_not_duplicate_full_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / f"sigs_{MD5}").write_text(signature_xml(), encoding="utf-8")
+            summary = semantic_profile_summary(profile_signature_directory(root))
+
+        self.assertEqual(summary["signature_count"], 1)
+        self.assertEqual(summary["programs"][0]["signatures_emitted"], 1)
+        self.assertNotIn("functions", summary["programs"][0])
+        self.assertNotIn('"vector":', json.dumps(summary))
+
+    def test_vector_index_is_compact_deterministic_and_reopens(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            signatures = root / "signatures"
+            signatures.mkdir()
+            (signatures / f"sigs_{MD5}").write_text(signature_xml(), encoding="utf-8")
+            profile = profile_signature_directory(signatures)
+            first = root / "first.bin"
+            second = root / "second.bin"
+            identity = write_vector_index(first, profile)
+            write_vector_index(second, profile)
+
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertEqual(identity["record_count"], 1)
+            self.assertEqual(
+                list(iter_vector_index(first)),
+                [
+                    (
+                        "5ef6b6dfa09ad751",
+                        profile["programs"][0]["semantic"]["functions"][0]["vector"][
+                            "vector_sha256"
+                        ],
+                    )
+                ],
+            )
+
+    def test_zero_signature_is_only_clean_when_no_function_is_eligible(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = profile_signature_directory(Path(temporary))
+            clean = reconcile_profile(profile, inventory(eligibility="thunk"))
+            self.assertEqual(clean["status"], "pass")
+            self.assertEqual(clean["programs"][0]["status"], "zero-signature")
+
+            quarantined = reconcile_profile(profile, inventory())
+            self.assertEqual(quarantined["status"], "quarantine")
+            self.assertEqual(quarantined["totals"]["function_errors"], 1)
+
+    def test_content_bundle_is_deterministic_and_reopens(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outputs = []
+            for ordinal in (1, 2):
+                staging = root / f"staging-{ordinal}"
+                (staging / "signatures").mkdir(parents=True)
+                (staging / "signatures" / f"sigs_{MD5}").write_text(
+                    signature_xml(), encoding="utf-8"
+                )
+                (staging / "profile.txt").write_text("profile\n", encoding="utf-8")
+                output = root / f"bundle-{ordinal}.tar.zst"
+                result = package_content_bundle(
+                    staging, output, zstd_level=3, zstd_threads=1
+                )
+                outputs.append((output.read_bytes(), result["content_sha256"]))
+
+        self.assertEqual(outputs[0], outputs[1])
+
+    def test_project_snapshot_detects_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "example.gpr").write_bytes(b"project")
+            repository = root / "example.rep"
+            repository.mkdir()
+            data = repository / "project.prp"
+            data.write_bytes(b"one")
+            before = project_tree_snapshot(root, "example")
+            data.write_bytes(b"two")
+            after = project_tree_snapshot(root, "example")
+        self.assertEqual(before["files"], 2)
+        self.assertNotEqual(before["sha256"], after["sha256"])
+
+    def test_known_ghidra_vector_hash(self) -> None:
+        self.assertEqual(
+            bsim_vector_hash64([(1, 1), (0x10203040, 2)]),
+            0x5EF6B6DFA09AD751,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

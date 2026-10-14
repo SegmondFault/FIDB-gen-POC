@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from fidb_poc.cell_runner import CellResolutionError, CellRunResult
-from fidb_poc.coordinator import Coordinator
+from fidb_poc.coordinator import Coordinator, QueueConfig
 from fidb_poc.queue_cli import (
     QueueCliError,
     _Heartbeat,
@@ -30,6 +30,7 @@ from fidb_poc.queue_cli import (
     _post_drain_maintenance,
     _post_recycle_memory_audit,
     _recycle_worker_process,
+    _run_worker,
     _staging_root,
     _validate_cell_timing,
     main,
@@ -401,6 +402,139 @@ class QueueCommandTests(unittest.TestCase):
             result.extend(("--queue", str(queue)))
         return result
 
+    def _bsim_authority_queue(self) -> Path:
+        manifest = self.directory / "bsim-materialized.json"
+        manifest.write_text(
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"})
+            + "\n",
+            encoding="utf-8",
+        )
+        queue = self.directory / "bsim-priority.toml"
+        queue.write_text(
+            "\n".join(
+                (
+                    'schema_version = "fidb-queue/v1"',
+                    'name = "bsim-generic-cli-rejection"',
+                    "",
+                    "[queue]",
+                    "armed = false",
+                    "max_workers = 1",
+                    'batch_order = ["c10-openssl"]',
+                    "poll_seconds = 1",
+                    "lease_seconds = 60",
+                    "max_attempts = 2",
+                    "",
+                    "[[batch]]",
+                    'id = "c10-openssl"',
+                    'name = "BSim OpenSSL"',
+                    f'plan = "{manifest.relative_to(self.project_root).as_posix()}"',
+                    "",
+                )
+            ),
+            encoding="utf-8",
+        )
+        return queue
+
+    def _create_bsim_ledger(self, queue: Path) -> None:
+        plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-bsim-cell",
+            "plan_digest": "b" * 64,
+            "matrices": [{"id": "c10-openssl", "kind": "bsim-sealed"}],
+            "cells": [
+                {
+                    "id": "sealed-cell",
+                    "matrix": "c10-openssl",
+                    "kind": "bsim-sealed",
+                    "status": "planned",
+                    "routing": {
+                        "executor": "bsim-local",
+                        "worker_pool": "bsim-local",
+                    },
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "sealed-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+
+        def resolve_bsim(*_args, **_kwargs):
+            return plan
+
+        with Coordinator(self.database, self.project_root) as coordinator:
+            coordinator.sync_queue(queue, plan_resolver=resolve_bsim, now=10)
+
+    def _create_legacy_fid_ledger(self, queue: Path) -> None:
+        plan = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "one-legacy-fid-cell",
+            "plan_digest": "c" * 64,
+            "matrices": [{"id": "legacy-native", "kind": "native"}],
+            "cells": [
+                {
+                    "id": "legacy-native-cell",
+                    "matrix": "legacy-native",
+                    "kind": "native",
+                    "status": "planned",
+                    "routing": {"executor": "native-local"},
+                }
+            ],
+            "queue_preview": [
+                {
+                    "position": 1,
+                    "base_cell": "legacy-native-cell",
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+            ],
+        }
+
+        def resolve_fid(*_args, **_kwargs):
+            return plan
+
+        with Coordinator(self.database, self.project_root) as coordinator:
+            coordinator.sync_queue(queue, plan_resolver=resolve_fid, now=10)
+
+    def _create_legacy_bsim_ledger(self) -> None:
+        with contextlib.closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("""
+                CREATE TABLE campaign (
+                    campaign_id TEXT PRIMARY KEY,
+                    schema_version TEXT NOT NULL CHECK (
+                        schema_version = 'fidb-bsim-work-ledger/v1'
+                    )
+                )
+                """)
+            connection.execute(
+                "INSERT INTO campaign (campaign_id, schema_version) VALUES (?, ?)",
+                ("legacy-bsim", "fidb-bsim-work-ledger/v1"),
+            )
+            connection.commit()
+
+    def _ledger_control_state(self) -> tuple[object, ...]:
+        uri = f"{self.database.resolve().as_uri()}?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
+            state = connection.execute(
+                "SELECT armed, paused, sync_generation, active_batch_id, "
+                "lookahead_batch_id FROM coordinator_state WHERE singleton = 1"
+            ).fetchone()
+            events = connection.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+            jobs = tuple(
+                connection.execute(
+                    "SELECT job_id, state, attempt_count, lease_generation "
+                    "FROM jobs ORDER BY job_id"
+                ).fetchall()
+            )
+        assert state is not None
+        return (*state, events, jobs)
+
     def _mixed_pool_queue(self) -> Path:
         path = self.directory / "mixed-pools.toml"
         path.write_text(
@@ -452,6 +586,243 @@ matrices = ["native-libraries"]
             snapshot = coordinator.snapshot()
         self.assertEqual(snapshot["counts"]["queued"], 1)
         self.assertEqual(snapshot["counts"]["complete"], 0)
+
+    def test_generic_sync_rejects_bsim_authority_before_creating_state(self) -> None:
+        errors = io.StringIO()
+        with (
+            patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("sync", self._bsim_authority_queue()))
+
+        self.assertEqual(status, 1)
+        coordinator.assert_not_called()
+        self.assertFalse(self.database.exists())
+        self.assertIn("generic FID queue CLI refuses BSim", errors.getvalue())
+        self.assertIn("fidb-poc bsim-queue", errors.getvalue())
+
+    def test_generic_sync_rejects_unknown_plan_before_creating_state(self) -> None:
+        queue = self._bsim_authority_queue()
+        (self.directory / "bsim-materialized.json").write_text(
+            json.dumps({"schema_version": "unrecognized-workload/v1"}) + "\n",
+            encoding="utf-8",
+        )
+        errors = io.StringIO()
+
+        with (
+            patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("sync", queue))
+
+        self.assertEqual(status, 1)
+        coordinator.assert_not_called()
+        self.assertFalse(self.database.exists())
+        self.assertIn(
+            "cannot establish queue plan workload identity", errors.getvalue()
+        )
+
+    def test_generic_sync_rejects_malformed_plan_before_creating_state(self) -> None:
+        queue = self._bsim_authority_queue()
+        (self.directory / "bsim-materialized.json").write_text(
+            "not valid JSON or TOML\n",
+            encoding="utf-8",
+        )
+        errors = io.StringIO()
+
+        with (
+            patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("sync", queue))
+
+        self.assertEqual(status, 1)
+        coordinator.assert_not_called()
+        self.assertFalse(self.database.exists())
+        self.assertIn(
+            "cannot establish queue plan workload identity", errors.getvalue()
+        )
+
+    def test_generic_control_plane_rejects_existing_bsim_ledger_without_mutation(
+        self,
+    ) -> None:
+        queue = self._queue(armed=False)
+        self._create_bsim_ledger(queue)
+        before = self._ledger_control_state()
+        commands = (
+            self._arguments("sync", queue),
+            self._arguments("preflight", queue),
+            self._arguments("resolve-preflight"),
+            self._arguments("status"),
+            self._arguments("events"),
+            self._arguments("doctor"),
+            self._arguments("pause") + ["--reason", "test"],
+            self._arguments("resume"),
+            self._arguments("reconfigure-runtime", queue)
+            + [
+                "--expected-sync-generation",
+                "1",
+                "--expected-active-jobs",
+                "1",
+                "--reason",
+                "test",
+            ],
+            self._arguments("disarm-for-recovery", queue)
+            + [
+                "--expected-sync-generation",
+                "1",
+                "--expected-active-jobs",
+                "1",
+                "--expected-live-jobs",
+                "0",
+                "--reason",
+                "test",
+            ],
+            self._arguments("requeue-failed")
+            + ["--batch", "batch-mirai", "--expected-count", "1", "--reason", "test"],
+            self._arguments("requeue-interrupted")
+            + ["--batch", "batch-mirai", "--expected-count", "1", "--reason", "test"],
+            self._arguments("requeue-interrupted-set")
+            + ["--scope", "batch-mirai=1", "--reason", "test"],
+            self._arguments("quarantine-pathological")
+            + [
+                "--batch",
+                "batch-mirai",
+                "--job",
+                f"job-{'a' * 64}",
+                "--expected-count",
+                "1",
+                "--reason",
+                "test",
+            ],
+            self._arguments("release-pathological")
+            + ["--batch", "batch-mirai", "--expected-count", "1", "--reason", "test"],
+            self._arguments("start-block", queue),
+            self._arguments("run", queue)
+            + ["--worker-id", "ordinary-worker", "--once"],
+        )
+        for arguments in commands:
+            with self.subTest(command=arguments[0]):
+                errors = io.StringIO()
+                with (
+                    patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+                    contextlib.redirect_stderr(errors),
+                ):
+                    self.assertEqual(main(arguments), 1)
+                coordinator.assert_not_called()
+                self.assertIn("generic FID queue CLI refuses BSim", errors.getvalue())
+
+        self.assertEqual(self._ledger_control_state(), before)
+
+    def test_generic_status_accepts_legacy_fid_cell_without_explicit_pool(self) -> None:
+        queue = self._queue(armed=False)
+        self._create_legacy_fid_ledger(queue)
+        output = io.StringIO()
+
+        with contextlib.redirect_stdout(output):
+            status = main(self._arguments("status"))
+
+        self.assertEqual(status, 0)
+        self.assertIn('"status": "disarmed"', output.getvalue())
+
+    def test_coordinator_workload_fence_closes_generic_guard_race(self) -> None:
+        queue = self._queue(armed=False)
+        self._create_bsim_ledger(queue)
+        before = self._ledger_control_state()
+        errors = io.StringIO()
+
+        with (
+            patch("fidb_poc.queue_cli._ledger_contains_bsim", return_value=False),
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("pause") + ["--reason", "test"])
+
+        self.assertEqual(status, 1)
+        self.assertEqual(self._ledger_control_state(), before)
+        self.assertIn("coordinator workload differs", errors.getvalue())
+
+    def test_loaded_queue_recheck_closes_authority_replacement_race(self) -> None:
+        ordinary_queue = self._queue(armed=False)
+        bsim_config = QueueConfig.load(self._bsim_authority_queue(), self.project_root)
+        with Coordinator(
+            self.database, self.project_root, expected_workload="fid"
+        ) as coordinator:
+            coordinator.sync_queue(ordinary_queue, now=10)
+        before = self._ledger_control_state()
+        errors = io.StringIO()
+        arguments = self._arguments("reconfigure-runtime", ordinary_queue)
+        arguments.extend(
+            (
+                "--expected-sync-generation",
+                "1",
+                "--expected-active-jobs",
+                "1",
+                "--reason",
+                "authority replacement regression",
+            )
+        )
+
+        with (
+            patch("fidb_poc.queue_cli.QueueConfig.load", return_value=bsim_config),
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(arguments)
+
+        self.assertEqual(status, 1)
+        self.assertEqual(self._ledger_control_state(), before)
+        self.assertIn("generic FID queue CLI refuses BSim", errors.getvalue())
+
+    def test_generic_control_plane_rejects_legacy_bsim_ledger_without_migration(
+        self,
+    ) -> None:
+        self._create_legacy_bsim_ledger()
+        before = self.database.read_bytes()
+        errors = io.StringIO()
+
+        with (
+            patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("pause") + ["--reason", "test"])
+
+        self.assertEqual(status, 1)
+        coordinator.assert_not_called()
+        self.assertEqual(self.database.read_bytes(), before)
+        self.assertFalse(Path(f"{self.database}-wal").exists())
+        self.assertFalse(Path(f"{self.database}-shm").exists())
+        self.assertIn("generic FID queue CLI refuses BSim", errors.getvalue())
+
+    def test_generic_control_plane_rejects_unknown_ledger_without_migration(
+        self,
+    ) -> None:
+        with contextlib.closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("CREATE TABLE unknown_state (value TEXT NOT NULL)")
+            connection.execute("INSERT INTO unknown_state VALUES ('preserve-me')")
+            connection.execute(
+                "CREATE TABLE coordinator_workload_identity "
+                "(singleton INTEGER, workload TEXT)"
+            )
+            connection.execute(
+                "INSERT INTO coordinator_workload_identity VALUES (1, 'fid')"
+            )
+            connection.commit()
+        before = self.database.read_bytes()
+        errors = io.StringIO()
+
+        with (
+            patch("fidb_poc.queue_cli.Coordinator") as coordinator,
+            contextlib.redirect_stderr(errors),
+        ):
+            status = main(self._arguments("pause") + ["--reason", "test"])
+
+        self.assertEqual(status, 1)
+        coordinator.assert_not_called()
+        self.assertEqual(self.database.read_bytes(), before)
+        self.assertFalse(Path(f"{self.database}-wal").exists())
+        self.assertFalse(Path(f"{self.database}-shm").exists())
+        self.assertIn(
+            "cannot establish coordinator workload identity", errors.getvalue()
+        )
 
     def test_run_refuses_disarmed_toml_before_claim_or_execution(self) -> None:
         errors = io.StringIO()
@@ -673,6 +1044,48 @@ finish_started_batch = true
         self.assertTrue(document["summary"]["ready"])
         preflight.assert_called_once()
         run_cell.assert_not_called()
+
+    def test_read_only_commands_do_not_backfill_legacy_workload_marker(self) -> None:
+        queue = self._queue(armed=False)
+        with Coordinator(self.database, self.project_root) as coordinator:
+            coordinator.sync_queue(queue, now=10)
+        with contextlib.closing(sqlite3.connect(self.database)) as connection:
+            connection.execute("DROP TABLE coordinator_workload_identity")
+            connection.commit()
+
+        resolved = {
+            "cell_id": "resolved-cell",
+            "kind": "malware",
+            "executor": "qemu",
+            "route_id": None,
+            "treatment_id": None,
+            "toolchain_identity": None,
+            "factor_variants_catalog_sha256": "a" * 64,
+            "factor_variant_count": 0,
+            "pins_sha256": "b" * 64,
+        }
+        commands = (
+            self._arguments("status"),
+            self._arguments("doctor"),
+            self._arguments("resolve-preflight"),
+        )
+        for arguments in commands:
+            with self.subTest(command=arguments[0]):
+                output = io.StringIO()
+                with (
+                    patch(
+                        "fidb_poc.queue_cli.preflight_cell_authority",
+                        return_value=resolved,
+                    ),
+                    contextlib.redirect_stdout(output),
+                ):
+                    self.assertEqual(main(arguments), 0)
+                with contextlib.closing(sqlite3.connect(self.database)) as connection:
+                    marker = connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                        "AND name = 'coordinator_workload_identity'"
+                    ).fetchone()
+                self.assertIsNone(marker)
 
     def test_doctor_reports_guarded_recovery_without_mutating_ledger(self) -> None:
         queue = self._queue(armed=True)
@@ -1269,24 +1682,34 @@ finish_started_batch = true
         self.assertIn("forced fsync failure", errors.getvalue())
 
     def test_state_path_outside_project_fails_cleanly(self) -> None:
-        outside = Path(tempfile.gettempdir()) / "fidb-outside-ledger.sqlite3"
-        errors = io.StringIO()
-        with contextlib.redirect_stderr(errors):
-            status = main(
-                [
-                    "sync",
-                    "--project-root",
-                    str(self.project_root),
-                    "--state",
-                    str(outside),
-                    "--queue",
-                    str(self._queue(armed=False)),
-                ]
+        # TMPDIR is intentionally allowed to point inside the checkout during
+        # hermetic test runs, so tempfile.gettempdir() is not an outside-root
+        # authority.  Use the host's explicit Linux scratch root instead.
+        with tempfile.TemporaryDirectory(
+            prefix="fidb-queue-cli-outside-test-", dir="/tmp"
+        ) as temporary:
+            outside = Path(temporary) / "ledger.sqlite3"
+            self.assertNotEqual(
+                self.project_root.resolve(),
+                Path(os.path.commonpath((self.project_root, outside))).resolve(),
             )
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                status = main(
+                    [
+                        "sync",
+                        "--project-root",
+                        str(self.project_root),
+                        "--state",
+                        str(outside),
+                        "--queue",
+                        str(self._queue(armed=False)),
+                    ]
+                )
 
-        self.assertEqual(status, 1)
-        self.assertFalse(outside.exists())
-        self.assertIn("must remain inside the project root", errors.getvalue())
+            self.assertEqual(status, 1)
+            self.assertFalse(outside.exists())
+            self.assertIn("must remain inside the project root", errors.getvalue())
 
     def test_worker_requeues_when_result_returns_with_open_stage(self) -> None:
         queue = self._queue(armed=True)
@@ -1673,6 +2096,29 @@ finish_started_batch = true
         self.assertEqual(raised.exception.code, 2)
         self.assertIn("invalid choice", errors.getvalue())
         self.assertFalse(self.database.exists())
+
+    def test_generic_fid_worker_rejects_bsim_pool_before_state_access(self) -> None:
+        errors = io.StringIO()
+        arguments = self._arguments("run", self._mixed_pool_queue())
+        arguments.extend(
+            ("--worker-id", "ordinary-worker", "--pool", "bsim-local", "--once")
+        )
+        with (
+            contextlib.redirect_stderr(errors),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            main(arguments)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("invalid choice", errors.getvalue())
+        self.assertFalse(self.database.exists())
+
+        direct = type("Arguments", (), {"pool": "bsim-local"})()
+        with (
+            patch("fidb_poc.queue_cli._paths") as paths,
+            self.assertRaisesRegex(QueueCliError, "BSim-only"),
+        ):
+            _run_worker(direct)
+        paths.assert_not_called()
 
 
 if __name__ == "__main__":

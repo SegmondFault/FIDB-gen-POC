@@ -1,0 +1,754 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from pathlib import Path
+import tempfile
+import tomllib
+import unittest
+
+from fidb_poc.bsim_evidence import project_tree_snapshot
+from fidb_poc.coordinator_config import QueueConfig
+from scripts.plan_bsim_c10 import (
+    C10PlanError,
+    C10_LIBRARY_IDS,
+    build_manifest,
+    render_armed_queue,
+    render_disarmed_queue,
+    render_manifest,
+    sha256_file,
+    write_closed_outputs,
+    write_or_check,
+)
+from scripts.materialize_bsim_c10_authority import (
+    PROJECT_ROOT as REPOSITORY_ROOT,
+    build_authority,
+)
+
+VERSIONS = {
+    "openssl": "3.5.8",
+    "sqlite": "3.53.4",
+    "xz": "5.8.3",
+    "zstd": "1.5.7",
+    "pcre2": "10.48",
+    "lz4": "1.10.0",
+    "gettext": "1.0",
+    "nghttp2": "1.70.0",
+    "readline": "8.3",
+    "gmp": "6.3.0",
+}
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _write_json(path: Path, value: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+
+
+class BSimC10PlanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temporary.name)
+        cls.source_path = cls.root / "sources/c-top10-v1.toml"
+        cls.bridge_path = cls.root / "bsim/c10-analysis-policy-bridge-v1.json"
+        cls.dispatch_path = cls.root / "bsim/workload-dispatch-c10-v1.toml"
+        cls.receipt_path = (
+            cls.root
+            / "artifacts/exports/safeguards/fidb-c53-fidbf-v1-source-receipt.json"
+        )
+        cls.plan_path = cls.root / "bsim/backfill-c10-v1.toml"
+        cls.fresh_plan_path = cls.root / "bsim/backfill-c10-fresh-v1.toml"
+
+        source_lines = [
+            'schema_version = "fidb-source-pack/v1"',
+            'id = "c-top10-v1"',
+            'label = "test C10"',
+        ]
+        source_sha256: dict[str, str] = {}
+        for rank, library_id in enumerate(C10_LIBRARY_IDS, start=1):
+            source_sha256[library_id] = _digest(f"source:{library_id}")
+            source_lines.extend(
+                [
+                    "",
+                    "[[source]]",
+                    f"rank = {rank}",
+                    f'id = "{library_id}"',
+                    f'version = "{VERSIONS[library_id]}"',
+                    f'sha256 = "{source_sha256[library_id]}"',
+                ]
+            )
+        cls.source_path.parent.mkdir(parents=True, exist_ok=True)
+        cls.source_path.write_text("\n".join(source_lines) + "\n", encoding="utf-8")
+
+        selected_artifacts: list[dict[str, object]] = []
+        bridge_entries: list[dict[str, object]] = []
+        cls.first_pipeline: Path | None = None
+        cls.first_project_parent: Path | None = None
+        cls.first_object: Path | None = None
+        for rank, library_id in enumerate(C10_LIBRARY_IDS, start=1):
+            for cell_index in range(222):
+                route_index, treatment_index = divmod(cell_index, 6)
+                route_id = f"route-{route_index:02d}"
+                treatment_id = f"treatment-{treatment_index}"
+                identity = (
+                    f"{library_id}@{VERSIONS[library_id]}:" f"{route_id}:{treatment_id}"
+                )
+                job_id = f"job-{rank:02d}-{cell_index:03d}"
+                attempt = cls.root / f"artifacts/runs/{job_id}/attempt-1"
+                seal_path = attempt / "artifacts/cell-seal.json"
+                pipeline_path = attempt / "artifacts/libs/fidb_manifest.csv"
+                pipeline_path.parent.mkdir(parents=True, exist_ok=True)
+                pipeline_path.write_text(f"pipeline,{identity}\n", encoding="utf-8")
+                projects = attempt / "work/ghidra/projects"
+                projects.mkdir(parents=True, exist_ok=True)
+                project_name = f"project-{rank:02d}-{cell_index:03d}"
+                (projects / f"{project_name}.gpr").write_bytes(b"gpr")
+                repository = projects / f"{project_name}.rep"
+                repository.mkdir()
+                (repository / "project.prp").write_bytes(b"x" * (cell_index + 1))
+                references = attempt / "work/ghidra/references"
+                references.mkdir(parents=True)
+                (references / "input.o").write_bytes(
+                    f"input:{identity}".encode("utf-8")
+                )
+                object_root = attempt / f"work/builds/{library_id}/objects"
+                object_root.mkdir(parents=True)
+                first_object = object_root / "first.o"
+                second_object = object_root / "second.o"
+                first_object.write_bytes(b"x" * (cell_index + 1))
+                second_object.write_bytes(b"y")
+                object_paths = [
+                    first_object.relative_to(attempt).as_posix(),
+                    second_object.relative_to(attempt).as_posix(),
+                ]
+                object_sha256 = [sha256_file(first_object), sha256_file(second_object)]
+                analysis = {
+                    "analysis_profile": "fid-safe-default",
+                    "ghidra_language": f"language-{rank}",
+                    "ghidra_compiler_spec": "default",
+                }
+                sealed_timing = library_id == "openssl" and cell_index < 174
+                seal: dict[str, object] = {
+                    "schema_version": "fidb-cell-seal/v1",
+                    "cell": {"resolved_cell_sha256": _digest(f"cell:{identity}")},
+                    "pins": {
+                        "recipe": {
+                            "name": library_id,
+                            "version": VERSIONS[library_id],
+                            "sha256": source_sha256[library_id],
+                        },
+                        "toolchain": {"route": route_id},
+                        "build": {"treatment": treatment_id},
+                        "analysis": analysis,
+                    },
+                    "evidence": {
+                        "analysis_artifact_kind": "archive_members",
+                        "analysis_artifact_path": ";".join(object_paths),
+                        "analysis_artifact_sha256": ";".join(object_sha256),
+                        "object_count": 2,
+                        "pipeline_manifest": {
+                            "path": "artifacts/libs/fidb_manifest.csv",
+                            "sha256": sha256_file(pipeline_path),
+                            "bytes": pipeline_path.stat().st_size,
+                        },
+                    },
+                    "counts": {
+                        "programs": 2,
+                        "attempted": 100 + cell_index,
+                        "added": 90 + cell_index,
+                    },
+                    "timing": {
+                        "spans": (
+                            [
+                                {
+                                    "stage": "ghidra-import-analysis",
+                                    "metrics": {
+                                        "analysis_policy": "ghidra-fid-safe-analysis-v1"
+                                    },
+                                }
+                            ]
+                            if sealed_timing
+                            else []
+                        )
+                    },
+                }
+                _write_json(seal_path, seal)
+                seal_sha256 = sha256_file(seal_path)
+                relative_seal = seal_path.relative_to(cls.root).as_posix()
+                selected_artifacts.append(
+                    {
+                        "identity": identity,
+                        "job_id": job_id,
+                        "seal_path": relative_seal,
+                        "seal_sha256": seal_sha256,
+                    }
+                )
+                if not sealed_timing:
+                    bridge_entries.append(
+                        {
+                            "source_cell_id": f"{job_id}/attempt-1",
+                            "exact_identity": identity,
+                            "cell_seal_sha256": seal_sha256,
+                            "language_id": analysis["ghidra_language"],
+                            "compiler_spec_id": analysis["ghidra_compiler_spec"],
+                            "analysis_profile": analysis["analysis_profile"],
+                            "analysis_policy_id": "ghidra-fid-safe-analysis-v1",
+                            "admission_basis": (
+                                "sealed-profile-plus-current-default-policy-authority"
+                            ),
+                        }
+                    )
+                if rank == 1 and cell_index == 0:
+                    cls.first_pipeline = pipeline_path
+                    cls.first_project_parent = projects
+                    cls.first_object = first_object
+
+        cls.bridge = {
+            "schema_version": "fidb-bsim-analysis-policy-bridge/v1",
+            "entry_count": len(bridge_entries),
+            "entries": bridge_entries,
+        }
+        if len(bridge_entries) != 2_046:
+            raise AssertionError("fixture must contain exactly 2,046 bridge rows")
+        _write_json(cls.bridge_path, cls.bridge)
+        cls.dispatch_path.write_text(
+            'schema_version = "fidb-bsim-workload-dispatch/v1"\n',
+            encoding="utf-8",
+        )
+
+        other_artifacts: list[dict[str, object]] = []
+        remaining = 7_530
+        for library_index in range(43):
+            count = 180 if library_index == 42 else 175
+            remaining -= count
+            library_id = f"other-{library_index + 1:02d}"
+            for cell_index in range(count):
+                other_artifacts.append(
+                    {
+                        "identity": (
+                            f"{library_id}@1.0:route-{cell_index:04d}:treatment-0"
+                        )
+                    }
+                )
+        if remaining != 0:
+            raise AssertionError("fixture must contain exactly 7,530 excluded cells")
+        artifacts = list(reversed([*selected_artifacts, *other_artifacts]))
+        cls.receipt = {
+            "schema_version": "fidb-export-safeguard/v1",
+            "artifact_count": 9_750,
+            "population_sha256": "a" * 64,
+            "ledger_snapshot": {
+                "path": "artifacts/exports/safeguards/fidb-c53-ledger.sqlite3",
+                "sha256": "b" * 64,
+                "bytes": 123,
+            },
+            "artifacts": artifacts,
+        }
+        _write_json(cls.receipt_path, cls.receipt)
+        cls._write_plan()
+        cls._write_fresh_plan()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.temporary.cleanup()
+
+    @classmethod
+    def _write_plan(cls) -> None:
+        ordered = ", ".join(f'"{value}"' for value in C10_LIBRARY_IDS)
+        cls.plan_text = f"""schema_version = "fidb-bsim-backfill-plan/v2"
+id = "c10-bsim-generation-v1"
+state = "approved-disarmed"
+
+[source_population]
+safeguard_receipt = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-source-receipt.json"
+safeguard_receipt_sha256 = "{sha256_file(cls.receipt_path)}"
+population_sha256 = "{'a' * 64}"
+ledger_snapshot = "artifacts/exports/safeguards/fidb-c53-ledger.sqlite3"
+ledger_snapshot_sha256 = "{'b' * 64}"
+expected_source_cells = 9750
+
+[selection]
+source_authority = "sources/c-top10-v1.toml"
+source_authority_sha256 = "{sha256_file(cls.source_path)}"
+ordered_libraries = [{ordered}]
+expected_libraries = 10
+expected_exact_cells = 2220
+expected_cells_per_library = 222
+
+[analysis_policy_bridge]
+schema_version = "fidb-bsim-analysis-policy-bridge/v1"
+path = "bsim/c10-analysis-policy-bridge-v1.json"
+sha256 = "{sha256_file(cls.bridge_path)}"
+entry_count = 2046
+
+[dispatch]
+path = "bsim/workload-dispatch-c10-v1.toml"
+sha256 = "{sha256_file(cls.dispatch_path)}"
+
+[outputs]
+runtime_root = "var/fidb-bsim/c10-bsim-portable-generation-v1"
+work_ledger = "var/fidb-bsim/c10-bsim-portable-generation-v1/work-ledger.sqlite3"
+canary_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/canaries"
+production_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/production"
+qualification_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/qualifications"
+worker_resolution_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/worker-resolutions"
+report_root = "var/fidb-bsim/scheduled-c10-20261012"
+
+[chunking]
+canary_max_cells_per_chunk = 1
+canary_max_project_apparent_bytes_per_chunk = 1000000
+canary_max_fid_attempted_functions_per_chunk = 1000000
+production_max_cells_per_chunk = 50
+production_max_project_apparent_bytes_per_chunk = 1000000
+production_max_fid_attempted_functions_per_chunk = 1000000
+"""
+        cls.plan_path.parent.mkdir(parents=True, exist_ok=True)
+        cls.plan_path.write_text(cls.plan_text, encoding="utf-8")
+
+    @classmethod
+    def _write_fresh_plan(cls) -> None:
+        legacy_chunking = """[chunking]
+canary_max_cells_per_chunk = 1
+canary_max_project_apparent_bytes_per_chunk = 1000000
+canary_max_fid_attempted_functions_per_chunk = 1000000
+production_max_cells_per_chunk = 50
+production_max_project_apparent_bytes_per_chunk = 1000000
+production_max_fid_attempted_functions_per_chunk = 1000000
+"""
+        fresh_chunking = """[chunking]
+mode = "library-granular"
+canary_max_cells_per_chunk = 1
+production_cells_per_library = 222
+expected_canary_chunks = 10
+expected_production_chunks = 10
+canaries_are_scratch_qualifications = true
+canary_cells_excluded_from_production = false
+homogeneous_library_required = true
+oversized_single_cell_allowed = false
+"""
+        sealed_inputs = """[sealed_inputs]
+mode = "fresh-sealed-object-import"
+authority = "cell-seal-evidence-analysis-artifacts"
+inventory_order = "cell-seal-semicolon-order"
+digest_algorithm = "sha256"
+rehash_before_import = true
+require_one_program_per_object = true
+retained_project_role = "comparison-only-optional"
+project_creation = "isolated-clean-create"
+
+"""
+        fresh_text = (
+            cls.plan_text.replace("[outputs]\n", sealed_inputs + "[outputs]\n")
+            .replace(legacy_chunking, fresh_chunking)
+            .replace(
+                'work_ledger = "var/fidb-bsim/c10-bsim-portable-generation-v1/work-ledger.sqlite3"',
+                'work_ledger = "var/fidb-bsim/c10-bsim-portable-generation-v1/qualification-ledger.sqlite3"\n'
+                'coordinator_database = "var/fidb-bsim/c10-bsim-portable-generation-v1/coordinator.sqlite3"',
+            )
+        )
+        if fresh_text == cls.plan_text:
+            raise AssertionError("fresh fixture did not change the legacy plan")
+        cls.fresh_plan_path.write_text(fresh_text, encoding="utf-8")
+
+    def test_materializes_exact_ranked_homogeneous_population(self) -> None:
+        manifest = build_manifest(self.root, self.plan_path)
+        self.assertEqual(
+            manifest["schema_version"], "fidb-bsim-c10-materialized-work-plan/v1"
+        )
+        self.assertEqual(9_750, manifest["counts"]["source_cells"])
+        self.assertEqual(53, manifest["counts"]["source_libraries"])
+        self.assertEqual(2_220, manifest["counts"]["selected_cells"])
+        self.assertEqual(10, manifest["counts"]["selected_libraries"])
+        self.assertEqual(2_046, manifest["counts"]["bridge_cells"])
+        self.assertEqual(174, manifest["counts"]["sealed_timing_policy_cells"])
+        self.assertEqual(10, manifest["counts"]["canary_cells"])
+        self.assertEqual(2_210, manifest["counts"]["production_cells"])
+        self.assertEqual(10, manifest["counts"]["canary_chunks"])
+        self.assertEqual(50, manifest["counts"]["production_chunks"])
+        self.assertEqual(
+            list(C10_LIBRARY_IDS),
+            [row["id"] for row in manifest["selection"]["ordered_libraries"]],
+        )
+        self.assertEqual(
+            manifest["selected_population_sha256"],
+            manifest["selection"]["selected_population_sha256"],
+        )
+        self.assertEqual(64, len(manifest["selected_population_sha256"]))
+        self.assertEqual(manifest["supervisor_order"], manifest["explicit_chunk_order"])
+        self.assertEqual(
+            [row["chunk_id"] for row in manifest["chunks"]["canary_chunks"]],
+            manifest["supervisor_order"][:10],
+        )
+
+        chunks = [
+            *manifest["chunks"]["canary_chunks"],
+            *manifest["chunks"]["production_chunks"],
+        ]
+        selected_ids = {row["source_cell_id"] for row in manifest["work_items"]}
+        chunked_ids = [
+            source_cell_id
+            for chunk in chunks
+            for source_cell_id in chunk["source_cell_ids"]
+        ]
+        self.assertEqual(2_220, len(chunked_ids))
+        self.assertEqual(selected_ids, set(chunked_ids))
+        self.assertEqual(len(chunked_ids), len(set(chunked_ids)))
+        for chunk in chunks:
+            self.assertEqual(
+                {chunk["library_id"]},
+                {identity.split("@", 1)[0] for identity in chunk["exact_identities"]},
+            )
+            self.assertIn(chunk["library_id"], chunk["chunk_id"])
+            self.assertEqual(f"c10-{chunk['library_id']}", chunk["workload_stratum_id"])
+            self.assertLessEqual(chunk["cell_count"], 50)
+        self.assertTrue(
+            all(
+                row["requires_h2_round_trip"] and row["cell_count"] == 1
+                for row in manifest["chunks"]["canary_chunks"]
+            )
+        )
+        self.assertTrue(
+            all(
+                not row["requires_h2_round_trip"]
+                for row in manifest["chunks"]["production_chunks"]
+            )
+        )
+
+        expected_p95_index = math.ceil(222 * 0.95) - 1
+        self.assertEqual(210, expected_p95_index)
+        for canary in manifest["canaries"]:
+            self.assertTrue(canary["exact_identity"].endswith("route-35:treatment-0"))
+
+        first = manifest["work_items"][0]
+        self.assertEqual(
+            project_tree_snapshot(self.first_project_parent, "project-01-000"),
+            first["project_tree_snapshot"],
+        )
+        rendered = render_manifest(manifest)
+        self.assertNotIn(str(self.root), rendered)
+        self.assertEqual(
+            rendered,
+            render_manifest(build_manifest(self.root, self.plan_path)),
+        )
+
+    def test_write_refuses_overwrite_and_check_is_byte_exact(self) -> None:
+        manifest = build_manifest(self.root, self.plan_path)
+        rendered = render_manifest(manifest)
+        output = self.root / "output/c10.json"
+        write_or_check(output, rendered, check=False)
+        with self.assertRaisesRegex(C10PlanError, "refusing to overwrite"):
+            write_or_check(output, rendered, check=False)
+        write_or_check(output, rendered, check=True)
+        with self.assertRaisesRegex(C10PlanError, "stale"):
+            write_or_check(output, rendered + " ", check=True)
+
+    def test_fresh_mode_rehashes_sealed_objects_and_builds_ten_library_chunks(
+        self,
+    ) -> None:
+        manifest = build_manifest(self.root, self.fresh_plan_path)
+        self.assertEqual(
+            "fresh-sealed-object-import", manifest["input_capture"]["mode"]
+        )
+        self.assertEqual(
+            "fidb-bsim-c10-selected-population/v2",
+            manifest["selection"]["selected_population_schema"],
+        )
+        self.assertEqual(
+            "fidb-bsim-c10-sealed-object-population/v1",
+            manifest["sealed_object_population"]["schema_version"],
+        )
+        self.assertEqual(2_220, manifest["sealed_object_population"]["cell_count"])
+        self.assertEqual(4_440, manifest["sealed_object_population"]["object_count"])
+        self.assertEqual(249_750, manifest["sealed_object_population"]["bytes"])
+        self.assertEqual(64, len(manifest["sealed_object_population"]["sha256"]))
+        self.assertEqual(4_440, manifest["counts"]["sealed_object_occurrences"])
+        self.assertEqual(249_750, manifest["counts"]["sealed_object_bytes"])
+        self.assertEqual(2_220, manifest["counts"]["production_cells"])
+        self.assertEqual(10, manifest["counts"]["production_chunks"])
+        self.assertEqual(10, manifest["counts"]["canary_cells"])
+        self.assertEqual(10, manifest["counts"]["canary_chunks"])
+
+        production = manifest["chunks"]["production_chunks"]
+        self.assertEqual(
+            list(C10_LIBRARY_IDS), [row["library_id"] for row in production]
+        )
+        self.assertTrue(all(row["cell_count"] == 222 for row in production))
+        self.assertTrue(all(not row["requires_h2_round_trip"] for row in production))
+        production_ids = [
+            source_cell_id
+            for chunk in production
+            for source_cell_id in chunk["source_cell_ids"]
+        ]
+        selected_ids = {row["source_cell_id"] for row in manifest["work_items"]}
+        self.assertEqual(2_220, len(production_ids))
+        self.assertEqual(2_220, len(set(production_ids)))
+        self.assertEqual(selected_ids, set(production_ids))
+
+        canary_ids = {
+            chunk["source_cell_ids"][0] for chunk in manifest["chunks"]["canary_chunks"]
+        }
+        self.assertEqual(10, len(canary_ids))
+        self.assertTrue(canary_ids.issubset(set(production_ids)))
+        self.assertEqual(
+            [row["chunk_id"] for row in manifest["chunks"]["canary_chunks"]],
+            manifest["explicit_chunk_order"][:10],
+        )
+        self.assertEqual(
+            [row["chunk_id"] for row in production],
+            manifest["explicit_chunk_order"][10:],
+        )
+        for canary in manifest["canaries"]:
+            self.assertEqual("p95-sealed-object-bytes", canary["selection"])
+            self.assertTrue(canary["exact_identity"].endswith("route-35:treatment-0"))
+            self.assertEqual(212, canary["sealed_object_bytes"])
+
+        first = manifest["work_items"][0]
+        self.assertEqual(2, first["sealed_object_count"])
+        self.assertEqual(2, first["sealed_object_bytes"])
+        self.assertEqual(
+            "fidb-bsim-sealed-object-inventory/v1",
+            first["sealed_object_inventory"]["schema_version"],
+        )
+        self.assertEqual(64, len(first["sealed_object_inventory"]["inventory_sha256"]))
+        self.assertEqual(
+            [1, 2],
+            [row["position"] for row in first["sealed_object_inventory"]["objects"]],
+        )
+        self.assertEqual(
+            ["0001-first.o", "0002-second.o"],
+            [row["import_name"] for row in first["sealed_object_inventory"]["objects"]],
+        )
+        self.assertEqual(
+            sha256_file(self.first_object),
+            first["sealed_object_inventory"]["objects"][0]["sha256"],
+        )
+        self.assertEqual(
+            first["cell_seal_sha256"],
+            first["sealed_object_inventory"]["cell_seal_sha256"],
+        )
+        self.assertFalse(first["comparison_project"]["available"])
+        self.assertEqual(
+            "comparison-only-out-of-band-qualification",
+            first["comparison_project"]["role"],
+        )
+        self.assertEqual(
+            "not-resolved-by-production-authority",
+            first["comparison_project"]["reason"],
+        )
+        self.assertNotIn("project_tree_snapshot", first["comparison_project"])
+        self.assertNotIn("project_tree_snapshot", first)
+        self.assertEqual(
+            render_manifest(manifest),
+            render_manifest(build_manifest(self.root, self.fresh_plan_path)),
+        )
+
+    def test_fresh_mode_rejects_sealed_object_content_drift(self) -> None:
+        original = self.first_object.read_bytes()
+        try:
+            self.first_object.write_bytes(original + b"drift")
+            with self.assertRaisesRegex(C10PlanError, "sealed object.*digest mismatch"):
+                build_manifest(self.root, self.fresh_plan_path)
+        finally:
+            self.first_object.write_bytes(original)
+
+    def test_fresh_mode_renders_closed_disarmed_standard_queue(self) -> None:
+        manifest = build_manifest(self.root, self.fresh_plan_path)
+        manifest_output = self.root / "output/fresh-materialized-plan.json"
+        queue_output = self.root / "output/fresh-queue.toml"
+        manifest_rendered = render_manifest(manifest)
+        queue_rendered = render_disarmed_queue(self.root, manifest_output, manifest)
+        write_closed_outputs(
+            manifest_output,
+            manifest_rendered,
+            queue_output,
+            queue_rendered,
+            check=False,
+        )
+        write_closed_outputs(
+            manifest_output,
+            manifest_rendered,
+            queue_output,
+            queue_rendered,
+            check=True,
+        )
+
+        config = QueueConfig.load(queue_output, self.root)
+        self.assertFalse(config.armed)
+        self.assertEqual(10, config.max_workers)
+        self.assertEqual(2, config.max_attempts)
+        self.assertEqual(60, config.retry_backoff_seconds)
+        self.assertEqual(300, config.retry_backoff_max_seconds)
+        self.assertEqual(
+            tuple(f"c10-{library_id}" for library_id in C10_LIBRARY_IDS),
+            config.batch_order,
+        )
+
+        armed_output = self.root / "output/fresh-armed-queue.toml"
+        armed_output.write_text(
+            render_armed_queue(self.root, manifest_output, manifest),
+            encoding="utf-8",
+        )
+        armed = QueueConfig.load(armed_output, self.root)
+        self.assertTrue(armed.armed)
+        self.assertEqual(config.batch_order, armed.batch_order)
+        self.assertEqual(config.operations.document(), armed.operations.document())
+        self.assertEqual(10, len(config.batches))
+        self.assertEqual(
+            config.batch_order, tuple(batch.id for batch in config.batches)
+        )
+        self.assertTrue(all(batch.executions == 222 for batch in config.batches))
+        self.assertEqual(
+            tuple((batch.id,) for batch in config.batches),
+            tuple(batch.matrices for batch in config.batches),
+        )
+        self.assertFalse(config.operations.schedule.enabled)
+        self.assertTrue(config.operations.schedule.finish_started_batch)
+        self.assertFalse(config.operations.schedule.chain_batches)
+        self.assertFalse(config.operations.schedule.tail_fill.enabled)
+
+    def test_rejects_any_change_to_ranked_library_scope(self) -> None:
+        original = self.plan_path.read_text(encoding="utf-8")
+        try:
+            changed = original.replace(
+                'ordered_libraries = ["openssl", "sqlite"',
+                'ordered_libraries = ["sqlite", "openssl"',
+            )
+            self.plan_path.write_text(changed, encoding="utf-8")
+            with self.assertRaisesRegex(C10PlanError, "ordered C10 library list"):
+                build_manifest(self.root, self.plan_path)
+        finally:
+            self.plan_path.write_text(original, encoding="utf-8")
+
+    def test_rejects_pipeline_manifest_drift(self) -> None:
+        original = self.first_pipeline.read_bytes()
+        try:
+            self.first_pipeline.write_bytes(original + b"drift")
+            with self.assertRaisesRegex(
+                C10PlanError, "pipeline-manifest digest changed"
+            ):
+                build_manifest(self.root, self.plan_path)
+        finally:
+            self.first_pipeline.write_bytes(original)
+
+    def test_rejects_inexact_2046_case_policy_bridge(self) -> None:
+        original_bridge = self.bridge_path.read_text(encoding="utf-8")
+        original_plan = self.plan_path.read_text(encoding="utf-8")
+        try:
+            changed = json.loads(original_bridge)
+            changed["entries"][0]["cell_seal_sha256"] = "f" * 64
+            _write_json(self.bridge_path, changed)
+            changed_plan = original_plan.replace(
+                f'sha256 = "{hashlib.sha256(original_bridge.encode()).hexdigest()}"',
+                f'sha256 = "{sha256_file(self.bridge_path)}"',
+            )
+            self.plan_path.write_text(changed_plan, encoding="utf-8")
+            with self.assertRaisesRegex(C10PlanError, "analysis-policy bridge differs"):
+                build_manifest(self.root, self.plan_path)
+        finally:
+            self.bridge_path.write_text(original_bridge, encoding="utf-8")
+            self.plan_path.write_text(original_plan, encoding="utf-8")
+
+
+class BSimC10FreshAuthorityTests(unittest.TestCase):
+    def test_successor_authority_pins_shared_coordinator_not_legacy_supervisor(
+        self,
+    ) -> None:
+        rendered = build_authority(
+            REPOSITORY_ROOT / "bsim/backfill-c10-fresh-v1.intent.toml"
+        )
+        authority = tomllib.loads(rendered)
+        execution = authority["execution"]
+        self.assertEqual("src/fidb_poc/coordinator.py", execution["coordinator_module"])
+        self.assertEqual(
+            "src/fidb_poc/coordinator_config.py",
+            execution["coordinator_config_module"],
+        )
+        self.assertEqual(
+            "src/fidb_poc/plan_request.py", execution["plan_request_module"]
+        )
+        self.assertEqual("src/fidb_poc/bsim_evidence.py", execution["evidence_module"])
+        self.assertEqual(
+            "src/fidb_poc/bsim_capture_contract.py",
+            execution["capture_contract_module"],
+        )
+        self.assertEqual("src/fidb_poc/pipeline.py", execution["pipeline_module"])
+        self.assertEqual(
+            "src/fidb_poc/validation_analysis.py",
+            execution["validation_analysis_module"],
+        )
+        self.assertEqual(
+            "src/fidb_poc/operations_policy.py",
+            execution["operations_policy_module"],
+        )
+        for key in (
+            "coordinator_config_module_sha256",
+            "plan_request_module_sha256",
+            "evidence_module_sha256",
+            "capture_contract_module_sha256",
+            "operations_policy_module_sha256",
+            "pipeline_module_sha256",
+            "validation_analysis_module_sha256",
+        ):
+            self.assertEqual(64, len(execution[key]))
+        self.assertEqual("src/fidb_poc/bsim_queue.py", execution["bsim_queue_module"])
+        self.assertEqual(
+            "src/fidb_poc/bsim_queue_cli.py",
+            execution["bsim_queue_cli_module"],
+        )
+        for legacy_key in (
+            "work_ledger_schema",
+            "work_runner",
+            "work_module",
+            "preflight_runner",
+            "preflight_module",
+            "campaign_supervisor",
+        ):
+            self.assertNotIn(legacy_key, execution)
+        self.assertTrue(execution["stop_on_first_failure"])
+        self.assertEqual(2, execution["max_attempts_per_cell"])
+        self.assertEqual(60, execution["retry_backoff_seconds"])
+        self.assertEqual(300, execution["retry_backoff_max_seconds"])
+        self.assertNotEqual(
+            authority["outputs"]["coordinator_database"],
+            authority["outputs"]["work_ledger"],
+        )
+        self.assertTrue(
+            authority["outputs"]["coordinator_database"].endswith(
+                "/coordinator.sqlite3"
+            )
+        )
+        self.assertTrue(
+            authority["outputs"]["work_ledger"].endswith(
+                "/qualification-ledger.sqlite3"
+            )
+        )
+        self.assertEqual(10, authority["worker_policy"]["global_hard_max_workers"])
+        self.assertEqual(10, authority["worker_policy"]["openssl_max_workers"])
+        self.assertEqual(10, authority["worker_policy"]["gmp_max_workers"])
+        self.assertEqual(1, authority["worker_policy"]["workers_within_one_cell"])
+        self.assertTrue(authority["admission"]["require_h2_round_trip_for_every_cell"])
+        self.assertNotIn("require_h2_round_trip_for_canaries", authority["admission"])
+        self.assertEqual(
+            "/opt/ghidra/support/bsim", authority["profile"]["bsim_launcher"]
+        )
+        self.assertEqual(64, len(authority["profile"]["bsim_launcher_sha256"]))
+        self.assertEqual(
+            authority["profile"]["exporter_sha256"],
+            authority["profile"]["bsim_jar_sha256"],
+        )
+        self.assertEqual(64, len(execution["hardware_worker_module_sha256"]))
+        self.assertEqual(64, len(execution["workload_dispatch_sha256"]))
+        self.assertEqual(64, len(execution["collision_index_module_sha256"]))
+        self.assertEqual(64, len(execution["worker_service_template_sha256"]))
+        self.assertEqual(64, len(execution["worker_environment_template_sha256"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -96,7 +96,7 @@ class CampaignRegistryTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         for directory in ("campaigns", "coverage", "operations", "plans", "var"):
             (self.root / directory).mkdir()
-        (self.root / "plans/plan.toml").write_text("placeholder = true\n")
+        (self.root / "plans/plan.toml").write_text('schema_version = "fidb-plan/v1"\n')
         (self.root / "plans/alpha.toml").write_text(
             QUEUE.format(name="alpha", armed="false")
         )
@@ -153,7 +153,13 @@ research_key = "zlib"
 
     def test_switch_refuses_armed_current_ledger(self):
         state = self.root / "var/campaigns/alpha.sqlite3"
-        with Coordinator(state, self.root) as coordinator:
+        with Coordinator(state, self.root, expected_workload="fid") as coordinator:
+            coordinator.touch_worker(
+                "campaign-test-worker",
+                transport="local",
+                pools=("library-local",),
+                now=10,
+            )
             coordinator.connection.execute(
                 "UPDATE coordinator_state SET armed = 1 WHERE singleton = 1"
             )
@@ -170,6 +176,21 @@ research_key = "zlib"
             ValueError, "target campaign queue must be disarmed"
         ):
             select_campaign(self.root, "beta", actor="test")
+
+    def test_switch_refuses_bsim_target_before_persisting_selection(self):
+        (self.root / "plans/bsim.json").write_text(
+            '{"schema_version":"fidb-bsim-c10-materialized-work-plan/v1"}\n'
+        )
+        (self.root / "plans/beta.toml").write_text(
+            QUEUE.format(name="beta", armed="false").replace(
+                'plan = "plans/plan.toml"', 'plan = "plans/bsim.json"'
+            )
+        )
+
+        with self.assertRaisesRegex(ValueError, "refuses BSim authority"):
+            select_campaign(self.root, "beta", actor="test")
+
+        self.assertFalse((self.root / "var/campaigns/active.toml").exists())
 
     def test_project_registry_exposes_current_and_apple_slices(self):
         project = Path(__file__).resolve().parents[1]

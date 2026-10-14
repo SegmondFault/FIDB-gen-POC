@@ -155,6 +155,100 @@ plan = "plans/bzip2-native.toml"
         with self.assertRaisesRegex(ValueError, "group or other"):
             load_credentials(self.credentials)
 
+    def test_credentials_reject_bsim_worker_pool(self):
+        document = json.loads(self.credentials.read_text(encoding="utf-8"))
+        document["workers"][0]["pools"] = ["bsim-local"]
+        self.credentials.write_text(json.dumps(document), encoding="utf-8")
+        os.chmod(self.credentials, 0o600)
+
+        with self.assertRaisesRegex(ValueError, "library-local.*macos-native"):
+            load_credentials(self.credentials)
+
+    def test_remote_api_refuses_bsim_coordinator_state(self):
+        bsim_state = self.root / "var/bsim-test.sqlite3"
+        with Coordinator(
+            bsim_state, self.root, expected_workload="bsim"
+        ) as coordinator:
+            coordinator.touch_worker(
+                "bsim-test-worker",
+                transport="local",
+                pools=("bsim-local",),
+                now=10,
+            )
+        self.config = RemoteApiConfig.from_paths(
+            self.root, bsim_state, self.queue, self.credentials
+        )
+
+        status, document, _ = self.request("claim", {"pool": "library-local"})
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "lease-conflict")
+        self.assertIn("coordinator workload differs", document["error"]["message"])
+
+    def test_remote_api_refuses_bsim_queue_authority_before_worker_touch(self):
+        manifest = self.root / "bsim-materialized.json"
+        manifest.write_text(
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}),
+            encoding="utf-8",
+        )
+        self.queue.write_text(
+            """schema_version = "fidb-queue/v1"
+name = "wrong-workload"
+[queue]
+armed = true
+max_workers = 1
+batch_order = ["bsim"]
+poll_seconds = 1
+lease_seconds = 60
+max_attempts = 2
+[[batch]]
+id = "bsim"
+name = "wrong workload"
+plan = "bsim-materialized.json"
+""",
+            encoding="utf-8",
+        )
+
+        status, document, _ = self.request("claim", {"pool": "library-local"})
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "operation-failed")
+        self.assertIn("refuses BSim authority", document["error"]["message"])
+        with Coordinator(self.state, self.root, expected_workload="fid") as coordinator:
+            self.assertEqual(coordinator.snapshot()["workers"], [])
+
+    def test_remote_register_refuses_bsim_queue_before_worker_touch(self):
+        manifest = self.root / "bsim-materialized.json"
+        manifest.write_text(
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}),
+            encoding="utf-8",
+        )
+        self.queue.write_text(
+            """schema_version = "fidb-queue/v1"
+name = "wrong-workload"
+[queue]
+armed = true
+max_workers = 1
+batch_order = ["bsim"]
+poll_seconds = 1
+lease_seconds = 60
+max_attempts = 2
+[[batch]]
+id = "bsim"
+name = "wrong workload"
+plan = "bsim-materialized.json"
+""",
+            encoding="utf-8",
+        )
+
+        status, document, _ = self.request("register", {"preflight": {}})
+
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "operation-failed")
+        self.assertIn("refuses BSim authority", document["error"]["message"])
+        with Coordinator(self.state, self.root, expected_workload="fid") as coordinator:
+            self.assertEqual(coordinator.snapshot()["workers"], [])
+
     def test_authentication_and_pool_authorization_fail_closed(self):
         status, document, _ = self.request(
             "claim", {"pool": "library-local"}, token="wrong"

@@ -65,6 +65,7 @@ from .machine_validation_runner import (
 )
 from .noisy_hashes import compile_noisy_hashes, save_noisy_hash_decision
 from .operations_policy import evaluate_operations
+from .queue_cli import QueueCliError, _assert_loaded_queue_workload
 from .plan_drafts import DraftConflictError, resolve_plan_draft, save_plan_draft
 from .retention import (
     RetentionError,
@@ -266,15 +267,16 @@ def _bind_address(value: str) -> str:
 
 
 def _event_page(coordinator: Coordinator, after: int, limit: int) -> dict[str, object]:
-    rows = coordinator.connection.execute(
-        """
-        SELECT * FROM events
-        WHERE event_id > ?
-        ORDER BY event_id
-        LIMIT ?
-        """,
-        (after, limit + 1),
-    ).fetchall()
+    with coordinator.workload_read_snapshot() as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM events
+            WHERE event_id > ?
+            ORDER BY event_id
+            LIMIT ?
+            """,
+            (after, limit + 1),
+        ).fetchall()
     has_more = len(rows) > limit
     selected = rows[:limit]
     events = [
@@ -559,7 +561,13 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             operation()
         except ApiError as error:
             self._error(error, origin)
-        except (CoordinatorError, RetentionError, ValueError, OSError) as error:
+        except (
+            CoordinatorError,
+            QueueCliError,
+            RetentionError,
+            ValueError,
+            OSError,
+        ) as error:
             self._error(
                 ApiError(HTTPStatus.CONFLICT, "operation-failed", str(error)),
                 origin,
@@ -605,6 +613,8 @@ class LocalApiHandler(BaseHTTPRequestHandler):
         return Coordinator(
             state_path,
             self.api_server.config.project_root,
+            initialize_schema=False,
+            expected_workload="fid",
         )
 
     def _read_body(self) -> dict[str, object]:
@@ -801,11 +811,12 @@ class LocalApiHandler(BaseHTTPRequestHandler):
             state_path, _queue_path = self.api_server.config.runtime_paths()
             if state_path.is_file():
                 with self._coordinator() as coordinator:
-                    result = detect_capabilities(
-                        self.api_server.config.project_root,
-                        connection=coordinator.connection,
-                    )
-                    status = coordinator.status()
+                    with coordinator.workload_read_snapshot() as connection:
+                        result = detect_capabilities(
+                            self.api_server.config.project_root,
+                            connection=connection,
+                        )
+                        status = coordinator.status()
                 for pool in result["worker_pools"].values():
                     pool.update(
                         {
@@ -1040,6 +1051,7 @@ class LocalApiHandler(BaseHTTPRequestHandler):
                 )
             _state_path, queue_path = self.api_server.config.runtime_paths()
             queue = QueueConfig.load(queue_path, self.api_server.config.project_root)
+            _assert_loaded_queue_workload(queue, "fid")
             result = evaluate_operations(
                 queue.operations, self.api_server.config.project_root
             )
@@ -1380,12 +1392,15 @@ class LocalApiHandler(BaseHTTPRequestHandler):
         elif path == "/api/v1/sync":
             self._only_fields(document, set())
             state_path, queue_path = self.api_server.config.runtime_paths()
+            queue = QueueConfig.load(queue_path, self.api_server.config.project_root)
+            _assert_loaded_queue_workload(queue, "fid")
             with Coordinator(
                 state_path,
                 self.api_server.config.project_root,
+                expected_workload="fid",
             ) as coordinator:
                 coordinator.sync_queue(
-                    queue_path,
+                    queue,
                     actor="local-api",
                 )
                 result = coordinator.status()

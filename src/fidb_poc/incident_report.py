@@ -15,6 +15,8 @@ import sqlite3
 import subprocess
 from typing import Iterable
 
+from .coordinator import inspect_coordinator_workload
+
 INCIDENT_REPORT_SCHEMA = "fidb-queue-incident-report/v1"
 DEFAULT_WORKER_UNIT = Path("operations/fidb-library-local-worker@.service")
 _COUNT_STATES = ("blocked", "complete", "failed", "leased", "queued", "running")
@@ -245,6 +247,7 @@ def compile_incident_report(
     include_inactive: bool = False,
     history_limit: int = 20,
     services: bool = False,
+    expected_workload: str | None = None,
 ) -> dict[str, object]:
     """Compile one bounded, mutation-free queue incident report."""
 
@@ -259,6 +262,13 @@ def compile_incident_report(
     connection = _open_read_only(state_path)
     try:
         connection.execute("BEGIN")
+        if expected_workload is not None:
+            observed_workload = inspect_coordinator_workload(connection)
+            if observed_workload is not None and observed_workload != expected_workload:
+                raise ValueError(
+                    "coordinator workload differs from required workload: "
+                    f"{observed_workload} != {expected_workload}"
+                )
         state = connection.execute(
             "SELECT * FROM coordinator_state WHERE singleton = 1"
         ).fetchone()

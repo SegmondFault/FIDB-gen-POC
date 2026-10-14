@@ -1,0 +1,48 @@
+schema_version = "fidb-bsim-worker-scaling-policy/v1"
+id = "reference-host-bsim-hardware-scaling-v1"
+state = "diagnostic-qualified-production-disarmed"
+created_on = "2026-10-08"
+selection = "smallest passing cohort within the workload throughput floor, capped by live hardware"
+
+[workload]
+id = "small-single-program-startup-dominated"
+maximum_programs_per_cell = 1
+qualification = "diagnostic-only"
+
+[jvm]
+active_processor_count = 4
+expected_ghidra_shared_pool_threads = 5
+nested_parallelism = true
+outer_worker_unit = "one independent cell capture process"
+
+[benchmark]
+result = "var/diagnostics/bsim-capture-concurrency-20261008-v1/benchmark-result.json"
+result_sha256 = "72802163e773811e0f7f22cc14062be789fb08a6a5e296879e8cff583494533f"
+cells = 32
+cell_class = "smallest policy-sealed single-program fmt cells"
+workers_tested = [10, 32, 28]
+semantic_equality = true
+failures = 0
+winner_workers = 28
+winner_wall_seconds = 36.38176842100802
+winner_cells_per_minute = 52.773653608353804
+limitation = "Startup-dominated small-cell benchmark; larger representative canaries remain required before production admission."
+
+[limits]
+hard_max_workers = 32
+reserve_logical_cpus = 4
+reserve_memory_gib = 12
+minimum_worker_rss_mib = 2048
+observed_rss_safety_factor = 2.0
+minimum_free_disk_gib = 200
+maximum_load_per_logical_cpu = 1.0
+maximum_start_temperature_c = 90.0
+throughput_floor_fraction = 0.90
+max_active_chunks = 1
+auto_advance = false
+
+[decision]
+current_reference_host_target = 10
+current_reference_host_ceiling = 32
+production_authorized = false
+reason = "For the measured small-cell class, 10 workers delivered 91.5 percent of peak throughput while avoiding startup contention and aggregate cell-time inflation at 28 and 32. Medium and large workload targets remain unqualified."

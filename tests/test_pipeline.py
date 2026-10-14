@@ -6,6 +6,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
@@ -592,6 +593,49 @@ class PipelineTests(unittest.TestCase):
 
             self.assertTrue((source / "current").is_symlink())
             self.assertEqual((source / "current/demo.h").read_text(), "header\n")
+
+    def test_source_zip_is_extracted_through_the_same_safe_boundary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "demo.zip"
+            with zipfile.ZipFile(archive, "w") as source_zip:
+                source_zip.writestr("demo-1.0/demo.c", "int demo(void) { return 1; }\n")
+            library = Library(
+                name="demo",
+                version="1.0",
+                url="https://example.invalid/demo.zip",
+                sha256=sha256(archive),
+                source_directory="demo-1.0",
+                project_markers=("demo.c",),
+                allowed_build_systems=("make",),
+                preferred_build_system="make",
+                static_archives=("libdemo.a",),
+            )
+
+            source = extract_source(library, archive, root / "sources")
+
+            self.assertIn("return 1", (source / "demo.c").read_text())
+
+    def test_source_zip_rejects_path_traversal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "demo.zip"
+            with zipfile.ZipFile(archive, "w") as source_zip:
+                source_zip.writestr("../escape", "bad")
+            library = Library(
+                name="demo",
+                version="1.0",
+                url="https://example.invalid/demo.zip",
+                sha256=sha256(archive),
+                source_directory="demo-1.0",
+                project_markers=("demo.c",),
+                allowed_build_systems=("make",),
+                preferred_build_system="make",
+                static_archives=("libdemo.a",),
+            )
+
+            with self.assertRaisesRegex(PipelineError, "unsafe archive path"):
+                extract_source(library, archive, root / "sources")
 
     def test_archive_object_extraction_preserves_duplicate_member_names(self):
         with tempfile.TemporaryDirectory() as temporary:

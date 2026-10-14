@@ -8,12 +8,14 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -524,6 +526,157 @@ def _safe_symlink_target(destination: Path, link_path: Path, link_name: str) -> 
     return resolved
 
 
+def _extract_tar_members(archive: Path, staging: Path) -> tuple[int, int]:
+    member_count = 0
+    file_count = 0
+    deferred_symlinks: list[tuple[Path, str]] = []
+    deferred_directory_times: list[tuple[Path, int | float]] = []
+    with tarfile.open(archive, "r:*") as source_tar:
+        for member in source_tar.getmembers():
+            member_count += 1
+            target = _safe_member_path(staging, member.name)
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                deferred_directory_times.append((target, member.mtime))
+                continue
+            if member.issym():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                deferred_symlinks.append((target, member.linkname))
+                continue
+            if not member.isfile():
+                raise PipelineError(
+                    f"unsupported archive member type for {member.name!r}"
+                )
+            file_count += 1
+            target.parent.mkdir(parents=True, exist_ok=True)
+            input_stream = source_tar.extractfile(member)
+            if input_stream is None:
+                raise PipelineError(f"could not read archive member {member.name!r}")
+            with input_stream, target.open("wb") as output_stream:
+                shutil.copyfileobj(input_stream, output_stream)
+            target.chmod(0o755 if member.mode & 0o111 else 0o644)
+            os.utime(target, (member.mtime, member.mtime))
+
+    for target, link_name in deferred_symlinks:
+        _safe_symlink_target(staging, target, link_name)
+        target.symlink_to(link_name)
+        file_count += 1
+
+    for target, modified_at in reversed(deferred_directory_times):
+        os.utime(target, (modified_at, modified_at))
+    return member_count, file_count
+
+
+def _extract_zip_members(archive: Path, staging: Path) -> tuple[int, int]:
+    member_count = 0
+    file_count = 0
+    deferred_symlinks: list[tuple[Path, str]] = []
+    with zipfile.ZipFile(archive) as source_zip:
+        for member in source_zip.infolist():
+            if not member.filename:
+                continue
+            member_count += 1
+            target = _safe_member_path(staging, member.filename)
+            mode = member.external_attr >> 16
+            if member.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if stat.S_ISLNK(mode):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                deferred_symlinks.append(
+                    (target, source_zip.read(member).decode("utf-8"))
+                )
+                continue
+            file_type = stat.S_IFMT(mode)
+            if file_type and file_type != stat.S_IFREG:
+                raise PipelineError(
+                    f"unsupported archive member type for {member.filename!r}"
+                )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with (
+                source_zip.open(member) as input_stream,
+                target.open("wb") as output_stream,
+            ):
+                shutil.copyfileobj(input_stream, output_stream)
+            target.chmod(0o755 if mode & 0o111 else 0o644)
+            file_count += 1
+
+    for target, link_name in deferred_symlinks:
+        _safe_symlink_target(staging, target, link_name)
+        target.symlink_to(link_name)
+        file_count += 1
+    return member_count, file_count
+
+
+def _seven_zip_records(archive: Path) -> list[dict[str, str]]:
+    executable = shutil.which("7z") or shutil.which("7zz")
+    if executable is None:
+        raise PipelineError("7-Zip source archive requires the reviewed 7z tool")
+    result = subprocess.run(
+        (executable, "l", "-slt", "-ba", str(archive)),
+        text=True,
+        capture_output=True,
+        timeout=120,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise PipelineError(f"could not inspect 7-Zip source archive: {result.stderr}")
+    records: list[dict[str, str]] = []
+    for block in result.stdout.split("\n\n"):
+        record = {}
+        for line in block.splitlines():
+            if " = " in line:
+                key, value = line.split(" = ", 1)
+                record[key] = value
+        if "Path" in record:
+            records.append(record)
+    if not records:
+        raise PipelineError("7-Zip source archive contains no members")
+    return records
+
+
+def _extract_seven_zip_members(archive: Path, staging: Path) -> tuple[int, int]:
+    records = _seven_zip_records(archive)
+    expected: dict[str, bool] = {}
+    for record in records:
+        name = record["Path"]
+        _safe_member_path(staging, name)
+        if name in expected:
+            raise PipelineError(f"duplicate archive member path: {name}")
+        if record.get("Encrypted") == "+":
+            raise PipelineError(f"encrypted archive member is unsupported: {name}")
+        attributes = record.get("Attributes", "")
+        unix_mode = attributes.split()[-1] if attributes.split() else ""
+        if unix_mode.startswith("l") or "Symbolic Link" in record:
+            raise PipelineError(f"7-Zip source symlink is unsupported: {name}")
+        expected[name] = attributes.startswith("D") or unix_mode.startswith("d")
+
+    executable = shutil.which("7z") or shutil.which("7zz")
+    assert executable is not None
+    result = subprocess.run(
+        (executable, "x", "-bd", "-y", f"-o{staging}", str(archive)),
+        text=True,
+        capture_output=True,
+        timeout=600,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise PipelineError(f"could not extract 7-Zip source archive: {result.stderr}")
+
+    observed: dict[str, bool] = {}
+    for path in staging.rglob("*"):
+        relative = path.relative_to(staging).as_posix()
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode) or not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+            raise PipelineError(f"unsupported extracted 7-Zip member: {relative}")
+        observed[relative] = stat.S_ISDIR(mode)
+        if stat.S_ISREG(mode):
+            path.chmod(0o755 if mode & 0o111 else 0o644)
+    if observed != expected:
+        raise PipelineError("7-Zip extraction did not match its inspected member set")
+    return len(records), sum(not is_directory for is_directory in observed.values())
+
+
 def extract_source(
     library: Library,
     archive: Path,
@@ -549,54 +702,16 @@ def extract_source(
         ) as temporary:
             staging = Path(temporary) / library.identifier
             staging.mkdir()
-            deferred_symlinks: list[tuple[Path, str]] = []
-            deferred_directory_times: list[tuple[Path, int | float]] = []
-            with tarfile.open(archive, "r:*") as source_tar:
-                for member in source_tar.getmembers():
-                    member_count += 1
-                    target = _safe_member_path(staging, member.name)
-                    if member.isdir():
-                        target.mkdir(parents=True, exist_ok=True)
-                        deferred_directory_times.append((target, member.mtime))
-                        continue
-                    if member.issym():
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        deferred_symlinks.append((target, member.linkname))
-                        continue
-                    if not member.isfile():
-                        raise PipelineError(
-                            f"unsupported archive member type for {member.name!r}"
-                        )
-                    file_count += 1
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    input_stream = source_tar.extractfile(member)
-                    if input_stream is None:
-                        raise PipelineError(
-                            f"could not read archive member {member.name!r}"
-                        )
-                    with input_stream, target.open("wb") as output_stream:
-                        shutil.copyfileobj(input_stream, output_stream)
-                    # Preserve only the archive's executable intent.  Source
-                    # releases commonly contain configure helpers which are
-                    # invoked directly, but set-id and write bits from an
-                    # untrusted archive must never survive extraction.
-                    target.chmod(0o755 if member.mode & 0o111 else 0o644)
-                    os.utime(target, (member.mtime, member.mtime))
-
-            # Create links only after every regular member has been written.
-            # This prevents an earlier archive link from redirecting extraction
-            # of a later member outside the staging root.
-            for target, link_name in deferred_symlinks:
-                _safe_symlink_target(staging, target, link_name)
-                target.symlink_to(link_name)
-                file_count += 1
-
-            # Restore directory timestamps last because creating children
-            # changes them. Autotools release archives rely on the relative
-            # age of configure inputs and generated files; replacing every
-            # mtime with extraction time can trigger an unavailable autoreconf.
-            for target, modified_at in reversed(deferred_directory_times):
-                os.utime(target, (modified_at, modified_at))
+            with archive.open("rb") as archive_stream:
+                archive_magic = archive_stream.read(6)
+            if tarfile.is_tarfile(archive):
+                member_count, file_count = _extract_tar_members(archive, staging)
+            elif zipfile.is_zipfile(archive):
+                member_count, file_count = _extract_zip_members(archive, staging)
+            elif archive_magic == b"7z\xbc\xaf'\x1c":
+                member_count, file_count = _extract_seven_zip_members(archive, staging)
+            else:
+                raise PipelineError("unsupported native-library source archive")
 
             staged_root = staging / library.source_directory
             if not staged_root.is_dir():

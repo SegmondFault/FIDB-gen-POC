@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from fidb_poc.bsim_evidence import BSimEvidenceError
+from fidb_poc.bsim_capture_contract import (
+    FRESH_WORK_RETENTION,
+    FreshWorkRetentionError,
+    fresh_work_retention,
+)
+from scripts.capture_bsim_objects import (
+    _comparison_from_capture,
+    _load_plan,
+    _validate_code_identity,
+    _validate_fresh_import_receipt,
+    main,
+)
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class FreshCaptureContractTests(unittest.TestCase):
+    def test_retained_work_contract_is_exact_and_requires_a_real_directory(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "capture"
+            (output / "work").mkdir(parents=True)
+            self.assertEqual(fresh_work_retention(output), FRESH_WORK_RETENTION)
+            (output / "work").rmdir()
+            with self.assertRaisesRegex(
+                FreshWorkRetentionError, "unavailable or unsafe"
+            ):
+                fresh_work_retention(output)
+
+    def test_unsafe_fresh_project_name_is_rejected_before_output_creation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "capture"
+            with self.assertRaisesRegex(BSimEvidenceError, "fresh project name"):
+                main(
+                    [
+                        str(root / "cell-seal.json"),
+                        str(output),
+                        "--plan",
+                        str(root / "plan.toml"),
+                        "--timeout-seconds",
+                        "1",
+                        "--expected-inventory-sha256",
+                        "0" * 64,
+                        "--expected-object-count",
+                        "1",
+                        "--expected-object-bytes",
+                        "1",
+                        "--project-name",
+                        "fresh-bsim-cell",
+                    ]
+                )
+            self.assertFalse(output.exists())
+
+    def test_prune_is_rejected_before_capture_output_is_created(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / "capture"
+            with self.assertRaisesRegex(
+                BSimEvidenceError, "unsupported.*FID retention gates"
+            ):
+                main(
+                    [
+                        str(root / "cell-seal.json"),
+                        str(output),
+                        "--plan",
+                        str(root / "plan.toml"),
+                        "--timeout-seconds",
+                        "1",
+                        "--expected-inventory-sha256",
+                        "0" * 64,
+                        "--expected-object-count",
+                        "1",
+                        "--expected-object-bytes",
+                        "1",
+                        "--prune-work-after-pass",
+                    ]
+                )
+            self.assertFalse(output.exists())
+
+    def test_plan_requires_explicit_fresh_sealed_input_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "plan.toml"
+            base = """
+schema_version = "fidb-bsim-backfill-plan/v2"
+state = "approved-disarmed"
+portable_signatures_only = true
+postgresql_materialization = false
+[execution]
+hard_max_workers = 10
+[profile]
+id = "native"
+[outputs]
+proposed_zstd_level = 1
+zstd_threads = 1
+"""
+            path.write_text(base, encoding="utf-8")
+            with self.assertRaisesRegex(BSimEvidenceError, "fresh sealed-object"):
+                _load_plan(path)
+            path.write_text(
+                base
+                + '\n[sealed_inputs]\nmode = "fresh-sealed-object-import"\n'
+                + 'retained_projects = "comparison-only-optional"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                _load_plan(path)["sealed_inputs"]["mode"], "fresh-sealed-object-import"
+            )
+
+    def test_retained_comparison_is_semantic_and_profile_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "capture-result.json"
+            document = {
+                "status": "pass",
+                "source_cell": {
+                    "source_cell_id": "job-a/attempt-1",
+                    "exact_identity": "example@1:route:treatment",
+                    "cell_seal": {"sha256": "c" * 64},
+                },
+                "profile_validation": {"profile_id": "native"},
+                "normalized": {
+                    "semantic_sha256": "a" * 64,
+                    "program_count": 2,
+                    "signature_count": 3,
+                },
+            }
+            path.write_text(json.dumps(document), encoding="utf-8")
+            fresh = {
+                "semantic_sha256": "a" * 64,
+                "program_count": 2,
+                "signature_count": 3,
+            }
+            source = copy.deepcopy(document["source_cell"])
+            result = _comparison_from_capture(path, fresh, "native", source)
+            self.assertEqual(result["role"], "comparison-only")
+            document["normalized"]["semantic_sha256"] = "b" * 64
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(BSimEvidenceError, "semantics differ"):
+                _comparison_from_capture(path, fresh, "native", source)
+
+            document["normalized"]["semantic_sha256"] = "a" * 64
+            document["source_cell"]["cell_seal"]["sha256"] = "d" * 64
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(BSimEvidenceError, "another source cell"):
+                _comparison_from_capture(path, fresh, "native", source)
+
+    def test_import_receipt_is_bound_to_every_staged_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staged_path = root / "staged.json"
+            staged_path.write_text("{}\n", encoding="utf-8")
+            object_path = root / "0001-member.o"
+            object_path.write_bytes(b"object")
+            row = {
+                "position": 1,
+                "name": object_path.name,
+                "path": str(object_path),
+                "bytes": 6,
+                "sha256": _sha256(object_path),
+                "executable_md5": "1" * 32,
+            }
+            staged = {
+                "inventory_sha256": "b" * 64,
+                "object_count": 1,
+                "object_bytes": 6,
+                "objects": [row],
+            }
+            project_parent = root / "project"
+            receipt_path = root / "receipt.json"
+            receipt = {
+                "schema_version": "fidb-bsim-fresh-project-import/v1",
+                "status": "pass",
+                "project": {"parent": str(project_parent), "name": "fresh"},
+                "language_id": "x86:LE:64:default",
+                "compiler_spec_id": "gcc",
+                "analysis_policy_id": "fid-build-v1",
+                "object_count": 1,
+                "object_bytes": 6,
+                "program_count": 1,
+                "inventory": {
+                    "path": str(staged_path),
+                    "sha256": _sha256(staged_path),
+                    "inventory_sha256": "b" * 64,
+                    "source_inventory_sha256": "a" * 64,
+                },
+                "inputs": [
+                    {
+                        **row,
+                        "program": {
+                            "name": row["name"],
+                            "input_sha256": row["sha256"],
+                            "executable_md5": row["executable_md5"],
+                            "language_id": "x86:LE:64:default",
+                            "compiler_spec_id": "gcc",
+                            "domain_path": "/0001-member.o",
+                        },
+                    }
+                ],
+            }
+            receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+            keyword_arguments = {
+                "receipt_path": receipt_path,
+                "staged_inventory": staged,
+                "staged_inventory_path": staged_path,
+                "source_inventory_sha256": "a" * 64,
+                "project_parent": project_parent,
+                "project_name": "fresh",
+                "language_id": "x86:LE:64:default",
+                "compiler_spec_id": "gcc",
+                "analysis_policy_id": "fid-build-v1",
+            }
+            result = _validate_fresh_import_receipt(receipt, **keyword_arguments)
+            self.assertEqual(result["program_count"], 1)
+
+            receipt["inputs"][0]["sha256"] = "c" * 64
+            with self.assertRaisesRegex(BSimEvidenceError, "input 1 differs"):
+                _validate_fresh_import_receipt(receipt, **keyword_arguments)
+
+    def test_code_identity_rejects_any_drift(self) -> None:
+        import scripts.capture_bsim_objects as capture
+
+        execution = {}
+        for key, relative in capture._REQUIRED_CODE_IDENTITY.items():
+            path = capture.PROJECT_ROOT / relative
+            execution[key] = relative
+            execution[f"{key}_sha256"] = _sha256(path)
+        result = _validate_code_identity({"execution": execution})
+        self.assertEqual(set(result), set(capture._REQUIRED_CODE_IDENTITY))
+        execution["sealed_import_driver_sha256"] = "0" * 64
+        with self.assertRaisesRegex(BSimEvidenceError, "implementation changed"):
+            _validate_code_identity({"execution": execution})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -23,6 +23,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from typing import Sequence
 
 from . import ghidra_fid
@@ -37,11 +38,13 @@ from .cell_runner import (
     run_cell,
 )
 from .coordinator import (
+    FID_WORKER_POOLS,
     MAX_DURATION_NS,
     Coordinator,
+    CoordinatorError,
     LeaseConflictError,
     QueueConfig,
-    WORKER_POOLS,
+    inspect_coordinator_workload,
 )
 from .jvm_policy import java_options
 from .operations_policy import (
@@ -63,6 +66,7 @@ _RETENTION_RECYCLED_WORKER = "FIDB_RETENTION_RECYCLED_WORKER"
 _RETENTION_PRE_RECYCLE_RSS = "FIDB_RETENTION_PRE_RECYCLE_RSS_BYTES"
 _RETENTION_PRE_RECYCLE_JVM = "FIDB_RETENTION_PRE_RECYCLE_JVM_STARTED"
 _PATHOLOGICAL_WORKER_EXIT = 75
+_BSIM_AUTHORITY_PREFIX = "fidb-bsim-"
 
 
 class QueueCliError(RuntimeError):
@@ -540,7 +544,7 @@ def parser() -> argparse.ArgumentParser:
     worker.add_argument("--worker-id", required=True)
     worker.add_argument(
         "--pool",
-        choices=WORKER_POOLS,
+        choices=FID_WORKER_POOLS,
         help=(
             "restrict atomic claims to a typed worker pool; library-local accepts "
             "only native-local native cells and local source-library cells"
@@ -614,6 +618,117 @@ def _paths(
     return root, state, queue
 
 
+def _document_declares_bsim(path: Path) -> bool:
+    """Identify a BSim plan/manifest without invoking either workload resolver."""
+
+    try:
+        with path.open("rb") as stream:
+            prefix = stream.read(65_536)
+    except OSError as error:
+        raise QueueCliError(f"queue plan is unreadable: {path}") from error
+    if (
+        _BSIM_AUTHORITY_PREFIX.encode("ascii") in prefix
+        or b"fresh-sealed-object-import" in prefix
+    ):
+        return True
+    if path.suffix.lower() != ".toml":
+        raise QueueCliError(f"cannot establish queue plan workload identity: {path}")
+    try:
+        document: object = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise QueueCliError(
+            f"cannot establish queue plan workload identity: {path}"
+        ) from error
+    if not isinstance(document, dict):
+        raise QueueCliError(f"cannot establish queue plan workload identity: {path}")
+    schema = document.get("schema_version")
+    if isinstance(schema, str) and schema.startswith(_BSIM_AUTHORITY_PREFIX):
+        return True
+    for key in ("input_capture", "sealed_inputs"):
+        section = document.get(key)
+        if (
+            isinstance(section, dict)
+            and section.get("mode") == "fresh-sealed-object-import"
+        ):
+            return True
+    if schema == "fidb-plan/v1":
+        return False
+    raise QueueCliError(f"cannot establish queue plan workload identity: {path}")
+
+
+def _queue_declares_bsim(queue: Path, root: Path) -> bool:
+    try:
+        document = tomllib.loads(queue.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise QueueCliError(f"queue configuration is invalid: {queue}") from error
+    if document.get("schema_version") != "fidb-queue/v1":
+        raise QueueCliError(f"queue configuration schema is unsupported: {queue}")
+    batches = document.get("batch")
+    if not isinstance(batches, list) or not batches:
+        raise QueueCliError(f"queue configuration has no batches: {queue}")
+    plans: set[Path] = set()
+    for batch in batches:
+        if not isinstance(batch, dict) or not isinstance(batch.get("plan"), str):
+            raise QueueCliError(f"queue batch has no plan authority: {queue}")
+        plan = _inside_project(Path(str(batch["plan"])), root, "queue plan")
+        if not plan.is_file():
+            raise QueueCliError(f"queue plan is not a file: {plan}")
+        plans.add(plan)
+    return any(_document_declares_bsim(path) for path in plans)
+
+
+def _assert_loaded_queue_workload(config: QueueConfig, workload: str) -> None:
+    """Bind a loaded queue object to the control plane consuming it.
+
+    The top-level guard classifies the authority before dispatch.  Handlers
+    which consume a loaded queue repeat the classification over the exact
+    ``BatchConfig`` paths they will use, closing a queue-file replacement race
+    without reloading the queue itself.
+    """
+
+    declarations = {_document_declares_bsim(batch.plan) for batch in config.batches}
+    if len(declarations) != 1:
+        raise QueueCliError("one queue cannot mix FID and BSim plan authorities")
+    declares_bsim = declarations.pop()
+    if workload == "fid" and declares_bsim:
+        raise QueueCliError(
+            "generic FID queue CLI refuses BSim authority or coordinator state; "
+            "use 'fidb-poc bsim-queue'"
+        )
+    if workload == "bsim" and not declares_bsim:
+        raise QueueCliError("BSim queue CLI refuses ordinary FID plan authority")
+
+
+def _ledger_contains_bsim(state: Path) -> bool:
+    """Inspect the durable ledger workload through a read-only connection."""
+
+    if not state.is_file():
+        return False
+    uri = f"{state.resolve().as_uri()}?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as connection:
+            connection.execute("PRAGMA query_only = ON")
+            return inspect_coordinator_workload(connection) == "bsim"
+    except (sqlite3.Error, CoordinatorError) as error:
+        raise QueueCliError(
+            f"cannot establish coordinator workload identity: {state}"
+        ) from error
+
+
+def _reject_generic_bsim_control_plane(arguments: argparse.Namespace) -> None:
+    """Keep every BSim operation on the typed BSim CLI."""
+
+    require_queue = hasattr(arguments, "queue")
+    root, state, queue = _paths(arguments, require_queue=require_queue)
+    if (queue is not None and _queue_declares_bsim(queue, root)) or (
+        _ledger_contains_bsim(state)
+    ):
+        raise QueueCliError(
+            "generic FID queue CLI refuses BSim authority or coordinator state; "
+            "use 'fidb-poc bsim-queue'"
+        )
+
+
 def _existing_state(state: Path) -> None:
     if not state.is_file():
         raise QueueCliError(
@@ -623,6 +738,13 @@ def _existing_state(state: Path) -> None:
 
 def _print_json(value: object) -> None:
     print(json.dumps(value, indent=2, sort_keys=True))
+
+
+def _command_workload(arguments: argparse.Namespace) -> str:
+    workload = getattr(arguments, "coordinator_workload", "fid")
+    if workload not in {"fid", "bsim"}:
+        raise QueueCliError(f"unsupported command workload: {workload}")
+    return str(workload)
 
 
 def _notify(
@@ -715,10 +837,12 @@ class _Heartbeat:
         project_root: Path,
         lease: dict[str, object],
         lease_seconds: int,
+        workload: str = "fid",
     ) -> None:
         self.database = database
         self.project_root = project_root
         self.lease = lease
+        self.workload = workload
         self.interval = max(0.25, min(float(lease_seconds) / 3.0, 60.0))
         # A heartbeat is deliberately much more patient than an ordinary
         # coordinator write.  SQLite WAL still permits only one writer at a
@@ -758,6 +882,8 @@ class _Heartbeat:
                 self.database,
                 self.project_root,
                 initialize_schema=False,
+                expected_workload=self.workload,
+                require_durable_workload_identity=True,
             ) as coordinator:
                 while not self.stop_event.wait(self.interval):
                     retry_deadline = time.monotonic() + self.lock_retry_seconds
@@ -1277,6 +1403,8 @@ def _hard_timeout_claim(
             root,
             busy_timeout_ms=30_000,
             initialize_schema=False,
+            expected_workload="fid",
+            require_durable_workload_identity=True,
         ) as coordinator:
             failed = coordinator.fail(
                 job_id,
@@ -1504,7 +1632,9 @@ def _execute_claim(
 def _sync(arguments: argparse.Namespace) -> int:
     root, state, queue = _paths(arguments, require_queue=True)
     assert queue is not None
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         snapshot = coordinator.sync_queue(queue, actor="operator")
         _print_json(snapshot if arguments.full else coordinator.status())
     return 0
@@ -1513,7 +1643,12 @@ def _sync(arguments: argparse.Namespace) -> int:
 def _status(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state,
+        root,
+        initialize_schema=False,
+        expected_workload=_command_workload(arguments),
+    ) as coordinator:
         _print_json(coordinator.snapshot() if arguments.full else coordinator.status())
     return 0
 
@@ -1523,7 +1658,10 @@ def _reconfigure_runtime(arguments: argparse.Namespace) -> int:
     assert queue is not None
     _existing_state(state)
     config = QueueConfig.load(queue, root)
-    with Coordinator(state, root) as coordinator:
+    _assert_loaded_queue_workload(config, _command_workload(arguments))
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         document = coordinator.reconfigure_runtime(
             config,
             expected_sync_generation=arguments.expected_sync_generation,
@@ -1540,7 +1678,10 @@ def _disarm_for_recovery(arguments: argparse.Namespace) -> int:
     assert queue is not None
     _existing_state(state)
     config = QueueConfig.load(queue, root)
-    with Coordinator(state, root) as coordinator:
+    _assert_loaded_queue_workload(config, _command_workload(arguments))
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         document = coordinator.disarm_for_recovery(
             config,
             expected_sync_generation=arguments.expected_sync_generation,
@@ -1558,7 +1699,12 @@ def _events(arguments: argparse.Namespace) -> int:
     _existing_state(state)
     if arguments.after < 0:
         raise QueueCliError("event cursor cannot be negative")
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state,
+        root,
+        initialize_schema=False,
+        expected_workload=_command_workload(arguments),
+    ) as coordinator:
         _print_json(coordinator.events(after_event_id=arguments.after))
     return 0
 
@@ -1566,7 +1712,9 @@ def _events(arguments: argparse.Namespace) -> int:
 def _pause(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         _print_json(coordinator.pause(arguments.reason))
     return 0
 
@@ -1574,7 +1722,9 @@ def _pause(arguments: argparse.Namespace) -> int:
 def _resume(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         _print_json(coordinator.resume())
     return 0
 
@@ -1582,7 +1732,9 @@ def _resume(arguments: argparse.Namespace) -> int:
 def _requeue_failed(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         result = coordinator.requeue_failed_batch(
             arguments.batch,
             arguments.expected_count,
@@ -1597,7 +1749,9 @@ def _requeue_failed(arguments: argparse.Namespace) -> int:
 def _requeue_interrupted(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         result = coordinator.requeue_interrupted_batch(
             arguments.batch,
             arguments.expected_count,
@@ -1625,7 +1779,9 @@ def _requeue_interrupted_set(arguments: argparse.Namespace) -> int:
         if batch_id in expected:
             raise QueueCliError(f"duplicate interrupted batch scope: {batch_id}")
         expected[batch_id] = int(raw_count)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         result = coordinator.requeue_interrupted_batches(
             expected,
             arguments.reason,
@@ -1639,7 +1795,9 @@ def _requeue_interrupted_set(arguments: argparse.Namespace) -> int:
 def _quarantine_pathological(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         result = coordinator.quarantine_pathological_jobs(
             arguments.batch,
             tuple(arguments.jobs),
@@ -1655,7 +1813,9 @@ def _quarantine_pathological(arguments: argparse.Namespace) -> int:
 def _release_pathological(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         result = coordinator.release_pathological_quarantine(
             arguments.batch,
             arguments.expected_count,
@@ -1671,6 +1831,7 @@ def _preflight(arguments: argparse.Namespace) -> int:
     root, _, queue_path = _paths(arguments, require_queue=True)
     assert queue_path is not None
     config = QueueConfig.load(queue_path, root)
+    _assert_loaded_queue_workload(config, _command_workload(arguments))
     document = evaluate_operations(config.operations, root)
     document["queue_armed"] = config.armed
     document["ready"] = bool(document["ready"]) and config.armed
@@ -1682,7 +1843,12 @@ def _resolution_preflight(arguments: argparse.Namespace) -> int:
     root, state, _ = _paths(arguments, require_queue=False)
     _existing_state(state)
     selected = tuple(arguments.batches) if arguments.batches else None
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state,
+        root,
+        initialize_schema=False,
+        expected_workload=_command_workload(arguments),
+    ) as coordinator:
         rows = coordinator.resolution_inputs(selected)
     if not rows:
         raise QueueCliError("resolution preflight selected no active jobs")
@@ -1775,6 +1941,7 @@ def _doctor(arguments: argparse.Namespace) -> int:
         include_inactive=arguments.include_inactive,
         history_limit=arguments.history_limit,
         services=arguments.services,
+        expected_workload=_command_workload(arguments),
     )
     _print_json(document)
     return 0
@@ -1784,9 +1951,12 @@ def _start_block(arguments: argparse.Namespace) -> int:
     root, state, queue_path = _paths(arguments, require_queue=True)
     assert queue_path is not None
     config = QueueConfig.load(queue_path, root)
+    _assert_loaded_queue_workload(config, _command_workload(arguments))
     if not config.armed:
         raise QueueCliError(f"queue is disarmed in {queue_path}; no block was admitted")
-    with Coordinator(state, root) as coordinator:
+    with Coordinator(
+        state, root, expected_workload=_command_workload(arguments)
+    ) as coordinator:
         expected_generation = arguments.expected_sync_generation
         expected_jobs = arguments.expected_active_jobs
         if (expected_generation is None) != (expected_jobs is None):
@@ -1830,12 +2000,15 @@ def _start_block(arguments: argparse.Namespace) -> int:
 
 
 def _run_worker(arguments: argparse.Namespace) -> int:
+    if arguments.pool is not None and arguments.pool not in FID_WORKER_POOLS:
+        raise QueueCliError("ordinary FID workers cannot use a BSim-only worker pool")
     root, state, queue_path = _paths(arguments, require_queue=True)
     assert queue_path is not None
     recycled = _post_recycle_memory_audit(root, arguments.worker_id)
     if recycled and not arguments.once:
         _park_recycled_terminal_worker(root, state)
     config = QueueConfig.load(queue_path, root)
+    _assert_loaded_queue_workload(config, _command_workload(arguments))
     if not config.armed:
         raise QueueCliError(f"queue is disarmed in {queue_path}; no build was started")
     build_jobs_per_cell = 4
@@ -1865,6 +2038,8 @@ def _run_worker(arguments: argparse.Namespace) -> int:
             state,
             root,
             initialize_schema=not arguments.use_synced_queue,
+            expected_workload=_command_workload(arguments),
+            require_durable_workload_identity=arguments.use_synced_queue,
         ) as coordinator:
             if arguments.use_synced_queue:
                 if any(batch.executions is None for batch in config.batches):
@@ -2005,6 +2180,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                 lease = coordinator.claim(
                     arguments.worker_id,
                     pool=arguments.pool,
+                    workload="fid",
                     batch_ids=tuple(claim_batches) if claim_batches else None,
                 )
                 if lease is not None:
@@ -2123,10 +2299,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "run": _run_worker,
     }
     try:
+        _reject_generic_bsim_control_plane(arguments)
         return handlers[arguments.command](arguments)
     except KeyboardInterrupt:
         print("worker interrupted", file=sys.stderr)
         return 130
-    except (OSError, QueueCliError, ValueError) as error:
+    except (OSError, CoordinatorError, QueueCliError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

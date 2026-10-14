@@ -1,0 +1,56 @@
+schema_version = "fidb-bsim-capture-concurrency-canary/v1"
+id = "reference-host-libssh2-medium-10-32-28-2026-10-08"
+status = "pass-diagnostic-medium-cell-not-production-admission"
+executed_on = "2026-10-08"
+
+[authority]
+plan_sha256 = "b92f6e956184d16817d0457672de3e6b32f990a5c2a337e161afe9a16b032c96"
+materialized_work_plan_sha256 = "e99b2a9f0a69e8a82d438240f6b7be44f297b26ca3ca670317f241d2138b9e1f"
+benchmark_engine_sha256 = "d7eed1ed241b0bc2a3a0e19befd10f99eb7619fc5dab1975a95d4d8865a688de"
+workload_driver_sha256 = "75b26ef200a6fab5d7988f9dc73e27ea20070bf4405bd753791d2b6287d96e25"
+
+[selection]
+library = "libssh2"
+cells = 32
+programs_per_cell = 26
+programs = 832
+fid_attempted_functions = 11196
+project_apparent_bytes = 1079759808
+analysis_policy_source = "sealed-timing"
+
+[result]
+path = "var/diagnostics/bsim-capture-concurrency-libssh2-20261008-v1/benchmark-result.json"
+sha256 = "715156accbe52814d9b41b50bd073d28a7fb899b37cd847778eeea3cf6101c23"
+captures = 96
+failures = 0
+semantic_equality_across_cohorts = true
+
+[[result.cohorts]]
+workers = 10
+wall_seconds = 119.88317667099182
+cells_per_minute = 16.015588409961275
+peak_matching_rss_bytes = 4828217344
+aggregate_cpu_percent = 20.08053879103708
+
+[[result.cohorts]]
+workers = 32
+wall_seconds = 52.22011137698428
+cells_per_minute = 36.767433260055434
+peak_matching_rss_bytes = 15402688512
+aggregate_cpu_percent = 72.31025009981349
+
+[[result.cohorts]]
+workers = 28
+wall_seconds = 76.11309157000505
+cells_per_minute = 25.225617651653817
+peak_matching_rss_bytes = 13440778240
+aggregate_cpu_percent = 45.29025930239686
+
+[interpretation]
+worker_target_for_exact_32_cell_medium_chunks = 32
+production_authorized = false
+note = "Unlike the one-Program cohort, 32 workers materially improved elapsed time. The 28-worker result includes a four-cell second wave, so it is not a steady-state 28-vs-32 efficiency comparison."
+
+[limits]
+scope = "one 26-Program libssh2 workload class"
+next_required = "large OpenSSL/GMP-class timing before estimating or admitting the complete C10 tranche"
