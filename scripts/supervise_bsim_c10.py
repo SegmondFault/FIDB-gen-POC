@@ -408,30 +408,39 @@ def load_authority(
         raise SupervisorError("manifest selected-population digests disagree")
 
     execution = _mapping(plan.get("execution"), "plan execution")
+    raw_qualification_execution = plan.get("qualification_execution")
+    qualification_execution = (
+        _mapping(raw_qualification_execution, "plan qualification execution")
+        if raw_qualification_execution is not None
+        else execution
+    )
     if (
-        execution.get("hard_max_workers") != 10
-        or execution.get("production_workers") != 10
-        or execution.get("max_active_chunks") != 1
-        or execution.get("stop_on_first_failure") is not True
+        qualification_execution.get("hard_max_workers") != 10
+        or qualification_execution.get("production_workers") != 10
+        or qualification_execution.get("max_active_chunks") != 1
+        or qualification_execution.get("stop_on_first_failure") is not True
     ):
         raise SupervisorError("plan weakens the fixed C10 execution policy")
     outer_timeout = _positive_int(
-        execution.get("outer_cell_timeout_seconds"), "outer-cell timeout"
+        qualification_execution.get("outer_cell_timeout_seconds"),
+        "outer-cell timeout",
     )
     resolver_timeout = _positive_int(
-        execution.get("resolver_timeout_seconds"), "resolver timeout"
+        qualification_execution.get("resolver_timeout_seconds"), "resolver timeout"
     )
     supervisor_timeout = _positive_int(
-        execution.get("supervisor_chunk_timeout_seconds"),
+        qualification_execution.get("supervisor_chunk_timeout_seconds"),
         "supervisor chunk timeout",
     )
     termination_grace = _positive_int(
-        execution.get("termination_grace_seconds"), "termination grace"
+        qualification_execution.get("termination_grace_seconds"),
+        "termination grace",
     )
     if resolver_timeout > MAX_RESOLVER_TIMEOUT_SECONDS:
         raise SupervisorError("resolver timeout exceeds the reviewed bound")
     if not (
-        outer_timeout < supervisor_timeout
+        outer_timeout
+        < supervisor_timeout
         <= outer_timeout + MAX_SUPERVISOR_OVERHEAD_SECONDS
     ):
         raise SupervisorError(
@@ -441,14 +450,14 @@ def load_authority(
     if termination_grace > MAX_TERMINATION_GRACE_SECONDS:
         raise SupervisorError("termination grace exceeds the reviewed bound")
     code_references: dict[str, tuple[Path, str]] = {}
-    for key, value in execution.items():
+    for key, value in qualification_execution.items():
         digest_key = f"{key}_sha256"
-        if digest_key not in execution:
+        if digest_key not in qualification_execution:
             continue
         path, digest = _reference(
             root,
-            {"path": value, "sha256": execution[digest_key]},
-            f"execution {key}",
+            {"path": value, "sha256": qualification_execution[digest_key]},
+            f"qualification execution {key}",
         )
         code_references[key] = (path, digest)
     for required in (
@@ -490,9 +499,10 @@ def load_authority(
     expected_runner = (root / "scripts/bsim_c10_work.py").resolve()
     if code_references["work_runner"][0] != expected_runner:
         raise SupervisorError("plan work_runner is not the exact scheduled script")
-    if root == PROJECT_ROOT.resolve() and expected_runner != Path(
-        runner_processes.__file__
-    ).resolve():
+    if (
+        root == PROJECT_ROOT.resolve()
+        and expected_runner != Path(runner_processes.__file__).resolve()
+    ):
         raise SupervisorError("supervisor imported a different C10 runner module")
     runner = code_references["work_runner"][0]
     resolver = code_references["hardware_worker_resolver"][0]
@@ -500,32 +510,34 @@ def load_authority(
     historical_c53_ledger, _ = _reference(
         root,
         {
-            "path": execution.get("historical_c53_work_ledger"),
-            "sha256": execution.get("historical_c53_work_ledger_sha256"),
+            "path": qualification_execution.get("historical_c53_work_ledger"),
+            "sha256": qualification_execution.get("historical_c53_work_ledger_sha256"),
         },
         "historical C53 work ledger",
     )
     main_fid_ledger = _inside(
         root,
-        execution.get("main_fid_work_ledger"),
+        qualification_execution.get("main_fid_work_ledger"),
         "main FID work ledger",
         regular_file=True,
     )
     historical_c53_expected = {
         "campaign_id": _string(
-            execution.get("historical_c53_campaign_id"),
+            qualification_execution.get("historical_c53_campaign_id"),
             "historical C53 campaign ID",
         ),
         "plan_sha256": _digest(
-            execution.get("historical_c53_expected_plan_digest"),
+            qualification_execution.get("historical_c53_expected_plan_digest"),
             "historical C53 plan digest",
         ),
         "manifest_sha256": _digest(
-            execution.get("historical_c53_expected_manifest_digest"),
+            qualification_execution.get("historical_c53_expected_manifest_digest"),
             "historical C53 manifest digest",
         ),
         "source_population_sha256": _digest(
-            execution.get("historical_c53_expected_source_population_digest"),
+            qualification_execution.get(
+                "historical_c53_expected_source_population_digest"
+            ),
             "historical C53 source-population digest",
         ),
     }
@@ -1046,14 +1058,14 @@ class CampaignSupervisor:
             raise SupervisorError(f"subprocess command has an invalid {option}")
         return command[indexes[0] + 1]
 
-    def _runner_registry_request(
-        self, command: list[str]
-    ) -> tuple[Path, str] | None:
+    def _runner_registry_request(self, command: list[str]) -> tuple[Path, str] | None:
         spelling = self._command_argument(command, "--active-capture-registry")
         if spelling is None:
             return None
         if len(command) < 2 or Path(command[1]).resolve() != self.authority.runner:
-            raise SupervisorError("only the reviewed C10 runner may use a capture registry")
+            raise SupervisorError(
+                "only the reviewed C10 runner may use a capture registry"
+            )
         if self._command_argument(command, "--plan") != str(self.authority.plan_path):
             raise SupervisorError("runner command binds a different generated plan")
         if self._command_argument(command, "--manifest") != str(
@@ -1065,12 +1077,12 @@ class CampaignSupervisor:
         )
         if chunk_id not in self.authority.chunks:
             raise SupervisorError("runner capture registry names an unknown chunk")
-        path = _inside(
-            self.authority.project_root, spelling, "active-capture registry"
-        )
+        path = _inside(self.authority.project_root, spelling, "active-capture registry")
         expected_parent = self.authority.report_root / "active-capture-registries"
         if path.parent.resolve() != expected_parent.resolve():
-            raise SupervisorError("active-capture registry is outside its reviewed root")
+            raise SupervisorError(
+                "active-capture registry is outside its reviewed root"
+            )
         if path.exists() or path.is_symlink():
             raise SupervisorError("active-capture registry path is not create-only")
         return path, chunk_id
@@ -1276,9 +1288,7 @@ class CampaignSupervisor:
                     try:
                         self._signal_runner_group(process, registry, signal.SIGSTOP)
                     except BaseException:
-                        if not self._signal_runner_pidfd(
-                            runner_pidfd, signal.SIGSTOP
-                        ):
+                        if not self._signal_runner_pidfd(runner_pidfd, signal.SIGSTOP):
                             raise
                     frozen = self._wait_for_frozen_runner(process, registry)
                     if process.poll() is None and not frozen:
@@ -1323,9 +1333,7 @@ class CampaignSupervisor:
                         if frozen_registry_error is None:
                             frozen_registry_error = error
                     try:
-                        process.wait(
-                            timeout=self.authority.termination_grace_seconds
-                        )
+                        process.wait(timeout=self.authority.termination_grace_seconds)
                     except subprocess.TimeoutExpired as error:
                         raise SupervisorError(
                             "subprocess group did not exit after SIGKILL"
@@ -1642,9 +1650,7 @@ class CampaignSupervisor:
                 error.log_path, self.authority.project_root
             )
             raise
-        artifacts["resolver_log"] = _file_reference(
-            log, self.authority.project_root
-        )
+        artifacts["resolver_log"] = _file_reference(log, self.authority.project_root)
         if not receipt_path.is_file() or receipt_path.is_symlink():
             raise SupervisorError("resolver did not create its declared receipt")
         validated = self._validate_resolution(receipt_path, chunk, qualification)
@@ -1661,9 +1667,7 @@ class CampaignSupervisor:
         """Bound the whole runner for every possible resolved worker wave."""
 
         cells = _positive_int(chunk.get("cell_count"), "chunk cell count")
-        workers = _positive_int(
-            resolution.get("resolved_workers"), "resolved workers"
-        )
+        workers = _positive_int(resolution.get("resolved_workers"), "resolved workers")
         if cells > EXPECTED_CELLS_PER_LIBRARY:
             raise SupervisorError("chunk exceeds one frozen C10 library population")
         if workers > 10 or workers > cells:
@@ -1829,8 +1833,7 @@ class CampaignSupervisor:
         if set(document) != expected_keys:
             raise SupervisorError("passing chunk receipt has an unexpected schema")
         if (
-            document.get("schema_version")
-            != runner_processes.CHUNK_RECEIPT_SCHEMA
+            document.get("schema_version") != runner_processes.CHUNK_RECEIPT_SCHEMA
             or document.get("status") != "pass"
             or document.get("unclaimed_source_cell_ids") != []
         ):
@@ -1907,9 +1910,7 @@ class CampaignSupervisor:
         }
         if receipt_chunk != expected_chunk:
             raise SupervisorError("durable chunk receipt has a different chunk binding")
-        resolution_chunk = _mapping(
-            resolution.get("chunk"), "worker-resolution chunk"
-        )
+        resolution_chunk = _mapping(resolution.get("chunk"), "worker-resolution chunk")
         for key, expected in (
             ("chunk_id", chunk_id),
             ("kind", chunk.get("kind")),
@@ -1955,8 +1956,13 @@ class CampaignSupervisor:
             }
             if set(result) != required:
                 raise SupervisorError("passing chunk result has an unexpected schema")
-            if result.get("source_cell_id") != source_id or result.get("status") != "pass":
-                raise SupervisorError("passing chunk result has a different source cell")
+            if (
+                result.get("source_cell_id") != source_id
+                or result.get("status") != "pass"
+            ):
+                raise SupervisorError(
+                    "passing chunk result has a different source cell"
+                )
             _digest(result.get("semantic_sha256"), "result semantic digest")
             _digest(result.get("bundle_sha256"), "result bundle digest")
             capture_path, _ = _reference(
@@ -1986,19 +1992,26 @@ class CampaignSupervisor:
                 or source.get("library_id") != chunk.get("library_id")
                 or source.get("library_version") != chunk.get("library_version")
             ):
-                raise SupervisorError("capture result differs from its exact source cell")
-            normalized = _mapping(capture.get("normalized"), "capture normalized result")
+                raise SupervisorError(
+                    "capture result differs from its exact source cell"
+                )
+            normalized = _mapping(
+                capture.get("normalized"), "capture normalized result"
+            )
             if normalized.get("semantic_sha256") != result.get("semantic_sha256"):
-                raise SupervisorError("capture semantic digest differs from its receipt")
+                raise SupervisorError(
+                    "capture semantic digest differs from its receipt"
+                )
             if chunk.get("kind") == "canary":
                 h2 = _mapping(result.get("h2_round_trip"), "canary H2 result")
-                if (
-                    h2.get("status") != "pass"
-                    or h2.get("semantic_sha256") != result.get("semantic_sha256")
-                ):
+                if h2.get("status") != "pass" or h2.get(
+                    "semantic_sha256"
+                ) != result.get("semantic_sha256"):
                     raise SupervisorError("canary result lacks an exact H2 pass")
             elif result.get("h2_round_trip") is not None:
-                raise SupervisorError("production result unexpectedly contains H2 evidence")
+                raise SupervisorError(
+                    "production result unexpectedly contains H2 evidence"
+                )
         try:
             archived = runner_processes.validate_archived_chunk_receipt(
                 project_root=self.authority.project_root,
@@ -2035,7 +2048,9 @@ class CampaignSupervisor:
             raise SupervisorError("canary reconciliation evidence is unavailable")
         h2 = _load_json(h2_path, "H2 canary result")
         qualification = _load_json(qualification_path, "stratum qualification")
-        result = _mapping(_list(receipt.get("results"), "canary results")[0], "canary result")
+        result = _mapping(
+            _list(receipt.get("results"), "canary results")[0], "canary result"
+        )
         expected_common = {
             "library_id": chunk.get("library_id"),
             "library_version": chunk.get("library_version"),
@@ -2121,8 +2136,7 @@ class CampaignSupervisor:
             raise SupervisorError("H2 canary evidence is not an exact pass")
         h2_sha = sha256_file(h2_path)
         if (
-            qualification.get("schema_version")
-            != runner_processes.QUALIFICATION_SCHEMA
+            qualification.get("schema_version") != runner_processes.QUALIFICATION_SCHEMA
             or qualification.get("status") != "pass"
         ):
             raise SupervisorError("qualification evidence is not an exact pass")
@@ -2167,7 +2181,9 @@ class CampaignSupervisor:
                 raise SupervisorError(f"running chunk identity differs: {key}")
         jobs = _mapping(observed.get("jobs"), "running chunk job counts")
         if jobs != {"complete": int(chunk["cell_count"])}:
-            raise SupervisorError("running chunk does not have every exact job complete")
+            raise SupervisorError(
+                "running chunk does not have every exact job complete"
+            )
         receipt_path, receipt_sha, receipt = self._validate_running_chunk_receipt(
             chunk, artifacts
         )
@@ -2225,10 +2241,10 @@ class CampaignSupervisor:
         qualification_row = _mapping(
             observed.get("qualification"), "running chunk qualification"
         )
-        if (
-            qualification_row.get("library_id") != chunk.get("library_id")
-            or qualification_row.get("workload_stratum_id")
-            != chunk.get("workload_stratum_id")
+        if qualification_row.get("library_id") != chunk.get(
+            "library_id"
+        ) or qualification_row.get("workload_stratum_id") != chunk.get(
+            "workload_stratum_id"
         ):
             raise SupervisorError("ledger qualification has a different identity")
         if chunk.get("kind") == "canary":
@@ -2236,7 +2252,9 @@ class CampaignSupervisor:
                 qualification_row.get("state") != "pending"
                 or qualification_row.get("receipt_sha256") is not None
             ):
-                raise SupervisorError("canary crash window has stale qualification state")
+                raise SupervisorError(
+                    "canary crash window has stale qualification state"
+                )
             qualification_path, qualification_sha = (
                 self._validate_canary_reconciliation_evidence(
                     chunk, receipt_path, receipt_sha, receipt
@@ -2253,9 +2271,7 @@ class CampaignSupervisor:
             if state != "complete":
                 raise SupervisorError("canary reconciliation did not complete")
             return {
-                "receipt": _file_reference(
-                    receipt_path, self.authority.project_root
-                ),
+                "receipt": _file_reference(receipt_path, self.authority.project_root),
                 "qualification": _file_reference(
                     qualification_path, self.authority.project_root
                 ),
@@ -2286,14 +2302,10 @@ class CampaignSupervisor:
             expected_path=qualification_path,
             expected_sha256=qualification_row["receipt_sha256"],
         )
-        state = self.work.finish_chunk(
-            self.authority.ledger, chunk_id, receipt_sha
-        )
+        state = self.work.finish_chunk(self.authority.ledger, chunk_id, receipt_sha)
         if state != "complete":
             raise SupervisorError("production reconciliation did not complete")
-        return {
-            "receipt": _file_reference(receipt_path, self.authority.project_root)
-        }
+        return {"receipt": _file_reference(receipt_path, self.authority.project_root)}
 
     def _publish_supervisor_abort(
         self,
@@ -2319,7 +2331,9 @@ class CampaignSupervisor:
             "reason": reason,
             "reconciliation_error": reconciliation_error,
             "plan": {
-                "path": _relative(self.authority.plan_path, self.authority.project_root),
+                "path": _relative(
+                    self.authority.plan_path, self.authority.project_root
+                ),
                 "sha256": self.authority.plan_sha256,
             },
             "manifest": {
@@ -2426,9 +2440,7 @@ class CampaignSupervisor:
             raise SupervisorError("committed chunk receipt is unavailable")
         if sha256_file(receipt_path) != receipt_sha:
             raise SupervisorError("committed chunk receipt differs from the ledger")
-        qualification = _mapping(
-            observed.get("qualification"), "chunk qualification"
-        )
+        qualification = _mapping(observed.get("qualification"), "chunk qualification")
         if (
             qualification.get("library_id") != chunk.get("library_id")
             or qualification.get("workload_stratum_id")
@@ -2725,10 +2737,14 @@ class CampaignSupervisor:
         live_bindings = self._read_live_preflight_bindings(path)
         expected_live_keys = REQUIRED_PREFLIGHT_BINDINGS - {"worker_resolution"}
         if set(live_bindings) != expected_live_keys:
-            raise SupervisorError("live preflight validator returned an invalid binding set")
+            raise SupervisorError(
+                "live preflight validator returned an invalid binding set"
+            )
         for name in sorted(expected_live_keys):
             if bindings.get(name) != live_bindings[name]:
-                raise SupervisorError(f"preflight {name} binding differs from live state")
+                raise SupervisorError(
+                    f"preflight {name} binding differs from live state"
+                )
         for name, expected_path, expected_sha in (
             ("plan", self.authority.plan_path, self.authority.plan_sha256),
             ("manifest", self.authority.manifest_path, self.authority.manifest_sha256),
@@ -3006,9 +3022,7 @@ def main(argv: list[str] | None = None) -> int:
                 elif arguments.command == "disarm":
                     result = supervisor.disarm(arguments.reason, execute=True)
                 else:  # pragma: no cover - argparse owns the command set.
-                    raise SupervisorError(
-                        f"unsupported command: {arguments.command}"
-                    )
+                    raise SupervisorError(f"unsupported command: {arguments.command}")
     except (OSError, SupervisorError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

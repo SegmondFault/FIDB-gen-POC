@@ -262,6 +262,48 @@ def build_authority(intent_path: Path) -> str:
         code_identity[key] = value
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
+    qualification_code_paths = {
+        "campaign_supervisor": "scripts/supervise_bsim_c10.py",
+        "work_runner": "scripts/bsim_c10_work.py",
+        "work_module": "src/fidb_poc/bsim_c10_work.py",
+        "work_ledger_schema": "bsim/work-ledger-v2.sql",
+        "hardware_worker_resolver": "scripts/resolve_bsim_c10_workers.py",
+        "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
+        "preflight_runner": "scripts/preflight_bsim_c10.py",
+        "preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
+        "capture_driver": "scripts/capture_bsim_objects.py",
+    }
+    qualification_execution: dict[str, Any] = {
+        "production_workers": 10,
+        "hard_max_workers": 10,
+        "max_active_chunks": 1,
+        "stop_on_first_failure": True,
+        "outer_cell_timeout_seconds": intent["execution"]["outer_cell_timeout_seconds"],
+        "resolver_timeout_seconds": intent["execution"]["resolver_timeout_seconds"],
+        "supervisor_chunk_timeout_seconds": intent["execution"][
+            "library_batch_timeout_seconds"
+        ],
+        "termination_grace_seconds": intent["execution"]["termination_grace_seconds"],
+    }
+    for key in (
+        "historical_c53_work_ledger",
+        "historical_c53_work_ledger_sha256",
+        "historical_c53_campaign_id",
+        "historical_c53_expected_plan_digest",
+        "historical_c53_expected_manifest_digest",
+        "historical_c53_expected_source_population_digest",
+        "main_fid_work_ledger",
+    ):
+        qualification_execution[key] = intent["execution"][key]
+    for key, value in qualification_code_paths.items():
+        path = PROJECT_ROOT / value
+        if not path.is_file():
+            raise ValueError(
+                f"required C10 qualification implementation is unavailable: {value}"
+            )
+        qualification_execution[key] = value
+        qualification_execution[f"{key}_sha256"] = sha256_file(path)
+
     profile = dict(parent["profile"])
     bsim_launcher = Path(str(profile["ghidra_runtime_root"])).parent / "support/bsim"
     if (
@@ -461,6 +503,7 @@ def build_authority(intent_path: Path) -> str:
         ("profile", profile),
         ("identity", identity),
         ("execution", execution),
+        ("qualification_execution", qualification_execution),
         ("worker_policy", worker_policy),
         ("chunking", chunking),
         ("qualification", dict(intent["qualification"])),

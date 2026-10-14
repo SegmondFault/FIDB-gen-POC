@@ -711,6 +711,31 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "campaign_supervisor",
         ):
             self.assertNotIn(legacy_key, execution)
+        qualification_execution = authority["qualification_execution"]
+        self.assertEqual(
+            "scripts/supervise_bsim_c10.py",
+            qualification_execution["campaign_supervisor"],
+        )
+        self.assertEqual(
+            "bsim/work-ledger-v2.sql",
+            qualification_execution["work_ledger_schema"],
+        )
+        self.assertEqual(1, qualification_execution["max_active_chunks"])
+        self.assertEqual(
+            7500, qualification_execution["supervisor_chunk_timeout_seconds"]
+        )
+        for key in (
+            "campaign_supervisor_sha256",
+            "work_runner_sha256",
+            "work_module_sha256",
+            "work_ledger_schema_sha256",
+            "hardware_worker_resolver_sha256",
+            "hardware_worker_module_sha256",
+            "preflight_runner_sha256",
+            "preflight_module_sha256",
+            "capture_driver_sha256",
+        ):
+            self.assertEqual(64, len(qualification_execution[key]))
         self.assertTrue(execution["stop_on_first_failure"])
         self.assertEqual(2, execution["max_attempts_per_cell"])
         self.assertEqual(60, execution["retry_backoff_seconds"])
