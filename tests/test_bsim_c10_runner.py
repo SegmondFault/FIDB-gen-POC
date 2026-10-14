@@ -480,6 +480,23 @@ class BsimC10RunnerTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "pass")
 
+    def test_fresh_program_aliases_count_one_canonical_executable(self) -> None:
+        document = {
+            "schema_version": "fidb-bsim-fresh-program-mapping/v1",
+            "program_count": 3,
+            "programs": [
+                {"executable_md5": "a" * 32},
+                {"executable_md5": "a" * 32},
+                {"executable_md5": "b" * 32},
+            ],
+        }
+
+        self.assertEqual(runner._canonical_program_count(document), 2)
+
+        document["program_count"] = 2
+        with self.assertRaisesRegex(ValueError, "row count is inconsistent"):
+            runner._canonical_program_count(document)
+
     def test_canary_command_binds_plan_tree_and_writes_qualification(self) -> None:
         fixture = self._fixture()
         context = self._context(fixture)

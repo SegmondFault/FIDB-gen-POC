@@ -29,6 +29,7 @@ from fidb_poc.bsim_c10_resources import (  # noqa: E402
     validate_resolution_receipt,
 )
 from fidb_poc.bsim_capture_verify import verify_capture_output  # noqa: E402
+from fidb_poc.bsim_sealed_objects import PROGRAM_MAPPING_SCHEMA  # noqa: E402
 
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 MANIFEST_SCHEMA = "fidb-bsim-c10-materialized-work-plan/v1"
@@ -134,6 +135,38 @@ def _sha(value: Any, label: str) -> str:
     ):
         raise ValueError(f"{label} must be a lowercase SHA-256")
     return value
+
+
+def _lower_hex(value: Any, length: int, label: str) -> str:
+    if (
+        not isinstance(value, str)
+        or len(value) != length
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise ValueError(f"{label} must be {length} lowercase hexadecimal characters")
+    return value
+
+
+def _canonical_program_count(program_mapping: Mapping[str, Any]) -> int:
+    if program_mapping.get("schema_version") != PROGRAM_MAPPING_SCHEMA:
+        raise ValueError("fresh Program mapping has an unsupported schema")
+    rows = _list(program_mapping.get("programs"), "fresh Program mapping rows")
+    reported_count = _nonnegative_int(
+        program_mapping.get("program_count"), "fresh Program mapping count"
+    )
+    if len(rows) != reported_count:
+        raise ValueError("fresh Program mapping row count is inconsistent")
+    executable_md5s = set()
+    for ordinal, raw in enumerate(rows, start=1):
+        row = _mapping(raw, f"fresh Program mapping row {ordinal}")
+        executable_md5s.add(
+            _lower_hex(
+                row.get("executable_md5"),
+                32,
+                f"fresh Program mapping row {ordinal} executable MD5",
+            )
+        )
+    return len(executable_md5s)
 
 
 def _load_json(path: Path, label: str) -> dict[str, Any]:
@@ -805,8 +838,6 @@ def validate_capture_result(
         totals.get("programs_zero_signature"),
         "reconciled zero-signature Program count",
     )
-    if programs_expected != manifest_program_count:
-        raise ValueError("reconciled Program inventory differs from the manifest")
     if programs_vectorized != vectorized_program_count:
         raise ValueError(
             "normalized vectorized Program count differs from reconciliation"
@@ -824,6 +855,22 @@ def validate_capture_result(
             raise ValueError("fresh import Program count differs from the manifest")
         if program_mapping.get("program_count") != manifest_program_count:
             raise ValueError("fresh Program mapping count differs from the manifest")
+        mapping_path, _ = _file_identity_at(
+            context.project_root,
+            program_mapping.get("evidence"),
+            "capture fresh Program mapping evidence",
+            expected_path=output / "evidence/fresh-program-mapping.json",
+        )
+        mapping_document = _load_json(mapping_path, "fresh Program mapping evidence")
+        if mapping_document.get("mapping_sha256") != program_mapping.get(
+            "mapping_sha256"
+        ):
+            raise ValueError("fresh Program mapping digest differs from its summary")
+        expected_reconciled_programs = _canonical_program_count(mapping_document)
+    else:
+        expected_reconciled_programs = manifest_program_count
+    if programs_expected != expected_reconciled_programs:
+        raise ValueError("reconciled canonical Program inventory is inconsistent")
 
     vector_path, vector_sha = _file_identity_at(
         context.project_root,
