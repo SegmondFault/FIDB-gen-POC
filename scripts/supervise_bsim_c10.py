@@ -679,6 +679,12 @@ def load_authority(
         for library_id in EXPECTED_LIBRARY_ORDER
     ):
         raise SupervisorError("manifest does not contain 222 cells per C10 library")
+    try:
+        chunks = work.project_qualification_chunks(
+            chunks, list(explicit_order), work_by_id
+        )
+    except ValueError as error:
+        raise SupervisorError(str(error)) from error
     partition = [
         source_id for chunk in chunks.values() for source_id in chunk["source_cell_ids"]
     ]

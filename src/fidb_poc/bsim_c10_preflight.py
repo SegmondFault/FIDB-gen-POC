@@ -321,7 +321,10 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
     if (
         execution.get("hard_max_workers") != 10
         or execution.get("production_workers") != 10
-        or execution.get("max_active_chunks") != 1
+        or execution.get(
+            "max_active_library_batches", execution.get("max_active_chunks")
+        )
+        != 1
         or execution.get("stop_on_first_failure") is not True
         or execution.get("require_idle_fid_ledger_before_arm") is not True
         or execution.get("require_historical_c53_ledger_disarmed") is not True
@@ -442,6 +445,26 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
             path = _resolve_pin(project_root, value, f"execution.{key}")
             pins.append((f"execution.{digest_key}", path, expected))
             consumed.add(("execution", digest_key))
+
+    raw_qualification_execution = plan.get("qualification_execution")
+    if raw_qualification_execution is not None:
+        qualification_execution = _mapping(
+            raw_qualification_execution, "plan qualification_execution"
+        )
+        for key, value in qualification_execution.items():
+            digest_key = f"{key}_sha256"
+            if digest_key in qualification_execution:
+                expected = _digest(
+                    qualification_execution[digest_key],
+                    f"qualification_execution.{digest_key}",
+                )
+                path = _resolve_pin(
+                    project_root,
+                    value,
+                    f"qualification_execution.{key}",
+                )
+                pins.append((f"qualification_execution.{digest_key}", path, expected))
+                consumed.add(("qualification_execution", digest_key))
 
     add("catalogue", "evidence_schema", "evidence_schema_sha256")
     add(

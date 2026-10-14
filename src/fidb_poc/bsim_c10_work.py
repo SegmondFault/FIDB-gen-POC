@@ -16,12 +16,101 @@ from pathlib import Path
 import re
 import sqlite3
 import tomllib
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 from fidb_poc.bsim_evidence import iter_vector_index
 
 SCHEMA_VERSION = "fidb-bsim-c10-work-ledger/v2"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+
+
+def project_qualification_chunks(
+    chunks: dict[str, dict[str, Any]],
+    order: list[str] | tuple[str, ...],
+    work_items: Mapping[str, Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Return the non-overlapping qualification-ledger view of fixed chunks.
+
+    A successor production manifest may deliberately repeat each scratch canary
+    in its complete 222-cell production library batch. The qualification ledger
+    owns only the scratch canary executions, so its pending production
+    placeholders exclude those ten cells. The production coordinator consumes
+    the unmodified manifest and therefore still runs all 222 cells.
+
+    Older manifests whose chunks already partition the population are returned
+    unchanged apart from defensive copies.
+    """
+
+    projected = {
+        chunk_id: {
+            **chunk,
+            "source_cell_ids": list(chunk["source_cell_ids"]),
+        }
+        for chunk_id, chunk in chunks.items()
+    }
+    expected = set(work_items)
+    selected = [
+        source_id
+        for chunk_id in order
+        for source_id in projected[chunk_id]["source_cell_ids"]
+    ]
+    if len(selected) == len(set(selected)) and set(selected) == expected:
+        return projected
+
+    canary_by_pair: dict[tuple[str, str], str] = {}
+    production_selected: list[str] = []
+    for chunk_id in order:
+        chunk = projected[chunk_id]
+        pair = (chunk["library_id"], chunk["workload_stratum_id"])
+        source_ids = chunk["source_cell_ids"]
+        if chunk["kind"] == "canary":
+            if len(source_ids) != 1 or pair in canary_by_pair:
+                raise ValueError(
+                    "qualification projection requires one canary per stratum"
+                )
+            canary_by_pair[pair] = source_ids[0]
+        elif chunk["kind"] == "production":
+            production_selected.extend(source_ids)
+
+    if (
+        len(production_selected) != len(set(production_selected))
+        or set(production_selected) != expected
+    ):
+        raise ValueError(
+            "overlapping qualification chunks require production to cover "
+            "the exact population"
+        )
+
+    for chunk_id in order:
+        chunk = projected[chunk_id]
+        if chunk["kind"] != "production":
+            continue
+        pair = (chunk["library_id"], chunk["workload_stratum_id"])
+        canary_id = canary_by_pair.get(pair)
+        if canary_id is None or canary_id not in chunk["source_cell_ids"]:
+            raise ValueError(
+                "production chunk does not contain its qualification canary"
+            )
+        source_ids = [
+            source_id
+            for source_id in chunk["source_cell_ids"]
+            if source_id != canary_id
+        ]
+        if not source_ids:
+            raise ValueError("qualification production projection is empty")
+        chunk["source_cell_ids"] = source_ids
+        chunk["cell_count"] = len(source_ids)
+
+    selected = [
+        source_id
+        for chunk_id in order
+        for source_id in projected[chunk_id]["source_cell_ids"]
+    ]
+    if len(selected) != len(set(selected)) or set(selected) != expected:
+        raise ValueError(
+            "qualification chunk projection does not partition the population"
+        )
+    return projected
 
 
 def utc_now() -> str:
@@ -144,6 +233,12 @@ def _load_authority(
         raise ValueError("C10 manifest must be an object")
 
     execution = _mapping(plan.get("execution"), "plan execution")
+    raw_qualification_execution = plan.get("qualification_execution")
+    qualification_execution = (
+        _mapping(raw_qualification_execution, "plan qualification execution")
+        if raw_qualification_execution is not None
+        else execution
+    )
     project_root_value = execution.get("project_root")
     project_root = (
         Path(str(project_root_value)).expanduser().resolve()
@@ -234,12 +329,15 @@ def _load_authority(
             raise ValueError("manifest dispatch binding differs from the plan")
 
     schema_path = _resolve_inside(
-        project_root, execution.get("work_ledger_schema"), "work-ledger schema"
+        project_root,
+        qualification_execution.get("work_ledger_schema"),
+        "work-ledger schema",
     )
     if schema_path != schema:
         raise ValueError("requested work-ledger schema differs from the plan")
     schema_digest = _digest(
-        execution.get("work_ledger_schema_sha256"), "work-ledger schema digest"
+        qualification_execution.get("work_ledger_schema_sha256"),
+        "work-ledger schema digest",
     )
     if sha256_file(schema) != schema_digest:
         raise ValueError("work-ledger schema digest is stale")
@@ -427,6 +525,7 @@ def _load_authority(
         or set(order) != set(chunks)
     ):
         raise ValueError("explicit_chunk_order does not exactly cover the chunks")
+    chunks = project_qualification_chunks(chunks, order, work_items)
     seen_production = False
     selected_cells: list[str] = []
     for sequence_ordinal, chunk_id in enumerate(order, start=1):

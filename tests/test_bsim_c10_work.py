@@ -24,6 +24,7 @@ from fidb_poc.bsim_c10_work import (
     initialize_ledger,
     ledger_status,
     mark_blocked,
+    project_qualification_chunks,
     record_qualification,
     sha256_file,
     status_sha256,
@@ -37,6 +38,65 @@ SELECTED_POPULATION_SHA256 = "a" * 64
 
 
 class C10WorkLedgerTests(unittest.TestCase):
+    def test_overlapping_canaries_are_projected_only_for_qualification(self) -> None:
+        work_items = {
+            source_id: {
+                "library_id": library_id,
+                "workload_stratum_id": f"c10-{library_id}",
+            }
+            for source_id, library_id in (
+                ("cell-a1", "alpha"),
+                ("cell-a2", "alpha"),
+                ("cell-b1", "beta"),
+                ("cell-b2", "beta"),
+            )
+        }
+        chunks = {
+            "canary-alpha": {
+                "kind": "canary",
+                "library_id": "alpha",
+                "workload_stratum_id": "c10-alpha",
+                "cell_count": 1,
+                "source_cell_ids": ["cell-a1"],
+            },
+            "canary-beta": {
+                "kind": "canary",
+                "library_id": "beta",
+                "workload_stratum_id": "c10-beta",
+                "cell_count": 1,
+                "source_cell_ids": ["cell-b1"],
+            },
+            "production-alpha": {
+                "kind": "production",
+                "library_id": "alpha",
+                "workload_stratum_id": "c10-alpha",
+                "cell_count": 2,
+                "source_cell_ids": ["cell-a1", "cell-a2"],
+            },
+            "production-beta": {
+                "kind": "production",
+                "library_id": "beta",
+                "workload_stratum_id": "c10-beta",
+                "cell_count": 2,
+                "source_cell_ids": ["cell-b1", "cell-b2"],
+            },
+        }
+        order = [
+            "canary-alpha",
+            "canary-beta",
+            "production-alpha",
+            "production-beta",
+        ]
+
+        projected = project_qualification_chunks(chunks, order, work_items)
+
+        self.assertEqual(["cell-a2"], projected["production-alpha"]["source_cell_ids"])
+        self.assertEqual(1, projected["production-alpha"]["cell_count"])
+        self.assertEqual(["cell-b2"], projected["production-beta"]["source_cell_ids"])
+        self.assertEqual(
+            ["cell-a1", "cell-a2"], chunks["production-alpha"]["source_cell_ids"]
+        )
+
     def _fixture(
         self,
         root: Path,
