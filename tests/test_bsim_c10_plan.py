@@ -705,24 +705,21 @@ project_creation = "isolated-clean-create"
 class BSimC10FreshAuthorityTests(unittest.TestCase):
     def _reviewed_intent(self, directory: Path) -> Path:
         source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
-        reviewed = source.replace(
-            'state = "candidate-awaiting-human-review"',
-            f'state = "{REVIEWED_INTENT_STATE}"',
-            1,
-        )
-        self.assertNotEqual(source, reviewed)
+        document = tomllib.loads(source)
+        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
         destination = directory / DEFAULT_INTENT.name
-        destination.write_text(reviewed, encoding="utf-8")
+        destination.write_text(source, encoding="utf-8")
         return destination
 
-    def test_v6_intent_requires_explicit_human_review_before_materialization(
+    def test_v6_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
         document = tomllib.loads(intent.read_text(encoding="utf-8"))
-        self.assertEqual("candidate-awaiting-human-review", document["state"])
-        with self.assertRaisesRegex(ValueError, "not human-reviewed"):
-            build_authority(intent)
+        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
+        self.assertEqual(
+            CURRENT_CAMPAIGN_ID, tomllib.loads(build_authority(intent))["id"]
+        )
 
     def test_v6_default_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
