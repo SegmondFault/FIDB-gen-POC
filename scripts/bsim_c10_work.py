@@ -323,6 +323,12 @@ def load_context(
         )
 
     execution = _mapping(plan.get("execution"), "plan execution")
+    raw_qualification_execution = plan.get("qualification_execution")
+    qualification_execution = (
+        _mapping(raw_qualification_execution, "plan qualification execution")
+        if raw_qualification_execution is not None
+        else execution
+    )
     outputs = _mapping(plan.get("outputs"), "plan outputs")
     if (
         plan.get("portable_signatures_only") is not True
@@ -347,20 +353,32 @@ def load_context(
 
     execution_paths: dict[str, Path] = {}
     execution_digests: dict[str, str] = {}
-    for key, label in (
-        ("capture_driver", "capture driver"),
-        ("work_runner", "C10 work runner"),
-        ("work_module", "C10 work module"),
-        ("evidence_module", "BSim evidence module"),
-        ("hardware_worker_resolver", "hardware worker resolver"),
-        ("hardware_worker_module", "hardware worker module"),
-        ("work_ledger_schema", "C10 work-ledger schema"),
+    for key, label, section in (
+        ("capture_driver", "capture driver", execution),
+        ("evidence_module", "BSim evidence module", execution),
+        ("work_runner", "C10 work runner", qualification_execution),
+        ("work_module", "C10 work module", qualification_execution),
+        (
+            "hardware_worker_resolver",
+            "hardware worker resolver",
+            qualification_execution,
+        ),
+        (
+            "hardware_worker_module",
+            "hardware worker module",
+            qualification_execution,
+        ),
+        (
+            "work_ledger_schema",
+            "C10 work-ledger schema",
+            qualification_execution,
+        ),
     ):
         path, digest = _reference(
             root,
             {
-                "path": execution.get(key),
-                "sha256": execution.get(f"{key}_sha256"),
+                "path": section.get(key),
+                "sha256": section.get(f"{key}_sha256"),
             },
             label,
         )
@@ -867,9 +885,7 @@ def validate_archived_chunk_receipt(
         "workload_stratum_id": chunk["workload_stratum_id"],
         "cell_count": chunk["cell_count"],
         "canonical_sha256": canonical_sha256(chunk),
-        "source_cell_list_sha256": source_cell_list_sha256(
-            chunk["source_cell_ids"]
-        ),
+        "source_cell_list_sha256": source_cell_list_sha256(chunk["source_cell_ids"]),
     }
     if _mapping(receipt.get("chunk"), "archived receipt chunk") != expected_chunk:
         raise ValueError("archived receipt has a different exact chunk binding")
@@ -957,7 +973,11 @@ def validate_archived_chunk_receipt(
         expected_output = chunk_output / "cells" / f"cell-{ordinal:04d}-{suffix}"
         expected_log = chunk_output / "logs" / f"cell-{ordinal:04d}-{suffix}.log"
         output = _inside(root, result.get("output_path"), "archived cell output")
-        if output != expected_output.resolve() or not output.is_dir() or output.is_symlink():
+        if (
+            output != expected_output.resolve()
+            or not output.is_dir()
+            or output.is_symlink()
+        ):
             raise ValueError("archived cell output is outside its exact chunk slot")
         log, _ = _reference(
             root,
@@ -967,7 +987,9 @@ def validate_archived_chunk_receipt(
         )
         revalidated = validate_capture_result(context, items[source_id], output, log)
         if revalidated != result:
-            raise ValueError("archived result differs from revalidated capture evidence")
+            raise ValueError(
+                "archived result differs from revalidated capture evidence"
+            )
     return receipt
 
 
@@ -1004,9 +1026,9 @@ def write_json_exclusive_durable(path: Path, value: Mapping[str, Any]) -> str:
 
 def _boot_id() -> str:
     try:
-        value = Path("/proc/sys/kernel/random/boot_id").read_text(
-            encoding="ascii"
-        ).strip()
+        value = (
+            Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+        )
     except (OSError, UnicodeDecodeError) as error:
         raise RuntimeError("could not read the Linux boot identity") from error
     if not value or any(character not in "0123456789abcdef-" for character in value):
@@ -1038,7 +1060,9 @@ def process_identity(pid: int) -> dict[str, Any] | None:
         session_id = int(fields[3])
         start_ticks = int(fields[19])
     except (IndexError, ValueError) as error:
-        raise RuntimeError(f"process {pid} has a malformed /proc stat record") from error
+        raise RuntimeError(
+            f"process {pid} has a malformed /proc stat record"
+        ) from error
     if observed_pid != pid or start_ticks <= 0:
         raise RuntimeError(f"process {pid} has an inconsistent /proc identity")
     return {
@@ -1064,15 +1088,15 @@ def _capture_group_members(entry: Mapping[str, Any]) -> list[dict[str, Any]]:
     process_group_id = _positive_int(
         entry.get("process_group_id"), "registered capture process group"
     )
-    session_id = _positive_int(
-        entry.get("session_id"), "registered capture session"
-    )
+    session_id = _positive_int(entry.get("session_id"), "registered capture session")
     start_ticks = _positive_int(
         entry.get("start_ticks"), "registered capture start time"
     )
     boot_id = _string(entry.get("boot_id"), "registered capture boot identity")
     if pid != process_group_id or pid != session_id:
-        raise ValueError("registered capture is not its own session/process-group leader")
+        raise ValueError(
+            "registered capture is not its own session/process-group leader"
+        )
     if boot_id != _boot_id():
         raise ValueError("registered capture belongs to a different Linux boot")
 
@@ -1178,7 +1202,10 @@ def _validate_registry_document(
     chunk_id = _string(value.get("chunk_id"), "registry chunk ID")
     if expected_plan_sha256 is not None and plan_sha != expected_plan_sha256:
         raise ValueError("active-capture registry has a different plan digest")
-    if expected_manifest_sha256 is not None and manifest_sha != expected_manifest_sha256:
+    if (
+        expected_manifest_sha256 is not None
+        and manifest_sha != expected_manifest_sha256
+    ):
         raise ValueError("active-capture registry has a different manifest digest")
     if expected_chunk_id is not None and chunk_id != expected_chunk_id:
         raise ValueError("active-capture registry has a different chunk ID")
@@ -1324,14 +1351,20 @@ def load_capture_registry(
         try:
             path_after = path.lstat()
         except OSError as error:
-            raise ValueError("active-capture registry disappeared after read") from error
-        if stat.S_ISLNK(path_after.st_mode) or (
-            path_after.st_dev,
-            path_after.st_ino,
-            path_after.st_size,
-            path_after.st_mtime_ns,
-            path_after.st_ctime_ns,
-        ) != metadata[:5]:
+            raise ValueError(
+                "active-capture registry disappeared after read"
+            ) from error
+        if (
+            stat.S_ISLNK(path_after.st_mode)
+            or (
+                path_after.st_dev,
+                path_after.st_ino,
+                path_after.st_size,
+                path_after.st_mtime_ns,
+                path_after.st_ctime_ns,
+            )
+            != metadata[:5]
+        ):
             raise ValueError("active-capture registry path changed while it was read")
         return metadata[:5], body, hashlib.sha256(body).hexdigest()
 
@@ -1402,11 +1435,7 @@ class ActiveCaptureRegistry:
         runner = process_identity(os.getpid())
         if runner is None:
             raise RuntimeError("could not inspect the current runner process")
-        if not (
-            runner["pid"]
-            == runner["process_group_id"]
-            == runner["session_id"]
-        ):
+        if not (runner["pid"] == runner["process_group_id"] == runner["session_id"]):
             raise ValueError("C10 runner is not an isolated session leader")
         document = {
             "schema_version": CAPTURE_REGISTRY_SCHEMA,
@@ -1476,7 +1505,9 @@ class ActiveCaptureRegistry:
         if entry["state"] == "stopped":
             return
         if _capture_group_members(entry):
-            raise RuntimeError("cannot stop registry entry while its group still exists")
+            raise RuntimeError(
+                "cannot stop registry entry while its group still exists"
+            )
         entry["state"] = "stopped"
         self._commit()
 
@@ -1546,9 +1577,7 @@ def reconcile_registered_capture_groups(
                 continue
             members = _capture_group_members(entry)
             if members:
-                survivors.extend(
-                    int(member["process_group_id"]) for member in members
-                )
+                survivors.extend(int(member["process_group_id"]) for member in members)
             else:
                 entry["state"] = "stopped"
         if not survivors or time.monotonic() >= deadline:

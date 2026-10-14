@@ -95,14 +95,16 @@ class BsimC10RunnerTests(unittest.TestCase):
             REPOSITORY_ROOT / "scripts/bsim_c10_work.py",
             self.root / "scripts/bsim_c10_work.py",
         )
-        execution_files = {
+        qualification_execution_files = {
             "work_module": "src/fidb_poc/bsim_c10_work.py",
-            "evidence_module": "src/fidb_poc/bsim_evidence.py",
             "hardware_worker_resolver": "scripts/resolve_bsim_c10_workers.py",
             "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
             "work_ledger_schema": "bsim/work-ledger-v2.sql",
         }
-        for key, relative in execution_files.items():
+        evidence_module = self.root / "src/fidb_poc/bsim_evidence.py"
+        evidence_module.parent.mkdir(parents=True, exist_ok=True)
+        evidence_module.write_text("fixture evidence_module\n", encoding="utf-8")
+        for key, relative in qualification_execution_files.items():
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"fixture {key}\n", encoding="utf-8")
@@ -144,11 +146,15 @@ class BsimC10RunnerTests(unittest.TestCase):
                     f"termination_grace_seconds = {termination_grace}",
                     'capture_driver = "scripts/capture_bsim_project.py"',
                     f'capture_driver_sha256 = "{runner.sha256_file(capture_driver)}"',
+                    'evidence_module = "src/fidb_poc/bsim_evidence.py"',
+                    f'evidence_module_sha256 = "{runner.sha256_file(evidence_module)}"',
+                    "",
+                    "[qualification_execution]",
                     'work_runner = "scripts/bsim_c10_work.py"',
                     f'work_runner_sha256 = "{runner.sha256_file(REPOSITORY_ROOT / "scripts/bsim_c10_work.py")}"',
                     *(
                         value
-                        for key, relative in execution_files.items()
+                        for key, relative in qualification_execution_files.items()
                         for value in (
                             f'{key} = "{relative}"',
                             f'{key}_sha256 = "{runner.sha256_file(self.root / relative)}"',
