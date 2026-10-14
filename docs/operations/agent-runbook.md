@@ -1673,6 +1673,13 @@ arming authority.  The generated queue has `armed = false`,
 `finish_started_batch = true`, `chain_batches = false` and tail fill disabled.
 Arming and starting are separate reviewed transitions; `start-block` admits
 only the next explicit library and no completion may admit its successor.
+The separately pinned `qualification_execution` runtime and
+`scripts/supervise_bsim_c10.py` are scratch-canary qualification-only.  For a
+plan carrying that table, the supervisor rejects arming, production, and every
+direct production-chunk path before it opens the qualification ledger or takes
+its runtime lock.  Production may later proceed only through the typed
+`fidb-poc bsim-queue` coordinator lifecycle; the qualification ledger can never
+substitute for `coordinator.sqlite3`.
 
 Every claim owns one whole source cell.  It rehashes the exact ordered object
 paths in the selected cell seal, copies them into an isolated attempt, creates
