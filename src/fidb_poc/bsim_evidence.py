@@ -22,10 +22,10 @@ import tempfile
 from typing import Iterator, Mapping, Sequence
 from xml.etree import ElementTree
 
-SEMANTIC_SCHEMA = "fidb-bsim-semantic-core/v1"
-SEMANTIC_SUMMARY_SCHEMA = "fidb-bsim-semantic-summary/v1"
+SEMANTIC_SCHEMA = "fidb-bsim-semantic-core/v2"
+SEMANTIC_SUMMARY_SCHEMA = "fidb-bsim-semantic-summary/v2"
 INVENTORY_SCHEMA = "fidb-bsim-program-inventory/v1"
-RECONCILIATION_SCHEMA = "fidb-bsim-program-function-reconciliation/v1"
+RECONCILIATION_SCHEMA = "fidb-bsim-program-function-reconciliation/v2"
 BUNDLE_SCHEMA = "fidb-bsim-signature-bundle/v1"
 CONTENT_MANIFEST_SCHEMA = "fidb-bsim-content-manifest/v1"
 PROJECT_TREE_SCHEMA = "fidb-bsim-project-tree-sha256/v1"
@@ -324,7 +324,7 @@ def _parse_primary_executable(element: ElementTree.Element) -> dict[str, object]
 
 def _parse_function(
     element: ElementTree.Element, program_name: str
-) -> dict[str, object]:
+) -> tuple[str, dict[str, object]]:
     _require_exact_attributes(element, {"name", "addr", "sigdup"}, "function")
     name = element.attrib.get("name")
     address_text = element.attrib.get("addr")
@@ -336,8 +336,7 @@ def _parse_function(
     allowed = {"lshcosine", "call", "flags"}
     if any(child.tag not in allowed for child in element):
         raise BSimEvidenceError(f"function {name} contains unsupported children")
-    vector_element = _one_child(element, "lshcosine")
-    assert vector_element is not None
+    vector_element = _one_child(element, "lshcosine", required=False)
     flags_element = _one_child(element, "flags", required=False)
     flags = 0
     if flags_element is not None:
@@ -351,12 +350,17 @@ def _parse_function(
         _parse_call(call, f"function {name} call") for call in element.findall("call")
     ]
     calls.sort(key=lambda row: _canonical_json_bytes(row))
-    return {
+    common = {
         "name": name,
         "address": f"{address:016x}",
         "flags": f"{flags:08x}",
-        "vector": _parse_vector(vector_element, f"function {name}"),
         "calls": calls,
+    }
+    if vector_element is None:
+        return "omitted", common
+    return "vectorized", {
+        **common,
+        "vector": _parse_vector(vector_element, f"function {name}"),
     }
 
 
@@ -434,14 +438,20 @@ def parse_signature_xml(
             f"signature filename mismatch: expected {expected_filename}, found {path.name}"
         )
     functions = []
+    omitted_functions = []
     for child in executable_list[1:]:
         if child.tag != "fdesc":
             raise BSimEvidenceError("primary execlist contains a non-function child")
-        functions.append(_parse_function(child, str(program["name"])))
-    if not functions:
-        raise BSimEvidenceError("signature file contains no vectorized functions")
+        disposition, function = _parse_function(child, str(program["name"]))
+        if disposition == "vectorized":
+            functions.append(function)
+        else:
+            omitted_functions.append(function)
+    if not functions and not omitted_functions:
+        raise BSimEvidenceError("signature file contains no primary functions")
     functions.sort(key=lambda row: (str(row["address"]), str(row["name"])))
-    keys = [(row["name"], row["address"]) for row in functions]
+    omitted_functions.sort(key=lambda row: (str(row["address"]), str(row["name"])))
+    keys = [(row["name"], row["address"]) for row in [*functions, *omitted_functions]]
     if len(set(keys)) != len(keys):
         raise BSimEvidenceError("signature file contains duplicate function identities")
     semantic = {
@@ -454,6 +464,7 @@ def parse_signature_xml(
         },
         "executable": program,
         "functions": functions,
+        "omitted_functions": omitted_functions,
     }
     semantic_sha256 = _semantic_digest(b"fidb-bsim-program-semantic", semantic)
     return {
@@ -465,8 +476,13 @@ def parse_signature_xml(
         "semantic": semantic,
         "semantic_sha256": semantic_sha256,
         "functions_emitted": len(functions),
-        "functions_flagged": sum(row["flags"] != "00000000" for row in functions),
-        "callgraph_edges": sum(len(row["calls"]) for row in functions),
+        "functions_omitted": len(omitted_functions),
+        "functions_flagged": sum(
+            row["flags"] != "00000000" for row in [*functions, *omitted_functions]
+        ),
+        "callgraph_edges": sum(
+            len(row["calls"]) for row in [*functions, *omitted_functions]
+        ),
         "feature_entries": sum(
             int(row["vector"]["feature_count"]) for row in functions
         ),
@@ -540,6 +556,9 @@ def profile_signature_directory(
         "programs": programs,
         "program_count": len(programs),
         "signature_count": occurrence_count,
+        "omitted_function_count": sum(
+            int(program["functions_omitted"]) for program in programs
+        ),
         "unique_vector_count": len(
             {digest for digests in vector_by_hash64.values() for digest in digests}
         ),
@@ -571,6 +590,7 @@ def semantic_profile_summary(profile: Mapping[str, object]) -> dict[str, object]
                 "xml": program["xml"],
                 "semantic_sha256": program["semantic_sha256"],
                 "signatures_emitted": program["functions_emitted"],
+                "functions_omitted": program["functions_omitted"],
                 "functions_flagged": program["functions_flagged"],
                 "callgraph_edges": program["callgraph_edges"],
                 "feature_entries": program["feature_entries"],
@@ -583,6 +603,7 @@ def semantic_profile_summary(profile: Mapping[str, object]) -> dict[str, object]
         "semantic_sha256": profile["semantic_sha256"],
         "program_count": profile["program_count"],
         "signature_count": profile["signature_count"],
+        "omitted_function_count": profile["omitted_function_count"],
         "unique_vector_count": profile["unique_vector_count"],
         "vector_hash_collision_count": profile["vector_hash_collision_count"],
         "programs": rows,
@@ -820,6 +841,7 @@ def reconcile_profile(
         aggregate_reasons.update(reasons)
         normalized = xml_by_md5.get(md5)
         emitted: set[tuple[str, str]] = set()
+        omitted: set[tuple[str, str]] = set()
         if normalized is not None:
             executable = normalized["semantic"]["executable"]
             if executable["language_id"] != canonical["language_id"]:
@@ -830,16 +852,34 @@ def reconcile_profile(
                 (str(row["name"]), str(row["address"]))
                 for row in normalized["semantic"]["functions"]
             }
+            omitted = {
+                (str(row["name"]), str(row["address"]))
+                for row in normalized["semantic"]["omitted_functions"]
+            }
+            if emitted & omitted:
+                raise BSimEvidenceError(
+                    f"executable {md5} both emits and omits one function"
+                )
         missing = sorted(expected - emitted)
-        unexpected = sorted(emitted - expected)
+        unexpected = sorted((emitted | omitted) - expected)
+        unexplained_missing = sorted((expected - emitted) - omitted)
+        explicit_omissions = sorted((expected - emitted) & omitted)
         errors = len(missing) + len(unexpected)
-        if not expected and normalized is not None:
-            errors += int(normalized["functions_emitted"])
-        status = (
-            "vectorized" if normalized is not None and emitted else "zero-signature"
-        )
+        if normalized is not None and emitted and not missing and not unexpected:
+            status = "vectorized"
+        elif (
+            normalized is not None
+            and emitted
+            and explicit_omissions
+            and not unexplained_missing
+            and not unexpected
+        ):
+            status = "partial-vectorized"
+        else:
+            status = "zero-signature"
         if status == "zero-signature" and expected:
             missing = sorted(expected)
+            unexplained_missing = sorted(expected - omitted)
         program_rows.append(
             {
                 "program_key": f"md5:{md5}",
@@ -864,6 +904,14 @@ def reconcile_profile(
                 ),
                 "ineligible_reasons": dict(sorted(reasons.items())),
                 "function_errors": errors,
+                "explicit_function_omissions": [
+                    {"name": name, "address": address}
+                    for name, address in explicit_omissions
+                ],
+                "unexplained_missing_functions": [
+                    {"name": name, "address": address}
+                    for name, address in unexplained_missing
+                ],
                 "missing_eligible_functions": [
                     {"name": name, "address": address} for name, address in missing
                 ],
@@ -892,7 +940,8 @@ def reconcile_profile(
     totals = {
         "programs_expected": len(program_rows),
         "programs_vectorized": sum(
-            row["status"] == "vectorized" for row in program_rows
+            row["status"] in {"vectorized", "partial-vectorized"}
+            for row in program_rows
         ),
         "programs_zero_signature": sum(
             row["status"] == "zero-signature" for row in program_rows
@@ -907,13 +956,26 @@ def reconcile_profile(
         "functions_flagged": sum(int(row["functions_flagged"]) for row in program_rows),
         "callgraph_edges": sum(int(row["callgraph_edges"]) for row in program_rows),
         "function_errors": sum(int(row["function_errors"]) for row in program_rows),
+        "explicit_function_omissions": sum(
+            len(row["explicit_function_omissions"]) for row in program_rows
+        ),
+        "unexplained_function_errors": sum(
+            len(row["unexplained_missing_functions"])
+            + len(row["unexpected_emitted_functions"])
+            for row in program_rows
+        ),
     }
     collision_count = int(profile.get("vector_hash_collision_count", 0))
-    status = (
-        "pass"
-        if totals["function_errors"] == 0 and collision_count == 0
-        else "quarantine"
-    )
+    if totals["function_errors"] == 0 and collision_count == 0:
+        status = "pass"
+    elif (
+        totals["function_errors"] == totals["explicit_function_omissions"]
+        and totals["unexplained_function_errors"] == 0
+        and collision_count == 0
+    ):
+        status = "partial"
+    else:
+        status = "quarantine"
     core = {
         "schema_version": RECONCILIATION_SCHEMA,
         "status": status,
@@ -926,6 +988,90 @@ def reconcile_profile(
     return {
         **core,
         "reconciliation_sha256": _semantic_digest(b"fidb-bsim-reconciliation", core),
+    }
+
+
+def reconciliation_admission(
+    reconciliation: Mapping[str, object],
+    admission: Mapping[str, object],
+) -> dict[str, object]:
+    """Apply the reviewed completeness policy to an exact reconciliation.
+
+    A partial result is admissible only when every error is represented by a
+    vectorless primary ``fdesc`` that Ghidra itself emitted and H2 can preserve.
+    The absolute and rate limits are both fail-closed authority fields.
+    """
+
+    status = reconciliation.get("status")
+    totals = reconciliation.get("totals")
+    if not isinstance(totals, Mapping):
+        raise BSimEvidenceError("reconciliation lacks totals")
+    values = {
+        key: totals.get(key)
+        for key in (
+            "function_errors",
+            "explicit_function_omissions",
+            "unexplained_function_errors",
+            "functions_eligible",
+        )
+    }
+    if any(
+        isinstance(value, bool) or not isinstance(value, int)
+        for value in values.values()
+    ):
+        raise BSimEvidenceError("reconciliation totals are invalid")
+    errors = values["function_errors"]
+    omissions = values["explicit_function_omissions"]
+    unexplained = values["unexplained_function_errors"]
+    eligible = values["functions_eligible"]
+    if min(errors, omissions, unexplained, eligible) < 0:
+        raise BSimEvidenceError("reconciliation totals are invalid")
+    if status == "pass":
+        if errors or omissions or unexplained:
+            raise BSimEvidenceError("passing reconciliation contains errors")
+        return {
+            "status": "admitted-complete",
+            "function_errors": 0,
+            "explicit_function_omissions": 0,
+            "omission_rate_ppm": 0,
+        }
+    if status != "partial":
+        raise BSimEvidenceError("signature evidence failed reconciliation")
+    if admission.get("allow_explicit_function_omissions") is not True:
+        raise BSimEvidenceError("explicit function omissions are not admitted")
+    if admission.get("require_zero_unexplained_function_errors") is not True:
+        raise BSimEvidenceError(
+            "explicit omission policy must require zero unexplained errors"
+        )
+    if admission.get("require_h2_round_trip_omission_identity") is not True:
+        raise BSimEvidenceError(
+            "explicit omission policy must require H2 omission identity"
+        )
+    maximum = admission.get("max_explicit_function_omissions_per_asset")
+    maximum_rate = admission.get("max_explicit_function_omission_rate_ppm")
+    if (
+        not isinstance(maximum, int)
+        or isinstance(maximum, bool)
+        or maximum < 0
+        or not isinstance(maximum_rate, int)
+        or isinstance(maximum_rate, bool)
+        or not 0 <= maximum_rate <= 1_000_000
+    ):
+        raise BSimEvidenceError("explicit omission limits are invalid")
+    if errors != omissions or unexplained:
+        raise BSimEvidenceError("partial reconciliation contains unexplained errors")
+    if omissions > maximum:
+        raise BSimEvidenceError("explicit function omission count exceeds authority")
+    if eligible == 0 or omissions * 1_000_000 > eligible * maximum_rate:
+        raise BSimEvidenceError("explicit function omission rate exceeds authority")
+    rate_ppm = (omissions * 1_000_000) // eligible
+    return {
+        "status": "admitted-partial",
+        "function_errors": errors,
+        "explicit_function_omissions": omissions,
+        "omission_rate_ppm": rate_ppm,
+        "max_explicit_function_omissions_per_asset": maximum,
+        "max_explicit_function_omission_rate_ppm": maximum_rate,
     }
 
 

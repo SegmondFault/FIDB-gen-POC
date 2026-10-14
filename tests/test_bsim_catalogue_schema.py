@@ -95,7 +95,7 @@ class BSimCatalogueSchemaTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.connection.close()
 
-    def _insert_asset(self, *, signatures_emitted: int = 8) -> None:
+    def _insert_asset(self, *, callgraph_edges: int = 4) -> None:
         self.connection.execute(
             "INSERT INTO bsim_asset VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
@@ -109,8 +109,8 @@ class BSimCatalogueSchemaTests(unittest.TestCase):
                 0,
                 10,
                 8,
-                signatures_emitted,
-                4,
+                8,
+                callgraph_edges,
                 0,
                 0,
                 "2026-10-08T00:00:00Z",
@@ -240,30 +240,117 @@ class BSimCatalogueSchemaTests(unittest.TestCase):
         )
         self._seal()
 
-    def test_schema_rejects_errors_and_seal_rejects_count_drift(self) -> None:
-        with self.assertRaises(sqlite3.IntegrityError):
-            self.connection.execute(
-                "INSERT INTO bsim_asset VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    "broken-asset",
-                    "profile-1",
-                    "6" * 64,
-                    "7" * 64,
-                    "a" * 64,
-                    1,
-                    1,
-                    0,
-                    10,
-                    8,
-                    7,
-                    4,
-                    0,
-                    1,
-                    "2026-10-08T00:00:00Z",
-                ),
-            )
+    def test_schema_accepts_accounted_partial_and_rejects_count_drift(self) -> None:
+        self.connection.execute(
+            "INSERT INTO bsim_asset VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "partial-asset",
+                "profile-1",
+                "6" * 64,
+                "7" * 64,
+                "a" * 64,
+                1,
+                1,
+                0,
+                10,
+                8,
+                7,
+                4,
+                0,
+                1,
+                "2026-10-08T00:00:00Z",
+            ),
+        )
+        self.connection.execute(
+            "INSERT INTO bsim_program VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "partial-asset",
+                "profile-1",
+                "program-partial",
+                "/0001-partial.o",
+                "b" * 64,
+                "c" * 32,
+                "x86:LE:64:default",
+                "gcc",
+                "d" * 64,
+                "e" * 64,
+                "partial-vectorized",
+                10,
+                8,
+                7,
+                4,
+                0,
+                1,
+            ),
+        )
+        self.connection.execute(
+            "INSERT INTO bsim_asset_provenance VALUES (?,?,?,?)",
+            ("partial-asset", "profile-1", "source-1", "8" * 64),
+        )
+        self.connection.execute(
+            "INSERT INTO bsim_function_omission VALUES (?,?,?,?,?)",
+            (
+                "partial-asset",
+                "program-partial",
+                "function_without_vector",
+                "0000000000001000",
+                "ghidra-vectorless-primary-descriptor",
+            ),
+        )
+        self._seal()
 
-        self._insert_asset(signatures_emitted=7)
+    def test_partial_requires_exact_omission_rows(self) -> None:
+        self.connection.execute(
+            "INSERT INTO bsim_asset VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "partial-asset",
+                "profile-1",
+                "6" * 64,
+                "7" * 64,
+                "a" * 64,
+                1,
+                1,
+                0,
+                10,
+                8,
+                7,
+                4,
+                0,
+                1,
+                "2026-10-08T00:00:00Z",
+            ),
+        )
+        self.connection.execute(
+            "INSERT INTO bsim_program VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                "partial-asset",
+                "profile-1",
+                "program-partial",
+                "/0001-partial.o",
+                "b" * 64,
+                "c" * 32,
+                "x86:LE:64:default",
+                "gcc",
+                "d" * 64,
+                "e" * 64,
+                "partial-vectorized",
+                10,
+                8,
+                7,
+                4,
+                0,
+                1,
+            ),
+        )
+        self.connection.execute(
+            "INSERT INTO bsim_asset_provenance VALUES (?,?,?,?)",
+            ("partial-asset", "profile-1", "source-1", "8" * 64),
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            self._seal()
+
+    def test_schema_rejects_unreconciled_count_drift(self) -> None:
+        self._insert_asset(callgraph_edges=3)
         with self.assertRaises(sqlite3.IntegrityError):
             self._seal()
 
@@ -284,7 +371,7 @@ class BSimCatalogueSchemaTests(unittest.TestCase):
                 0,
                 0,
                 0,
-                0,
+                1,
                 "2026-10-08T00:00:00Z",
             ),
         )

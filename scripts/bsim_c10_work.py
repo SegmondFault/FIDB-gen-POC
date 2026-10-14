@@ -772,8 +772,18 @@ def validate_capture_result(
     if normalized.get("vector_hash_collision_count") != 0:
         raise ValueError("capture reports an internal vector conflict")
     reconciliation = _mapping(result.get("reconciliation"), "capture reconciliation")
-    if reconciliation.get("status") != "pass":
-        raise ValueError("capture reconciliation did not pass")
+    if reconciliation.get("status") not in {"pass", "partial"}:
+        raise ValueError("capture reconciliation was not admitted")
+    admission = _mapping(
+        reconciliation.get("admission"), "capture reconciliation admission"
+    )
+    expected_admission = (
+        "admitted-complete"
+        if reconciliation.get("status") == "pass"
+        else "admitted-partial"
+    )
+    if admission.get("status") != expected_admission:
+        raise ValueError("capture reconciliation admission is inconsistent")
 
     vector_path, vector_sha = _file_identity_at(
         context.project_root,
@@ -810,6 +820,8 @@ def validate_capture_result(
             or h2.get("semantic_sha256") != semantic_sha
             or h2.get("program_count") != normalized.get("program_count")
             or h2.get("signature_count") != normalized.get("signature_count")
+            or h2.get("omitted_function_count")
+            != normalized.get("omitted_function_count")
         ):
             raise ValueError("canary H2 round trip did not preserve exact semantics")
     elif h2 is not None:

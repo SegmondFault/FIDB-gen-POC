@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v5"
+CURRENT_GENERATION = "v6"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -163,6 +163,18 @@ def build_authority(intent_path: Path) -> str:
         raise ValueError("C10 intent must remain portable-signatures-only")
     if intent.get("postgresql_materialization") is not False:
         raise ValueError("C10 intent must forbid PostgreSQL materialization")
+
+    function_omissions = dict(intent["function_omissions"])
+    expected_function_omissions = {
+        "mode": "admit-explicit-vectorless-primary-descriptors",
+        "allow_explicit_function_omissions": True,
+        "max_explicit_function_omissions_per_asset": 1,
+        "max_explicit_function_omission_rate_ppm": 100,
+        "require_zero_unexplained_function_errors": True,
+        "require_h2_round_trip_omission_identity": True,
+    }
+    if function_omissions != expected_function_omissions:
+        raise ValueError("C10 function-omission policy is not the reviewed successor")
 
     sealed_inputs = dict(intent["sealed_inputs"])
     expected_sealed_inputs = {
@@ -335,6 +347,8 @@ def build_authority(intent_path: Path) -> str:
         raise ValueError("BSim exporter identity differs from the pinned BSim JAR")
     profile["semantic_normalizer_sha256"] = code_identity["evidence_module_sha256"]
     profile["inventory_reconciler_sha256"] = code_identity["evidence_module_sha256"]
+    profile["semantic_normalizer_id"] = "fidb-bsim-semantic-core/v2"
+    profile["inventory_reconciler_id"] = "fidb-bsim-program-function-reconciler/v2"
     profile["program_inventory_exporter_sha256"] = code_identity[
         "program_inventory_exporter_sha256"
     ]
@@ -420,6 +434,8 @@ def build_authority(intent_path: Path) -> str:
     outputs["database_generation_catalogue_root"] = "disabled"
 
     catalogue = dict(parent["catalogue"])
+    evidence_schema = PROJECT_ROOT / str(catalogue["evidence_schema"])
+    catalogue["evidence_schema_sha256"] = sha256_file(evidence_schema)
     catalogue["live_backend"] = "disabled-portable-signatures-only"
     catalogue["live_materialization_state"] = "not-authorized"
     catalogue["single_global_database_allowed"] = False
@@ -437,7 +453,22 @@ def build_authority(intent_path: Path) -> str:
         "require_unambiguous_one_program_per_object_mapping": True,
         "require_expected_program_set_exact": True,
         "require_zero_signature_programs_explicit": True,
-        "require_function_errors_zero": True,
+        "require_function_errors_zero": False,
+        "allow_explicit_function_omissions": function_omissions[
+            "allow_explicit_function_omissions"
+        ],
+        "max_explicit_function_omissions_per_asset": function_omissions[
+            "max_explicit_function_omissions_per_asset"
+        ],
+        "max_explicit_function_omission_rate_ppm": function_omissions[
+            "max_explicit_function_omission_rate_ppm"
+        ],
+        "require_zero_unexplained_function_errors": function_omissions[
+            "require_zero_unexplained_function_errors"
+        ],
+        "require_h2_round_trip_omission_identity": function_omissions[
+            "require_h2_round_trip_omission_identity"
+        ],
         "require_function_timeouts_zero": True,
         "require_xml_parse": True,
         "require_semantic_normalizer_implemented_and_digest_bound": True,

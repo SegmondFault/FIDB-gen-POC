@@ -82,9 +82,9 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v5.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v6.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v5/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v6/coordinator.sqlite3"
 )
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
@@ -93,8 +93,11 @@ INDEPENDENT_VERIFICATION_SCHEMA = "fidb-bsim-independent-capture-verification/v1
 CAPTURE_RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
 MAX_BSIM_WORKERS = 10
-PRODUCTION_EXECUTION_ENABLED = True
-PRODUCTION_EXECUTION_BLOCKER = None
+PRODUCTION_EXECUTION_ENABLED = False
+PRODUCTION_EXECUTION_BLOCKER = (
+    "BSim production execution is disabled for implementation-only qualification; "
+    "a separately reviewed, digest-bound production admission is required"
+)
 RECOVERY_MUTATIONS_ENABLED = False
 RECOVERY_MUTATIONS_BLOCKER = (
     "BSim recovery mutations require a fresh reviewed recovery admission; pause, "

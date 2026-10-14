@@ -21,6 +21,7 @@ from fidb_poc.bsim_evidence import (
     package_content_bundle,
     profile_signature_directory,
     reconcile_profile,
+    reconciliation_admission,
     semantic_profile_summary,
     sha256_file,
     write_vector_index,
@@ -122,6 +123,11 @@ class CaptureFixture:
         self.plan_path.parent.mkdir(parents=True)
         self.plan_path.write_text("fixture plan\n", encoding="utf-8")
         self.plan = {
+            "admission": {
+                "allow_explicit_function_omissions": False,
+                "max_explicit_function_omissions_per_asset": 0,
+                "max_explicit_function_omission_rate_ppm": 0,
+            },
             "profile": {
                 "id": "fixture-medium-nosize",
                 "ghidra_version": "12.1.2 DEV",
@@ -149,7 +155,7 @@ class CaptureFixture:
                 "decompiler_signature_major": 6,
                 "decompiler_signature_minor": 1,
                 "settings": "0x4d",
-            }
+            },
         }
         digest_keys = {
             "bsim_jar": "bsim_jar_sha256",
@@ -263,6 +269,7 @@ class CaptureFixture:
             "semantic_sha256": self.normalized["semantic_sha256"],
             "program_count": self.normalized["program_count"],
             "signature_count": self.normalized["signature_count"],
+            "omitted_function_count": self.normalized["omitted_function_count"],
             "unique_vector_count": self.normalized["unique_vector_count"],
             "vector_hash_collision_count": self.normalized[
                 "vector_hash_collision_count"
@@ -273,6 +280,9 @@ class CaptureFixture:
             "status": "pass",
             "sha256": self.reconciliation["reconciliation_sha256"],
             "totals": self.reconciliation["totals"],
+            "admission": reconciliation_admission(
+                self.reconciliation, self.plan["admission"]
+            ),
         }
         input_objects = {
             "root": str(root / "sealed-inputs"),
@@ -317,6 +327,7 @@ class CaptureFixture:
                 "semantic_sha256": self.normalized["semantic_sha256"],
                 "program_count": 1,
                 "signature_count": 1,
+                "omitted_function_count": 0,
             },
             "input_objects": input_objects,
             "bundle": self.bundle,
@@ -573,7 +584,12 @@ class CaptureFixture:
         self.capture.pop("copied_project_final")
         self.rewrite_provenance()
 
-    def _package_bundle(self, extra: dict[str, bytes] | None = None) -> None:
+    def _package_bundle(
+        self,
+        extra: dict[str, bytes] | None = None,
+        *,
+        signature_xml: str | None = None,
+    ) -> None:
         staging = (
             self.root
             / f"bundle-staging-{len(list(self.root.glob('bundle-staging-*')))}"
@@ -581,7 +597,7 @@ class CaptureFixture:
         (staging / "signatures").mkdir(parents=True)
         (staging / "profile").mkdir()
         (staging / "signatures" / self.signature_name).write_text(
-            _signature_xml(self.executable_md5), encoding="utf-8"
+            signature_xml or _signature_xml(self.executable_md5), encoding="utf-8"
         )
         shutil.copy2(self.configuration, staging / "profile/configuration.xml")
         shutil.copy2(self.weights, staging / "profile/weights.xml")
@@ -599,6 +615,71 @@ class CaptureFixture:
         self.bundle = result
         if hasattr(self, "capture"):
             self.capture["bundle"] = self.bundle
+
+    def make_explicit_partial(self) -> None:
+        signature_xml = _signature_xml(self.executable_md5).replace(
+            "</execlist>",
+            '<fdesc name="function_two" addr="0x2000"></fdesc>\n</execlist>',
+        )
+        signatures = self.root / "partial-signature-source"
+        signatures.mkdir()
+        (signatures / self.signature_name).write_text(signature_xml, encoding="utf-8")
+        self.normalized = profile_signature_directory(
+            signatures,
+            expected_layout=5,
+            expected_major=6,
+            expected_minor=1,
+            expected_settings="0x4d",
+        )
+        self.summary = semantic_profile_summary(self.normalized)
+        _write_json(self.summary_path, self.summary)
+        self.program_inventory["programs"][0]["functions"].append(
+            {
+                "name": "function_two",
+                "address": "0000000000002000",
+                "eligibility": "eligible",
+            }
+        )
+        self.reconciliation = reconcile_profile(self.normalized, self.program_inventory)
+        _write_json(self.reconciliation_path, self.reconciliation)
+        self.vector = write_vector_index(self.vector_path, self.normalized)
+        self._package_bundle(signature_xml=signature_xml)
+        self.plan["admission"] = {
+            "allow_explicit_function_omissions": True,
+            "max_explicit_function_omissions_per_asset": 1,
+            "max_explicit_function_omission_rate_ppm": 500_000,
+            "require_zero_unexplained_function_errors": True,
+            "require_h2_round_trip_omission_identity": True,
+        }
+        self.capture["normalized"] = {
+            "evidence": file_identity(self.summary_path),
+            "semantic_sha256": self.normalized["semantic_sha256"],
+            "program_count": self.normalized["program_count"],
+            "signature_count": self.normalized["signature_count"],
+            "omitted_function_count": self.normalized["omitted_function_count"],
+            "unique_vector_count": self.normalized["unique_vector_count"],
+            "vector_hash_collision_count": self.normalized[
+                "vector_hash_collision_count"
+            ],
+        }
+        self.capture["vector_index"] = self.vector
+        self.capture["reconciliation"] = {
+            "evidence": file_identity(self.reconciliation_path),
+            "status": self.reconciliation["status"],
+            "sha256": self.reconciliation["reconciliation_sha256"],
+            "totals": self.reconciliation["totals"],
+            "admission": reconciliation_admission(
+                self.reconciliation, self.plan["admission"]
+            ),
+        }
+        self.capture["h2_round_trip"] = {
+            "status": "pass",
+            "semantic_sha256": self.normalized["semantic_sha256"],
+            "program_count": self.normalized["program_count"],
+            "signature_count": self.normalized["signature_count"],
+            "omitted_function_count": self.normalized["omitted_function_count"],
+        }
+        self.rewrite_provenance()
 
     def rewrite_provenance(self) -> None:
         provenance = {
@@ -743,6 +824,22 @@ class BSimCaptureVerificationTests(unittest.TestCase):
             self.fixture.normalized["semantic_sha256"], result["semantic_sha256"]
         )
 
+    def test_fresh_capture_accepts_only_explicit_bounded_h2_stable_omission(
+        self,
+    ) -> None:
+        self.fixture.make_explicit_partial()
+        self.fixture.enable_fresh_capture()
+
+        result = self.verify()
+
+        self.assertEqual("pass", result["status"])
+        self.assertEqual(1, self.fixture.normalized["omitted_function_count"])
+        self.assertEqual("partial", self.fixture.reconciliation["status"])
+        self.assertEqual(
+            "admitted-partial",
+            self.fixture.capture["reconciliation"]["admission"]["status"],
+        )
+
     def test_fresh_reconciliation_accepts_exact_duplicate_object_aliases(self) -> None:
         first_mapping = {
             "import_name": "0001-example.o",
@@ -839,7 +936,7 @@ class BSimCaptureVerificationTests(unittest.TestCase):
             }
         ]
         dirty_reconciliation = reconcile_profile(normalized, dirty)
-        with self.assertRaisesRegex(BSimCaptureVerificationError, "clean pass"):
+        with self.assertRaisesRegex(BSimCaptureVerificationError, "not admissible"):
             _verify_unique_fresh_bsim_reconciliation(
                 mapping_rows=[mapping],
                 program_inventory=dirty,

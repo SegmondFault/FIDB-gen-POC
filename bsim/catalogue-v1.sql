@@ -133,11 +133,12 @@ CREATE TABLE bsim_asset (
     signatures_emitted INTEGER NOT NULL CHECK (signatures_emitted >= 0),
     callgraph_edges INTEGER NOT NULL CHECK (callgraph_edges >= 0),
     functions_flagged INTEGER NOT NULL CHECK (functions_flagged >= 0),
-    function_errors INTEGER NOT NULL CHECK (function_errors = 0),
+    function_errors INTEGER NOT NULL CHECK (function_errors >= 0),
     created_at TEXT NOT NULL,
     CHECK (programs_expected = programs_vectorized + programs_zero_signature),
     CHECK (functions_total >= functions_eligible),
     CHECK (functions_eligible >= signatures_emitted),
+    CHECK (functions_eligible = signatures_emitted + function_errors),
     CHECK (signatures_emitted >= functions_flagged),
     UNIQUE (asset_id, profile_id)
 ) STRICT;
@@ -173,13 +174,14 @@ CREATE TABLE bsim_program (
         ),
     semantic_sha256 TEXT NOT NULL
         CHECK (length(semantic_sha256) = 64 AND semantic_sha256 NOT GLOB '*[^0-9a-f]*'),
-    status TEXT NOT NULL CHECK (status IN ('vectorized', 'zero-signature')),
+    status TEXT NOT NULL
+        CHECK (status IN ('vectorized', 'partial-vectorized', 'zero-signature')),
     functions_total INTEGER NOT NULL CHECK (functions_total >= 0),
     functions_eligible INTEGER NOT NULL CHECK (functions_eligible >= 0),
     signatures_emitted INTEGER NOT NULL CHECK (signatures_emitted >= 0),
     callgraph_edges INTEGER NOT NULL CHECK (callgraph_edges >= 0),
     functions_flagged INTEGER NOT NULL CHECK (functions_flagged >= 0),
-    function_errors INTEGER NOT NULL CHECK (function_errors = 0),
+    function_errors INTEGER NOT NULL CHECK (function_errors >= 0),
     PRIMARY KEY (asset_id, program_key),
     UNIQUE (asset_id, domain_path),
     UNIQUE (
@@ -192,18 +194,52 @@ CREATE TABLE bsim_program (
     FOREIGN KEY (asset_id, profile_id) REFERENCES bsim_asset(asset_id, profile_id),
     CHECK (functions_total >= functions_eligible),
     CHECK (functions_eligible >= signatures_emitted),
+    CHECK (functions_eligible = signatures_emitted + function_errors),
     CHECK (signatures_emitted >= functions_flagged),
     CHECK (
-        (status = 'vectorized' AND signatures_emitted > 0 AND xml_member_sha256 IS NOT NULL) OR
+        (status = 'vectorized' AND signatures_emitted > 0 AND
+            function_errors = 0 AND xml_member_sha256 IS NOT NULL) OR
+        (status = 'partial-vectorized' AND signatures_emitted > 0 AND
+            function_errors > 0 AND xml_member_sha256 IS NOT NULL) OR
         (status = 'zero-signature' AND
             functions_eligible = 0 AND
             signatures_emitted = 0 AND
+            function_errors = 0 AND
             xml_member_sha256 IS NULL)
     )
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX bsim_program_md5 ON bsim_program(executable_md5);
 CREATE INDEX bsim_program_semantic ON bsim_program(executable_md5, semantic_sha256);
+
+CREATE TABLE bsim_function_omission (
+    asset_id TEXT NOT NULL,
+    program_key TEXT NOT NULL,
+    function_name TEXT NOT NULL CHECK (length(function_name) > 0),
+    function_address TEXT NOT NULL
+        CHECK (
+            length(function_address) = 16 AND
+            function_address NOT GLOB '*[^0-9a-f]*'
+        ),
+    reason TEXT NOT NULL
+        CHECK (reason = 'ghidra-vectorless-primary-descriptor'),
+    PRIMARY KEY (asset_id, program_key, function_name, function_address),
+    FOREIGN KEY (asset_id, program_key)
+        REFERENCES bsim_program(asset_id, program_key)
+) STRICT, WITHOUT ROWID;
+
+CREATE TRIGGER bsim_function_omission_requires_partial_program
+BEFORE INSERT ON bsim_function_omission
+WHEN NOT EXISTS (
+    SELECT 1
+    FROM bsim_program AS program
+    WHERE program.asset_id = NEW.asset_id
+      AND program.program_key = NEW.program_key
+      AND program.status = 'partial-vectorized'
+)
+BEGIN
+    SELECT RAISE(ABORT, 'BSim omission requires a partial-vectorized Program');
+END;
 
 -- executable_md5 is required by Ghidra's XML/database format.  It is not an
 -- integrity identifier: input_sha256 and semantic_sha256 are the independent
@@ -239,7 +275,7 @@ WHEN (SELECT count(*) FROM catalogue) != 1 OR
        OR asset.programs_vectorized != (
             SELECT count(*) FROM bsim_program AS program
             WHERE program.asset_id = asset.asset_id
-              AND program.status = 'vectorized'
+              AND program.status IN ('vectorized', 'partial-vectorized')
         )
        OR asset.programs_zero_signature != (
             SELECT count(*) FROM bsim_program AS program
@@ -271,10 +307,34 @@ WHEN (SELECT count(*) FROM catalogue) != 1 OR
             FROM bsim_program AS program
             WHERE program.asset_id = asset.asset_id
         )
+       OR asset.function_errors != (
+            SELECT coalesce(sum(program.function_errors), 0)
+            FROM bsim_program AS program
+            WHERE program.asset_id = asset.asset_id
+        )
        OR NOT EXISTS (
             SELECT 1 FROM bsim_asset_provenance AS provenance
             WHERE provenance.asset_id = asset.asset_id
         )
+) OR EXISTS (
+    SELECT 1
+    FROM bsim_program AS program
+    WHERE (
+        program.status = 'partial-vectorized' AND
+        program.function_errors != (
+            SELECT count(*)
+            FROM bsim_function_omission AS omission
+            WHERE omission.asset_id = program.asset_id
+              AND omission.program_key = program.program_key
+        )
+    ) OR (
+        program.status != 'partial-vectorized' AND EXISTS (
+            SELECT 1
+            FROM bsim_function_omission AS omission
+            WHERE omission.asset_id = program.asset_id
+              AND omission.program_key = program.program_key
+        )
+    )
 ) OR EXISTS (
     SELECT 1
     FROM source_cell AS source
@@ -354,6 +414,17 @@ BEGIN SELECT RAISE(ABORT, 'immutable BSim catalogue'); END;
 CREATE TRIGGER bsim_program_no_delete BEFORE DELETE ON bsim_program
 BEGIN SELECT RAISE(ABORT, 'immutable BSim catalogue'); END;
 CREATE TRIGGER bsim_program_no_insert_after_seal BEFORE INSERT ON bsim_program
+WHEN EXISTS (SELECT 1 FROM catalogue_seal)
+BEGIN SELECT RAISE(ABORT, 'sealed BSim catalogue'); END;
+
+CREATE TRIGGER bsim_function_omission_no_update
+BEFORE UPDATE ON bsim_function_omission
+BEGIN SELECT RAISE(ABORT, 'immutable BSim catalogue'); END;
+CREATE TRIGGER bsim_function_omission_no_delete
+BEFORE DELETE ON bsim_function_omission
+BEGIN SELECT RAISE(ABORT, 'immutable BSim catalogue'); END;
+CREATE TRIGGER bsim_function_omission_no_insert_after_seal
+BEFORE INSERT ON bsim_function_omission
 WHEN EXISTS (SELECT 1 FROM catalogue_seal)
 BEGIN SELECT RAISE(ABORT, 'sealed BSim catalogue'); END;
 

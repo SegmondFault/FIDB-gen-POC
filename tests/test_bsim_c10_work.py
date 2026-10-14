@@ -29,7 +29,7 @@ from fidb_poc.bsim_c10_work import (
     sha256_file,
     status_sha256,
 )
-from fidb_poc.bsim_evidence import write_vector_index
+from fidb_poc.bsim_evidence import SEMANTIC_SCHEMA, write_vector_index
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 LEDGER_SCHEMA = REPOSITORY_ROOT / "bsim/work-ledger-v2.sql"
@@ -301,7 +301,7 @@ class C10WorkLedgerTests(unittest.TestCase):
         write_vector_index(
             path,
             {
-                "schema_version": "fidb-bsim-semantic-core/v1",
+                "schema_version": SEMANTIC_SCHEMA,
                 "programs": [
                     {
                         "semantic": {

@@ -703,21 +703,35 @@ project_creation = "isolated-clean-create"
 
 
 class BSimC10FreshAuthorityTests(unittest.TestCase):
-    def test_v5_intent_is_explicitly_reviewed_before_materialization(self) -> None:
+    def _reviewed_intent(self, directory: Path) -> Path:
+        source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
+        reviewed = source.replace(
+            'state = "candidate-awaiting-human-review"',
+            f'state = "{REVIEWED_INTENT_STATE}"',
+            1,
+        )
+        self.assertNotEqual(source, reviewed)
+        destination = directory / DEFAULT_INTENT.name
+        destination.write_text(reviewed, encoding="utf-8")
+        return destination
+
+    def test_v6_intent_requires_explicit_human_review_before_materialization(
+        self,
+    ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
         document = tomllib.loads(intent.read_text(encoding="utf-8"))
-        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
-        rendered = tomllib.loads(build_authority(intent))
-        self.assertEqual(CURRENT_CAMPAIGN_ID, rendered["id"])
+        self.assertEqual("candidate-awaiting-human-review", document["state"])
+        with self.assertRaisesRegex(ValueError, "not human-reviewed"):
+            build_authority(intent)
 
-    def test_v5_default_paths_share_one_campaign_identity(self) -> None:
+    def test_v6_default_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
         outputs = intent["outputs"]
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
-        self.assertEqual(DEFAULT_PLAN, Path(f"bsim/backfill-c10-fresh-v5.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v6.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -738,7 +752,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
     def test_successor_authority_pins_shared_coordinator_not_legacy_supervisor(
         self,
     ) -> None:
-        rendered = build_authority(REPOSITORY_ROOT / DEFAULT_INTENT)
+        temporary = tempfile.TemporaryDirectory(dir=REPOSITORY_ROOT)
+        self.addCleanup(temporary.cleanup)
+        rendered = build_authority(self._reviewed_intent(Path(temporary.name)))
         authority = tomllib.loads(rendered)
         self.assertEqual(CURRENT_CAMPAIGN_ID, authority["id"])
         execution = authority["execution"]
@@ -746,6 +762,11 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(
             "src/fidb_poc/coordinator_config.py",
             execution["coordinator_config_module"],
+        )
+        catalogue = authority["catalogue"]
+        catalogue_schema = REPOSITORY_ROOT / catalogue["evidence_schema"]
+        self.assertEqual(
+            sha256_file(catalogue_schema), catalogue["evidence_schema_sha256"]
         )
         self.assertEqual(
             "src/fidb_poc/plan_request.py", execution["plan_request_module"]

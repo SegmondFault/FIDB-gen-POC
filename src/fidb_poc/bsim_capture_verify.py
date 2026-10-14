@@ -31,6 +31,7 @@ from .bsim_evidence import (
     load_program_inventory,
     profile_signature_directory,
     reconcile_profile,
+    reconciliation_admission,
     semantic_profile_summary,
     sha256_file,
     vector_index_pairs,
@@ -1006,7 +1007,7 @@ def _verify_reconciliation(
     document = _load_json(evidence_path, "capture reconciliation evidence")
     if (
         document.get("schema_version") != RECONCILIATION_SCHEMA
-        or document.get("status") != "pass"
+        or document.get("status") not in {"pass", "partial"}
         or document.get("profile_semantic_sha256") != normalized.get("semantic_sha256")
         or document.get("vector_hash_collision_count") != 0
     ):
@@ -1031,7 +1032,7 @@ def _verify_reconciliation(
     if (
         document.get("reconciliation_sha256") != reconciliation_sha256
         or wrapper.get("sha256") != reconciliation_sha256
-        or wrapper.get("status") != "pass"
+        or wrapper.get("status") != document.get("status")
         or wrapper.get("totals") != document.get("totals")
     ):
         raise BSimCaptureVerificationError(
@@ -1047,7 +1048,8 @@ def _verify_reconciliation(
     expected_totals = {
         "programs_expected": len(programs),
         "programs_vectorized": sum(
-            row.get("status") == "vectorized" for row in programs
+            row.get("status") in {"vectorized", "partial-vectorized"}
+            for row in programs
         ),
         "programs_zero_signature": sum(
             row.get("status") == "zero-signature" for row in programs
@@ -1094,10 +1096,46 @@ def _verify_reconciliation(
             )
             for ordinal, row in enumerate(programs)
         ),
+        "explicit_function_omissions": sum(
+            len(
+                _list(
+                    row.get("explicit_function_omissions"),
+                    f"reconciliation Program {ordinal} explicit omissions",
+                )
+            )
+            for ordinal, row in enumerate(programs)
+        ),
+        "unexplained_function_errors": sum(
+            len(
+                _list(
+                    row.get("unexplained_missing_functions"),
+                    f"reconciliation Program {ordinal} unexplained missing",
+                )
+            )
+            + len(
+                _list(
+                    row.get("unexpected_emitted_functions"),
+                    f"reconciliation Program {ordinal} unexpected emitted",
+                )
+            )
+            for ordinal, row in enumerate(programs)
+        ),
     }
-    if totals != expected_totals or totals.get("function_errors") != 0:
+    if totals != expected_totals:
         raise BSimCaptureVerificationError(
             "reconciliation totals do not exactly reproduce its Program rows"
+        )
+    try:
+        expected_admission = reconciliation_admission(
+            document, _mapping(plan.get("admission"), "capture plan admission")
+        )
+    except BSimEvidenceError as error:
+        raise BSimCaptureVerificationError(
+            f"reconciliation is outside the reviewed admission policy: {error}"
+        ) from error
+    if wrapper.get("admission") != expected_admission:
+        raise BSimCaptureVerificationError(
+            "capture reconciliation admission differs from reviewed policy"
         )
     identities = guard_md5_identity_rows(programs)
     semantic_by_md5 = {
@@ -1115,7 +1153,7 @@ def _verify_reconciliation(
             )
     for row in programs:
         if (
-            row.get("status") == "vectorized"
+            row.get("status") in {"vectorized", "partial-vectorized"}
             and str(row.get("executable_md5")) not in semantic_by_md5
         ):
             raise BSimCaptureVerificationError(
@@ -1184,6 +1222,7 @@ def _verify_h2_round_trip(
         "semantic_sha256": normalized.get("semantic_sha256"),
         "program_count": normalized.get("program_count"),
         "signature_count": normalized.get("signature_count"),
+        "omitted_function_count": normalized.get("omitted_function_count"),
     }
     for key, value in expected.items():
         if h2.get(key) != value:
@@ -1788,8 +1827,8 @@ def _verify_unique_fresh_bsim_reconciliation(
         raise BSimCaptureVerificationError(
             "fresh reconciliation does not reproduce Program inventory and BSim output"
         )
-    if reconciliation.get("status") != "pass":
-        raise BSimCaptureVerificationError("fresh reconciliation is not a clean pass")
+    if reconciliation.get("status") not in {"pass", "partial"}:
+        raise BSimCaptureVerificationError("fresh reconciliation is not admissible")
 
     reconciliation_rows = [
         _mapping(row, f"fresh canonical reconciliation {ordinal}")
@@ -1818,7 +1857,7 @@ def _verify_unique_fresh_bsim_reconciliation(
                 "fresh canonical Program aliases differ from object mappings"
             )
         status = row.get("status")
-        if status == "vectorized":
+        if status in {"vectorized", "partial-vectorized"}:
             if (
                 _nonnegative_int(
                     row.get("signatures_emitted"), "fresh emitted signatures"
@@ -1827,6 +1866,32 @@ def _verify_unique_fresh_bsim_reconciliation(
             ):
                 raise BSimCaptureVerificationError(
                     "fresh vectorized Program emitted no signatures"
+                )
+            if status == "partial-vectorized":
+                errors = _nonnegative_int(
+                    row.get("function_errors"), "fresh partial function errors"
+                )
+                explicit = _list(
+                    row.get("explicit_function_omissions"),
+                    "fresh partial explicit omissions",
+                )
+                if (
+                    errors < 1
+                    or len(explicit) != errors
+                    or row.get("missing_eligible_functions") != explicit
+                    or row.get("unexplained_missing_functions") != []
+                    or row.get("unexpected_emitted_functions") != []
+                ):
+                    raise BSimCaptureVerificationError(
+                        "fresh partial Program has unaccounted function errors"
+                    )
+            elif (
+                row.get("function_errors") != 0
+                or row.get("explicit_function_omissions") != []
+                or row.get("unexplained_missing_functions") != []
+            ):
+                raise BSimCaptureVerificationError(
+                    "fresh complete Program contains function errors"
                 )
             vectorized_md5.add(executable_md5)
         elif status == "zero-signature":
@@ -2164,6 +2229,7 @@ def verify_capture_output(
         "semantic_sha256": normalized["semantic_sha256"],
         "program_count": normalized["program_count"],
         "signature_count": normalized["signature_count"],
+        "omitted_function_count": normalized["omitted_function_count"],
         "unique_vector_count": normalized["unique_vector_count"],
         "vector_hash_collision_count": normalized["vector_hash_collision_count"],
     }
@@ -2249,6 +2315,7 @@ def verify_capture_output(
         "semantic_sha256": normalized["semantic_sha256"],
         "program_count": normalized["program_count"],
         "signature_count": normalized["signature_count"],
+        "omitted_function_count": normalized["omitted_function_count"],
         "unique_vector_count": normalized["unique_vector_count"],
         "md5_identity_count": len(md5_identities),
         "provenance_schema_version": provenance["schema_version"],

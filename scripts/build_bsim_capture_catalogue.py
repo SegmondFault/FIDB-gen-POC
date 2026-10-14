@@ -19,10 +19,11 @@ import tomllib
 from fidb_poc.bsim_evidence import (
     BSimEvidenceError,
     file_identity,
+    reconciliation_admission,
     sha256_file,
 )
 
-PLAN_SCHEMA = "fidb-bsim-backfill-plan/v1"
+PLAN_SCHEMAS = {"fidb-bsim-backfill-plan/v1", "fidb-bsim-backfill-plan/v2"}
 RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 
 
@@ -217,8 +218,9 @@ def _insert_capture(
 
     reconciliation_path = Path(str(capture["reconciliation"]["evidence"]["path"]))
     reconciliation = _load_json(reconciliation_path)
-    if reconciliation.get("status") != "pass":
-        raise BSimEvidenceError("capture reconciliation no longer passes")
+    admitted = reconciliation_admission(reconciliation, plan["admission"])
+    if capture["reconciliation"].get("admission") != admitted:
+        raise BSimEvidenceError("capture reconciliation admission no longer matches")
     totals = reconciliation["totals"]
     asset_id = "sha256:" + str(bundle["sha256"])
     profile_id = str(plan["profile"]["id"])
@@ -276,6 +278,17 @@ def _insert_capture(
                 program["function_errors"],
             ),
         )
+        for omission in program["explicit_function_omissions"]:
+            connection.execute(
+                "INSERT INTO bsim_function_omission VALUES (?,?,?,?,?)",
+                (
+                    asset_id,
+                    program["program_key"],
+                    omission["name"],
+                    omission["address"],
+                    "ghidra-vectorless-primary-descriptor",
+                ),
+            )
 
 
 def main() -> int:
@@ -298,10 +311,10 @@ def main() -> int:
         plan = tomllib.loads(plan_path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError) as error:
         raise BSimEvidenceError(f"invalid BSim plan: {plan_path}") from error
-    if plan.get("schema_version") != PLAN_SCHEMA:
+    if plan.get("schema_version") not in PLAN_SCHEMAS:
         raise BSimEvidenceError("unsupported BSim plan schema")
-    if plan.get("state") != "proposed-disarmed":
-        raise BSimEvidenceError("catalogue builder requires the disarmed proposal")
+    if plan.get("state") not in {"proposed-disarmed", "approved-disarmed"}:
+        raise BSimEvidenceError("catalogue builder requires a disarmed plan")
     capture_paths = [path.expanduser().resolve() for path in arguments.capture]
     captures = [_load_json(path) for path in capture_paths]
     plan_sha256 = sha256_file(plan_path)

@@ -31,6 +31,7 @@ from fidb_poc.bsim_evidence import (
     profile_signature_directory,
     project_tree_snapshot,
     reconcile_profile,
+    reconciliation_admission,
     semantic_profile_summary,
     sha256_file,
     write_json_atomic,
@@ -761,6 +762,7 @@ def _h2_round_trip(
         "commands": runs,
         "program_count": dumped["program_count"],
         "signature_count": dumped["signature_count"],
+        "omitted_function_count": dumped["omitted_function_count"],
         "semantic_sha256": dumped["semantic_sha256"],
         "status": "pass",
     }
@@ -940,6 +942,9 @@ def main() -> int:
         vector_index_path = output / "evidence" / "vector-index.bin"
         vector_index = write_vector_index(vector_index_path, normalized)
         reconciliation = reconcile_profile(normalized, inventory)
+        admitted_reconciliation = reconciliation_admission(
+            reconciliation, plan["admission"]
+        )
         reconciliation_path = output / "evidence" / "reconciliation.json"
         write_json_atomic(reconciliation_path, reconciliation)
         result["normalized"] = {
@@ -947,6 +952,7 @@ def main() -> int:
             "semantic_sha256": normalized["semantic_sha256"],
             "program_count": normalized["program_count"],
             "signature_count": normalized["signature_count"],
+            "omitted_function_count": normalized["omitted_function_count"],
             "unique_vector_count": normalized["unique_vector_count"],
             "vector_hash_collision_count": normalized["vector_hash_collision_count"],
         }
@@ -956,9 +962,8 @@ def main() -> int:
             "status": reconciliation["status"],
             "sha256": reconciliation["reconciliation_sha256"],
             "totals": reconciliation["totals"],
+            "admission": admitted_reconciliation,
         }
-        if reconciliation["status"] != "pass":
-            raise BSimEvidenceError("signature evidence failed reconciliation")
 
         if arguments.h2_round_trip:
             result["h2_round_trip"] = _h2_round_trip(

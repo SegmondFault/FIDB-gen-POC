@@ -14,6 +14,7 @@ from fidb_poc.bsim_evidence import (
     profile_signature_directory,
     project_tree_snapshot,
     reconcile_profile,
+    reconciliation_admission,
     semantic_profile_summary,
     iter_vector_index,
     write_vector_index,
@@ -118,6 +119,49 @@ class BSimEvidenceTests(unittest.TestCase):
             quarantined = reconcile_profile(profile, changed)
             self.assertEqual(quarantined["status"], "quarantine")
             self.assertEqual(quarantined["totals"]["function_errors"], 2)
+
+    def test_explicit_vectorless_function_is_bounded_partial_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            xml = signature_xml().replace(
+                "</execlist>",
+                '<fdesc name="function_two" addr="0x2000"></fdesc>\n</execlist>',
+            )
+            (root / f"sigs_{MD5}").write_text(xml, encoding="utf-8")
+            profile = profile_signature_directory(root)
+            expected = inventory()
+            expected["programs"][0]["functions"].append(
+                {
+                    "name": "function_two",
+                    "address": "0000000000002000",
+                    "eligibility": "eligible",
+                }
+            )
+            reconciliation = reconcile_profile(profile, expected)
+
+        self.assertEqual(profile["omitted_function_count"], 1)
+        self.assertEqual(reconciliation["status"], "partial")
+        self.assertEqual(reconciliation["programs"][0]["status"], "partial-vectorized")
+        self.assertEqual(reconciliation["totals"]["function_errors"], 1)
+        policy = {
+            "allow_explicit_function_omissions": True,
+            "max_explicit_function_omissions_per_asset": 1,
+            "max_explicit_function_omission_rate_ppm": 500_000,
+            "require_zero_unexplained_function_errors": True,
+            "require_h2_round_trip_omission_identity": True,
+        }
+        self.assertEqual(
+            reconciliation_admission(reconciliation, policy)["status"],
+            "admitted-partial",
+        )
+        with self.assertRaisesRegex(BSimEvidenceError, "not admitted"):
+            reconciliation_admission(
+                reconciliation,
+                {
+                    **policy,
+                    "allow_explicit_function_omissions": False,
+                },
+            )
 
     def test_semantic_summary_does_not_duplicate_full_vectors(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

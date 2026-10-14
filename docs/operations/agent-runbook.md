@@ -1645,22 +1645,22 @@ publication phase.
 
 # BSim evidence capture
 
-The current C10 implementation authority is the fresh sealed-object successor,
-not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v5.intent.toml`.  Intent is immutable review input, not
+The current C10 implementation candidate is the fresh sealed-object successor,
+not the retained-project-only path below.  Its candidate create-only input is
+`bsim/backfill-c10-fresh-v6.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v5 plan, a
+`user-approved-awaiting-gates` state and must reproduce a v6 plan, a
 2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
 Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
-`backfill-c10-fresh-v4.intent.toml` identities and any generated artifacts
+`backfill-c10-fresh-v5.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
-particular, the running v4 qualification remains historical and keeps its v4
-execution/capture pins.  Never overwrite or silently reuse any of those names;
-the successor uses v5 paths so create-only generation can prove that no stale
+particular, the failed v4 and v5 qualifications remain historical and keep
+their original execution/capture pins.  Never overwrite or silently reuse any
+of those names; the successor uses v6 paths so create-only generation can prove that no stale
 plan, queue, runtime or receipt evidence was replaced.  Earlier generated
 queues that carried a stale hard-coded campaign name are not coherent
 successor authorities.
@@ -1691,6 +1691,16 @@ content-bundle reopen, separate provenance verification and a relationship-
 complete `fidb-bsim-cell-seal/v1`.  A subprocess exit code is never enough.
 Preserve Ghidra's executable MD5 compatibility key but independently bind every
 input, Program, receipt and output with SHA-256.
+
+The v6 authority distinguishes `vectorized`, `partial-vectorized` and clean
+`zero-signature` Programs.  It may admit a partial asset only when Ghidra wrote
+an explicit vectorless primary descriptor for every missing eligible function,
+H2 preserves the same omission identity, unexplained errors and vector-hash
+conflicts are zero, the asset has no more than one omission, and the rate is no
+more than 100 ppm.  Never relabel such a descriptor as a vector, delete it from
+the denominator, or broaden these limits to make a cell pass.  The known
+OpenSSL MIPS O0 `ctr_update` omission is the exact motivating case; any other
+pattern outside the closed limits must stop the batch and preserve evidence.
 
 Each capture stage starts its external command in a new process group.  A stage
 timeout sends `SIGTERM` to that whole group, waits a bounded grace period, then

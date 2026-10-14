@@ -43,7 +43,9 @@ def _path_sha(root: Path, path: Path) -> dict[str, object]:
     return {"path": reference["path"], "sha256": reference["sha256"]}
 
 
-def build_fixture(root: Path) -> supervisor_module.Authority:
+def build_fixture(
+    root: Path, *, qualification_only: bool = False
+) -> supervisor_module.Authority:
     (root / "bsim").mkdir(parents=True)
     runtime = root / "var/fidb-bsim/c10-supervisor-test"
     report = root / "var/fidb-bsim/scheduled-c10-20261012"
@@ -163,6 +165,10 @@ def build_fixture(root: Path) -> supervisor_module.Authority:
         ]
     )
     _write(plan, "\n".join(plan_lines) + "\n")
+    if qualification_only:
+        rendered = plan.read_text(encoding="utf-8")
+        execution = rendered.split("[execution]\n", 1)[1].split("\n[outputs]\n", 1)[0]
+        _write(plan, f"{rendered}\n[qualification_execution]\n{execution}\n")
 
     libraries = []
     work_items = []
@@ -675,6 +681,7 @@ def write_reconciliation_evidence(
                 "semantic_sha256": semantic,
                 "program_count": item["program_count"],
                 "signature_count": item["program_count"],
+                "omitted_function_count": 0,
             }
             if chunk["kind"] == "canary"
             else None
@@ -700,10 +707,19 @@ def write_reconciliation_evidence(
                 "semantic_sha256": semantic_in_capture,
                 "program_count": item["program_count"],
                 "signature_count": item["program_count"],
+                "omitted_function_count": 0,
                 "unique_vector_count": 1,
                 "vector_hash_collision_count": 0,
             },
-            "reconciliation": {"status": "pass"},
+            "reconciliation": {
+                "status": "pass",
+                "admission": {
+                    "status": "admitted-complete",
+                    "function_errors": 0,
+                    "explicit_function_omissions": 0,
+                    "omission_rate_ppm": 0,
+                },
+            },
             "vector_index": {
                 **_reference(authority.project_root, vector),
                 "record_count": 1,
@@ -1129,6 +1145,106 @@ class C10SupervisorTests(unittest.TestCase):
             now=lambda: NOW,
             token=lambda: "fixturetoken",
         )
+
+    def test_successor_scope_keeps_scratch_canaries_available(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            authority = build_fixture(Path(temporary), qualification_only=True)
+            self.assertEqual(
+                supervisor_module.QUALIFICATION_ONLY_SCOPE,
+                authority.supervisor_scope,
+            )
+            fake = FakeWork(authority)
+            processes = FakeProcesses(authority, fake)
+            result = self._supervisor(authority, fake, processes).canaries(execute=True)
+            self.assertEqual(list(authority.canary_order), result["completed"])
+            self.assertEqual(list(authority.canary_order), processes.runner_calls)
+            self.assertEqual("disarmed", result["status"]["campaign"]["state"])
+
+    def test_successor_scope_rejects_every_production_path_before_state_access(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            authority = build_fixture(Path(temporary), qualification_only=True)
+            state = mock.Mock()
+            campaign = supervisor_module.CampaignSupervisor(
+                authority,
+                work_api=state,
+                process_runner=mock.Mock(),
+                preflight_binding_reader=mock.Mock(),
+            )
+            chunk = authority.chunks[authority.production_order[0]]
+            nonexistent = authority.runtime_root / "must-not-be-read.json"
+            calls = {
+                "arm": lambda: campaign.arm(nonexistent, execute=True),
+                "production": lambda: campaign.production(execute=True),
+                "preflight-live-bindings": lambda: campaign._read_live_preflight_bindings(
+                    nonexistent
+                ),
+                "preflight-validation": lambda: campaign._validate_preflight(
+                    nonexistent
+                ),
+                "advance-production": lambda: campaign._advance_kind("production"),
+                "resolve-production": lambda: campaign._resolve_chunk(chunk, {}, {}),
+                "validate-production-resolution": lambda: campaign._validate_resolution(
+                    nonexistent, chunk, None
+                ),
+                "run-production-chunk": lambda: campaign._run_chunk(chunk, {}, {}),
+                "validate-production-receipt": lambda: campaign._validate_running_chunk_receipt(
+                    chunk, {}
+                ),
+                "reconcile-production": lambda: campaign._reconcile_running_completion(
+                    chunk, {}
+                ),
+                "publish-production-abort": lambda: campaign._publish_supervisor_abort(
+                    "production", "fixture", chunk, {}, {}, {}, "fixture"
+                ),
+                "transition-production-failure": lambda: campaign._transition_after_failure(
+                    "production", "fixture", owned_chunk_id=None
+                ),
+                "production-commit-evidence": lambda: campaign._committed_chunk_evidence(
+                    chunk, {}
+                ),
+            }
+            for name, call in calls.items():
+                with (
+                    self.subTest(path=name),
+                    self.assertRaisesRegex(
+                        supervisor_module.SupervisorError,
+                        "scratch-canary qualification-only",
+                    ),
+                ):
+                    call()
+                self.assertEqual([], state.mock_calls)
+                self.assertFalse(authority.ledger.exists())
+            self.assertFalse((authority.runtime_root / ".c10-supervisor.lock").exists())
+
+    def test_successor_cli_rejects_production_before_runtime_lock_or_state(
+        self,
+    ) -> None:
+        for command in ("arm", "production"):
+            with (
+                self.subTest(command=command),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                authority = build_fixture(Path(temporary), qualification_only=True)
+                arguments = [
+                    "--project-root",
+                    str(authority.project_root),
+                    "--plan",
+                    str(authority.plan_path),
+                    "--manifest",
+                    str(authority.manifest_path),
+                    command,
+                ]
+                if command == "arm":
+                    arguments.extend(["--preflight", "does-not-exist.json"])
+                arguments.append("--execute")
+                with mock.patch.object(supervisor_module.sys, "stderr"):
+                    self.assertEqual(2, supervisor_module.main(arguments))
+                self.assertFalse(authority.ledger.exists())
+                self.assertFalse(
+                    (authority.runtime_root / ".c10-supervisor.lock").exists()
+                )
 
     def test_init_is_execute_guarded_and_create_only(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

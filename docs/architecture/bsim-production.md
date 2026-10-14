@@ -9,11 +9,12 @@ same source generation.  Enabling the worker implementation does not arm,
 admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
-The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v5.intent.toml`.  It materializes only a disarmed plan
-and queue.  The v5 namespace is deliberately separate: v1-v4 plans, queues,
+The current successor input is the candidate create-only
+`bsim/backfill-c10-fresh-v6.intent.toml`.  It materializes only a disarmed plan
+and queue after explicit human review.  The v6 namespace is deliberately
+separate: v1-v5 plans, queues,
 runtimes, receipts and qualification evidence remain historical and must never
-be overwritten or treated as v5 authority.
+be overwritten or treated as v6 authority.
 
 The sole source authority for this successor is each selected FID cell seal's
 exact ordered object inventory and the independently rechecked SHA-256 of every
@@ -105,12 +106,21 @@ another stratum or adapt through operator/agent judgment.
 Each successful BSim cell seal binds the source-cell seal, ordered object
 paths, byte sizes, SHA-256 and Ghidra-compatible executable MD5 values, fresh
 Program mapping, analysis/runtime/profile/policy identities, normalized
-counts, complete vectors and semantic digests, H2 evidence, bundle,
+counts, complete emitted vectors and semantic digests, explicit omissions, H2 evidence, bundle,
 provenance, logs, verifier receipt, worker-allocation receipt and publication
 state.  MD5 is retained only where Ghidra's native schema requires it; SHA-256
 is the independent evidence identity.  Publication follows validation, and no
 source or attempt pruning is allowed until this BSim relationship receipt and
 all existing FID retention gates pass.
+
+“Complete emitted vectors” means every vector that Ghidra emitted is retained
+in full; it does not conceal a generator omission.  The v6 semantic format also
+retains each vectorless primary function descriptor as an explicit omission
+record.  An asset can be admitted as partial only when every error is exactly
+one of those records, scratch H2 preserves the same omitted identity, no hash
+conflict exists, the asset has at most one omission, and the omission rate is
+at most 100 ppm.  Complete and partial assets have different reconciliation
+and catalogue states.
 
 ## Historical retained-project design
 
@@ -238,8 +248,8 @@ failure.
 | R0 authority | The cell is the selected, completed, sealed occurrence in the reviewed population. | Block as out of scope or ambiguous. |
 | R1 source | The analyzed project exists, opens only from an isolated copy, and reconciles to the sealed object/Program inventory. The source tree is unchanged by capture. | Quarantine; never regenerate silently from source. |
 | R2 profile | The full Ghidra runtime manifest, analysis, extraction settings, scoring weights, layout, callgraph and effective timeout identities are exact and supported by one declared profile. | Block or create a new profile generation. |
-| R3 Programs | Every expected unique Program is accounted for as `vectorized` or an explicit `zero-signature` result. `zero-signature` is valid only when the static eligible count is zero. Duplicate executable MD5s are detected before export. | Quarantine. The CLI exit status and output-file count are not sufficient. |
-| R4 functions | A digest-bound structured reconciler accounts for total, statically eligible, emitted, flagged, skipped and errored functions. Timeout, decompiler-null, zero-feature and other signature-generation failures are errors, not ordinary exclusions. | Quarantine on any error; retain reason counts for genuine static ineligibility. |
+| R3 Programs | Every expected unique Program is accounted for as `vectorized`, `partial-vectorized`, or an explicit `zero-signature` result. `zero-signature` is valid only when the static eligible count is zero. `partial-vectorized` requires at least one full vector and explicit vectorless primary descriptors for every missing eligible function. Duplicate executable MD5s are detected before export. | Quarantine. The CLI exit status and output-file count are not sufficient. |
+| R4 functions | A digest-bound structured reconciler accounts for total, statically eligible, emitted, flagged, skipped and errored functions. Timeout, decompiler-null, zero-feature and other signature-generation failures are errors, not ordinary exclusions. The unreviewed v6 candidate proposes admitting only explicit H2-stable omissions, with zero unexplained errors, at most one omission per asset and at most 100 ppm. | Quarantine every unexplained error or any omission outside the exact bounded policy; retain genuine static-ineligibility reason counts. |
 | R5 vectors | Every emitted function has a non-empty full vector. The Ghidra 64-bit vector hash maps to exactly one full-vector SHA-256 in the candidate generation. | Quarantine a hash collision; do not let the backend merge it. |
 | R6 Ghidra executable key | Within one profile, Ghidra's executable-MD5 key maps to one input SHA-256 and one canonical Program signature SHA-256. Exact duplicates become provenance aliases. | Quarantine divergent content sharing an MD5. |
 | R7 repeatability | Stratified canaries produce the same canonical semantic digest in fresh runs from the same copied frozen project. | Keep the route/profile experimental and characterize the drift. |
@@ -265,6 +275,26 @@ After a representative pilot, observed distributions may define review bands.
 Those bands are operational triage, not proof that a low-coverage library is
 incorrect.  Any non-empty eligible Program producing no vector remains an
 explicit condition even if a future percentage band would hide it.
+
+### Exact OpenSSL omission finding
+
+The v5 exact-path OpenSSL p95 canary failed closed on
+`openssl@3.5.8:linux-mips32-le-gcc:optimization_o0`.  Fresh analysis of 1,110
+sealed objects produced one vectorless descriptor: `ctr_update` at `0x10cd8`
+in `0915-libdefault-lib-drbg_ctr.o`.  The object SHA-256 is
+`85d01305382f4b10d81567f20f706656d489f11e0bf2e95dec96aee84297dcd2`;
+Ghidra's compatibility MD5 is `bcfa2f0c47a6e7c0c1d7ddfd92c3d40a`.  The
+same pinned decompiler failure reproduced with that Program isolated from both
+the fresh project and the original sealed FID-production project, ruling out
+cell size, outer worker count and project recreation as explanations for this
+case.  Scratch H2 accepted and re-exported the descriptor without converting
+it into a vector or losing its identity.
+
+For that asset, the measured denominator is 21,712 statically eligible
+functions: 21,711 full signatures plus one explicit omission, about 46.06 ppm.
+This motivates human review of the bounded v6 representation; it does not
+establish a general failure rate, authorize that policy, or allow an
+unexplained missing function.
 
 ## Pipeline
 
@@ -405,8 +435,10 @@ source cell retains its own provenance row.
 Build a new SQLite catalogue from validated receipts using
 `bsim/catalogue-v1.sql`.  The catalogue is metadata and provenance, not a
 vector store.  It records profiles, source cells, assets, Programs, object
-locations and a final seal.  Once sealed it does not accept later database
-imports.
+locations, explicit omitted-function identities and a final seal.  A partial
+Program cannot seal unless its omission rows exactly reconcile to its error
+count; complete and zero-signature Programs cannot acquire omission rows.  Once
+sealed the catalogue does not accept later database imports.
 
 Mutable discovery, leases, retries and quarantines belong in a separate BSim
 backfill work ledger under `var/`.  Do not add BSim task state to the FID

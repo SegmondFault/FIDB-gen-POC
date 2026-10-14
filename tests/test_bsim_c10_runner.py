@@ -429,10 +429,19 @@ class BsimC10RunnerTests(unittest.TestCase):
                 "semantic_sha256": semantic,
                 "program_count": 1,
                 "signature_count": 2,
+                "omitted_function_count": 0,
                 "unique_vector_count": 1,
                 "vector_hash_collision_count": 0,
             },
-            "reconciliation": {"status": "pass"},
+            "reconciliation": {
+                "status": "pass",
+                "admission": {
+                    "status": "admitted-complete",
+                    "function_errors": 0,
+                    "explicit_function_omissions": 0,
+                    "omission_rate_ppm": 0,
+                },
+            },
             "vector_index": {**self._identity(vector), "record_count": 1},
             "bundle": {"bundle": self._identity(bundle)},
             "pre_cleanup_pass_receipt": self._identity(pass_receipt),
@@ -443,6 +452,7 @@ class BsimC10RunnerTests(unittest.TestCase):
                 "semantic_sha256": semantic,
                 "program_count": 1,
                 "signature_count": 2,
+                "omitted_function_count": 0,
             }
         self._write_json(output / "capture-result.json", result)
         log_stream.write(b"capture log\n")
