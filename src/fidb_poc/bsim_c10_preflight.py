@@ -488,7 +488,9 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
     for section_name, value in plan.items():
         if not isinstance(value, dict):
             continue
-        for key in value:
+        for key, candidate in value.items():
+            if not isinstance(candidate, str):
+                continue
             if key.endswith("_sha256") or key == "sha256":
                 identity = (section_name, key)
                 if identity not in consumed and identity not in semantic_digests:
