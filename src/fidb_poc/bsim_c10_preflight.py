@@ -428,6 +428,9 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
             "program_inventory_exporter"
         ),
         "capture_driver_sha256": execution.get("capture_driver"),
+        "sealed_import_driver_sha256": execution.get("sealed_import_driver"),
+        "sealed_object_module_sha256": execution.get("sealed_object_module"),
+        "capture_verifier_sha256": execution.get("capture_verifier"),
         "catalogue_builder_sha256": "scripts/build_bsim_capture_catalogue.py",
     }
     for digest_key, path in profile_aliases.items():
