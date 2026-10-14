@@ -441,6 +441,11 @@ class BsimC10RunnerTests(unittest.TestCase):
                     "explicit_function_omissions": 0,
                     "omission_rate_ppm": 0,
                 },
+                "totals": {
+                    "programs_expected": item["program_count"],
+                    "programs_vectorized": 1,
+                    "programs_zero_signature": item["program_count"] - 1,
+                },
             },
             "vector_index": {**self._identity(vector), "record_count": 1},
             "bundle": {"bundle": self._identity(bundle)},
@@ -457,6 +462,23 @@ class BsimC10RunnerTests(unittest.TestCase):
         self._write_json(output / "capture-result.json", result)
         log_stream.write(b"capture log\n")
         log_stream.flush()
+
+    def test_zero_signature_programs_reconcile_without_becoming_vectorized(
+        self,
+    ) -> None:
+        fixture = self._fixture()
+        context = self._context(fixture)
+        item = fixture["items"][0]
+        item["program_count"] = 2
+        output = context.chunk_output / "zero-signature-fixture"
+        log = context.chunk_output / "zero-signature-fixture.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with log.open("wb") as stream:
+            self._write_passing_capture(context, item, output, stream)
+
+        result = runner.validate_capture_result(context, item, output, log)
+
+        self.assertEqual(result["status"], "pass")
 
     def test_canary_command_binds_plan_tree_and_writes_qualification(self) -> None:
         fixture = self._fixture()

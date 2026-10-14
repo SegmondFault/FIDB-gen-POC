@@ -120,6 +120,12 @@ def _positive_int(value: Any, label: str) -> int:
     return value
 
 
+def _nonnegative_int(value: Any, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{label} must be a non-negative integer")
+    return value
+
+
 def _sha(value: Any, label: str) -> str:
     if (
         not isinstance(value, str)
@@ -767,8 +773,12 @@ def validate_capture_result(
 
     normalized = _mapping(result.get("normalized"), "capture normalized evidence")
     semantic_sha = _sha(normalized.get("semantic_sha256"), "capture semantic digest")
-    if normalized.get("program_count") != item.get("program_count"):
-        raise ValueError("capture Program count differs from the manifest")
+    manifest_program_count = _positive_int(
+        item.get("program_count"), "manifest Program count"
+    )
+    vectorized_program_count = _nonnegative_int(
+        normalized.get("program_count"), "normalized vectorized Program count"
+    )
     if normalized.get("vector_hash_collision_count") != 0:
         raise ValueError("capture reports an internal vector conflict")
     reconciliation = _mapping(result.get("reconciliation"), "capture reconciliation")
@@ -784,6 +794,36 @@ def validate_capture_result(
     )
     if admission.get("status") != expected_admission:
         raise ValueError("capture reconciliation admission is inconsistent")
+    totals = _mapping(reconciliation.get("totals"), "capture reconciliation totals")
+    programs_expected = _nonnegative_int(
+        totals.get("programs_expected"), "reconciled expected Program count"
+    )
+    programs_vectorized = _nonnegative_int(
+        totals.get("programs_vectorized"), "reconciled vectorized Program count"
+    )
+    programs_zero_signature = _nonnegative_int(
+        totals.get("programs_zero_signature"),
+        "reconciled zero-signature Program count",
+    )
+    if programs_expected != manifest_program_count:
+        raise ValueError("reconciled Program inventory differs from the manifest")
+    if programs_vectorized != vectorized_program_count:
+        raise ValueError(
+            "normalized vectorized Program count differs from reconciliation"
+        )
+    if programs_vectorized + programs_zero_signature != programs_expected:
+        raise ValueError(
+            "reconciled Program classes do not cover the manifest inventory"
+        )
+    if fresh_capture:
+        fresh_import = _mapping(result.get("fresh_import"), "capture fresh import")
+        program_mapping = _mapping(
+            result.get("program_mapping"), "capture fresh Program mapping"
+        )
+        if fresh_import.get("program_count") != manifest_program_count:
+            raise ValueError("fresh import Program count differs from the manifest")
+        if program_mapping.get("program_count") != manifest_program_count:
+            raise ValueError("fresh Program mapping count differs from the manifest")
 
     vector_path, vector_sha = _file_identity_at(
         context.project_root,

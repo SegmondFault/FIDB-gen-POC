@@ -719,6 +719,11 @@ def write_reconciliation_evidence(
                     "explicit_function_omissions": 0,
                     "omission_rate_ppm": 0,
                 },
+                "totals": {
+                    "programs_expected": item["program_count"],
+                    "programs_vectorized": item["program_count"],
+                    "programs_zero_signature": 0,
+                },
             },
             "vector_index": {
                 **_reference(authority.project_root, vector),
