@@ -523,28 +523,28 @@ def main() -> int:
     parser.add_argument(
         "--intent",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v1.intent.toml"),
+        default=Path("bsim/backfill-c10-fresh-v4.intent.toml"),
     )
     parser.add_argument(
-        "--output", type=Path, default=Path("bsim/backfill-c10-fresh-v1.toml")
+        "--output", type=Path, default=Path("bsim/backfill-c10-fresh-v4.toml")
     )
     parser.add_argument(
         "--manifest-output",
         type=Path,
         default=Path(
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v1/"
+            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v4/"
             "materialized-plan.json"
         ),
     )
     parser.add_argument(
         "--queue-output",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v1.queue.toml"),
+        default=Path("bsim/backfill-c10-fresh-v4.queue.toml"),
     )
     parser.add_argument(
         "--armed-queue-output",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v1.armed.queue.toml"),
+        default=Path("bsim/backfill-c10-fresh-v4.armed.queue.toml"),
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
