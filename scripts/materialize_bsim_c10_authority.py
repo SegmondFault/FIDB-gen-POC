@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v9"
+CURRENT_GENERATION = "v10"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -521,8 +521,8 @@ def build_authority(intent_path: Path) -> str:
         )
 
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
-    if authorized_date != "2026-10-14":
-        raise ValueError("C10 intent does not carry the scheduled 2026-10-14 authority")
+    if authorized_date != "2026-10-15":
+        raise ValueError("C10 intent does not carry the scheduled 2026-10-15 authority")
 
     root = {
         "schema_version": PLAN_SCHEMA,

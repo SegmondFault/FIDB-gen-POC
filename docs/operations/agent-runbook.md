@@ -1647,20 +1647,20 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v9.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v10.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v9 plan, a
+`user-approved-awaiting-gates` state and must reproduce a v10 plan, a
 2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
 Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
-`backfill-c10-fresh-v8.intent.toml` identities and any generated artifacts
+`backfill-c10-fresh-v9.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
 particular, the failed v4 through v8 qualifications remain historical and
 keep their original execution/capture pins.  Never overwrite or silently reuse
-any of those names; the successor uses v9 paths so create-only generation can prove
+any of those names; the successor uses v10 paths so create-only generation can prove
 that no stale plan, queue, runtime or receipt evidence was replaced.  Earlier generated
 queues that carried a stale hard-coded campaign name are not coherent
 successor authorities.
@@ -1701,8 +1701,10 @@ remaining 22 clean zero-signature Programs.  The v8 authority qualified eight
 strata before Readline exposed a second wrapper assumption: 43 imported object
 occurrences included eight exact executable-MD5 aliases and therefore
 reconciled to 35 canonical Programs.  Preserve all runtimes and logs.  The v9
-authority binds the corrected entrypoint and wrapper, derives the canonical
-denominator from the verified Program mapping, and distinguishes `vectorized`,
+authority proved the corrected entrypoint and wrapper across nine strata before
+an operator-requested pause preserved a partial GMP H2 attempt.  The v10
+authority uses a fresh create-only runtime, derives the canonical denominator
+from the verified Program mapping, and distinguishes `vectorized`,
 `partial-vectorized` and clean `zero-signature` Programs.  It may admit a
 partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,

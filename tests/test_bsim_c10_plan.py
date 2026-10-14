@@ -728,7 +728,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         outputs = intent["outputs"]
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v9.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v10.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))

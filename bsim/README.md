@@ -4,13 +4,13 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v9.intent.toml`.  The prior `v1`-`v8` intents and generated
+`backfill-c10-fresh-v10.intent.toml`.  The prior `v1`-`v9` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  The current intent is immutable
 review input and never stores leases, attempts or completion state.  The
-supported materializer derives a digest-bound v9 plan, an
+supported materializer derives a digest-bound v10 plan, an
 exact 2,220-cell sealed-object manifest, and a disarmed ten-library FID
-coordinator queue at new v9 paths.  It refuses the candidate state and accepts
+coordinator queue at new v10 paths.  It refuses the candidate state and accepts
 only the explicit `user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
 seal.  Retained Ghidra projects are optional semantic comparison evidence only.
@@ -28,7 +28,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v9 qualification or authorize execution.
+substitute for the exact v10 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -38,7 +38,9 @@ Programs that emitted signatures.  Both runtimes, results and logs remain
 historical failure evidence.  The v8 authority qualified eight strata before
 Readline exposed eight exact executable-MD5 aliases among 43 imported object
 occurrences; its wrapper incorrectly compared the 35 canonical Programs to all
-43 occurrences.  The v9 successor binds the corrected entrypoint and wrapper,
+43 occurrences.  The v9 successor proved the corrected entrypoint and wrapper
+across nine exact library strata before an operator-requested pause preserved
+the partial GMP attempt.  The fresh v10 namespace binds the same correction,
 derives the canonical denominator from the verified Program mapping, and
 preserves a narrowly bounded Ghidra failure instead of silently dropping it.
 A vectorless primary function descriptor is an explicit
@@ -51,7 +53,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v9.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v10.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
