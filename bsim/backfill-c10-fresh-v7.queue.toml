@@ -1,0 +1,110 @@
+# Generated disarmed authority; admission is always an explicit operator action.
+schema_version = "fidb-queue/v1"
+name = "c10-bsim-fresh-sealed-generation-v7"
+
+[queue]
+armed = false
+max_workers = 10
+batch_order = ["c10-openssl", "c10-sqlite", "c10-xz", "c10-zstd", "c10-pcre2", "c10-lz4", "c10-gettext", "c10-nghttp2", "c10-readline", "c10-gmp"]
+poll_seconds = 5
+lease_seconds = 7200
+max_attempts = 2
+retry_backoff_seconds = 60
+retry_backoff_max_seconds = 300
+authority_failure_threshold = 1
+
+[schedule]
+enabled = false
+timezone = "Europe/Luxembourg"
+days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start = "00:00"
+stop_claiming = "23:59"
+finish_started_batch = true
+chain_batches = false
+
+[schedule.tail_fill]
+enabled = false
+max_active_blocks = 1
+minimum_idle_slots = 1
+conservative_block_minutes = 60
+require_estimated_fit_before_cutoff = true
+
+[[batch]]
+id = "c10-openssl"
+name = "C10 fresh BSim \u00b7 openssl"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-openssl"]
+executions = 222
+
+[[batch]]
+id = "c10-sqlite"
+name = "C10 fresh BSim \u00b7 sqlite"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-sqlite"]
+executions = 222
+
+[[batch]]
+id = "c10-xz"
+name = "C10 fresh BSim \u00b7 xz"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-xz"]
+executions = 222
+
+[[batch]]
+id = "c10-zstd"
+name = "C10 fresh BSim \u00b7 zstd"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-zstd"]
+executions = 222
+
+[[batch]]
+id = "c10-pcre2"
+name = "C10 fresh BSim \u00b7 pcre2"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-pcre2"]
+executions = 222
+
+[[batch]]
+id = "c10-lz4"
+name = "C10 fresh BSim \u00b7 lz4"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-lz4"]
+executions = 222
+
+[[batch]]
+id = "c10-gettext"
+name = "C10 fresh BSim \u00b7 gettext"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-gettext"]
+executions = 222
+
+[[batch]]
+id = "c10-nghttp2"
+name = "C10 fresh BSim \u00b7 nghttp2"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-nghttp2"]
+executions = 222
+
+[[batch]]
+id = "c10-readline"
+name = "C10 fresh BSim \u00b7 readline"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-readline"]
+executions = 222
+
+[[batch]]
+id = "c10-gmp"
+name = "C10 fresh BSim \u00b7 gmp"
+plan = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v7/materialized-plan.json"
+plan_sha256 = "4038864c21fcd838a5b68ca5295860a3d1104f9216c83e0d28c03b979a171a82"
+matrices = ["c10-gmp"]
+executions = 222
