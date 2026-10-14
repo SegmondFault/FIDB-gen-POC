@@ -1647,20 +1647,20 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v8.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v9.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v8 plan, a
+`user-approved-awaiting-gates` state and must reproduce a v9 plan, a
 2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
 Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
-`backfill-c10-fresh-v7.intent.toml` identities and any generated artifacts
+`backfill-c10-fresh-v8.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
-particular, the failed v4, v5, v6 and v7 qualifications remain historical and
+particular, the failed v4 through v8 qualifications remain historical and
 keep their original execution/capture pins.  Never overwrite or silently reuse
-any of those names; the successor uses v8 paths so create-only generation can prove
+any of those names; the successor uses v9 paths so create-only generation can prove
 that no stale plan, queue, runtime or receipt evidence was replaced.  Earlier generated
 queues that carried a stale hard-coded campaign name are not coherent
 successor authorities.
@@ -1697,10 +1697,14 @@ fresh-object entrypoint still enforced the superseded complete-only status
 check.  The v7 OpenSSL capture passed generator, reconciliation, H2 and bundle
 verification, but its wrapper incorrectly compared the 1,110 imported Programs
 with the 1,088 Programs that emitted signature XML instead of reconciling the
-remaining 22 clean zero-signature Programs.  Preserve both runtimes and logs.
-The v8 authority binds the corrected entrypoint and wrapper and distinguishes
-`vectorized`, `partial-vectorized` and clean `zero-signature` Programs.  It may
-admit a partial asset only when Ghidra wrote
+remaining 22 clean zero-signature Programs.  The v8 authority qualified eight
+strata before Readline exposed a second wrapper assumption: 43 imported object
+occurrences included eight exact executable-MD5 aliases and therefore
+reconciled to 35 canonical Programs.  Preserve all runtimes and logs.  The v9
+authority binds the corrected entrypoint and wrapper, derives the canonical
+denominator from the verified Program mapping, and distinguishes `vectorized`,
+`partial-vectorized` and clean `zero-signature` Programs.  It may admit a
+partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,
 H2 preserves the same omission identity, unexplained errors and vector-hash
 conflicts are zero, the asset has no more than one omission, and the rate is no

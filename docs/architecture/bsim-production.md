@@ -10,18 +10,22 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v8.intent.toml`.  It materializes only a disarmed plan
-and queue after explicit human review.  The v8 namespace is deliberately
-separate: v1-v7 plans, queues,
+`bsim/backfill-c10-fresh-v9.intent.toml`.  It materializes only a disarmed plan
+and queue after explicit human review.  The v9 namespace is deliberately
+separate: v1-v8 plans, queues,
 runtimes, receipts and qualification evidence remain historical and must never
-be overwritten or treated as v8 authority.  The v6 qualification is preserved
+be overwritten or treated as v9 authority.  The v6 qualification is preserved
 as a failed historical generation: its fresh-object entrypoint stopped at an
 obsolete complete-only status check after recording one bounded explicit
 omission.  The v7 OpenSSL capture passed generator, reconciliation, H2 and
 bundle verification, but its outer wrapper incorrectly required the emitted
 signature-XML Program count to equal the larger imported Program inventory.
-The v8 wrapper reconciles imported Programs into vectorized and clean
-zero-signature classes before accepting the result.
+The v8 wrapper reconciled imported Programs into vectorized and clean
+zero-signature classes, but Readline then demonstrated that its manifest count
+was an occurrence count: 43 imported object Programs canonicalized to 35 exact
+executable-MD5 identities.  The v9 wrapper derives that canonical denominator
+from the separately verified Program mapping while retaining all 43 occurrence
+bindings.
 
 The sole source authority for this successor is each selected FID cell seal's
 exact ordered object inventory and the independently rechecked SHA-256 of every
@@ -121,7 +125,7 @@ source or attempt pruning is allowed until this BSim relationship receipt and
 all existing FID retention gates pass.
 
 “Complete emitted vectors” means every vector that Ghidra emitted is retained
-in full; it does not conceal a generator omission.  The v8 semantic format also
+in full; it does not conceal a generator omission.  The v9 semantic format also
 retains each vectorless primary function descriptor as an explicit omission
 record.  An asset can be admitted as partial only when every error is exactly
 one of those records, scratch H2 preserves the same omitted identity, no hash
