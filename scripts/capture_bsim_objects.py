@@ -34,6 +34,7 @@ from fidb_poc.bsim_evidence import (  # noqa: E402
     profile_signature_directory,
     project_tree_snapshot,
     reconcile_profile,
+    reconciliation_admission,
     semantic_profile_summary,
     sha256_file,
     write_json_atomic,
@@ -414,6 +415,34 @@ def _comparison_from_project(
     }
 
 
+def _admit_semantic_evidence(
+    normalized: dict[str, Any],
+    reconciliation: dict[str, Any],
+    admission: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply the reviewed capture policy and return the sealed summaries."""
+
+    admitted_reconciliation = reconciliation_admission(reconciliation, admission)
+    if normalized["vector_hash_collision_count"] != 0:
+        raise BSimEvidenceError("BSim vector hash64 maps to conflicting full vectors")
+    return (
+        {
+            "semantic_sha256": normalized["semantic_sha256"],
+            "program_count": normalized["program_count"],
+            "signature_count": normalized["signature_count"],
+            "omitted_function_count": normalized["omitted_function_count"],
+            "unique_vector_count": normalized["unique_vector_count"],
+            "vector_hash_collision_count": normalized["vector_hash_collision_count"],
+        },
+        {
+            "status": reconciliation["status"],
+            "sha256": reconciliation["reconciliation_sha256"],
+            "totals": reconciliation["totals"],
+            "admission": admitted_reconciliation,
+        },
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cell_seal", type=Path)
@@ -690,31 +719,20 @@ def main(argv: list[str] | None = None) -> int:
         vector_path = output / "evidence/vector-index.bin"
         vector_index = write_vector_index(vector_path, normalized)
         reconciliation = reconcile_profile(normalized, program_inventory)
+        normalized_result, reconciliation_result = _admit_semantic_evidence(
+            normalized, reconciliation, plan["admission"]
+        )
         reconciliation_path = output / "evidence/reconciliation.json"
         write_json_atomic(reconciliation_path, reconciliation)
         result["normalized"] = {
             "evidence": file_identity(semantic_path),
-            "semantic_sha256": normalized["semantic_sha256"],
-            "program_count": normalized["program_count"],
-            "signature_count": normalized["signature_count"],
-            "unique_vector_count": normalized["unique_vector_count"],
-            "vector_hash_collision_count": normalized["vector_hash_collision_count"],
+            **normalized_result,
         }
         result["vector_index"] = vector_index
         result["reconciliation"] = {
             "evidence": file_identity(reconciliation_path),
-            "status": reconciliation["status"],
-            "sha256": reconciliation["reconciliation_sha256"],
-            "totals": reconciliation["totals"],
+            **reconciliation_result,
         }
-        if reconciliation["status"] != "pass":
-            raise BSimEvidenceError(
-                "signature evidence failed structured reconciliation"
-            )
-        if normalized["vector_hash_collision_count"] != 0:
-            raise BSimEvidenceError(
-                "BSim vector hash64 maps to conflicting full vectors"
-            )
 
         if arguments.retained_capture_result is not None:
             result["retained_comparison"] = _comparison_from_capture(

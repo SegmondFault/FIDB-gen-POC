@@ -14,6 +14,7 @@ from fidb_poc.bsim_capture_contract import (
     fresh_work_retention,
 )
 from scripts.capture_bsim_objects import (
+    _admit_semantic_evidence,
     _comparison_from_capture,
     _load_plan,
     _validate_code_identity,
@@ -242,6 +243,55 @@ zstd_threads = 1
         execution["sealed_import_driver_sha256"] = "0" * 64
         with self.assertRaisesRegex(BSimEvidenceError, "implementation changed"):
             _validate_code_identity({"execution": execution})
+
+    def test_fresh_capture_admits_only_bounded_explicit_omissions(self) -> None:
+        normalized = {
+            "semantic_sha256": "a" * 64,
+            "program_count": 1,
+            "signature_count": 21_711,
+            "omitted_function_count": 1,
+            "unique_vector_count": 8_963,
+            "vector_hash_collision_count": 0,
+        }
+        reconciliation = {
+            "status": "partial",
+            "reconciliation_sha256": "b" * 64,
+            "totals": {
+                "function_errors": 1,
+                "explicit_function_omissions": 1,
+                "unexplained_function_errors": 0,
+                "functions_eligible": 21_712,
+            },
+        }
+        admission = {
+            "allow_explicit_function_omissions": True,
+            "max_explicit_function_omissions_per_asset": 1,
+            "max_explicit_function_omission_rate_ppm": 100,
+            "require_zero_unexplained_function_errors": True,
+            "require_h2_round_trip_omission_identity": True,
+        }
+
+        normalized_result, reconciliation_result = _admit_semantic_evidence(
+            normalized, reconciliation, admission
+        )
+        self.assertEqual(normalized_result["omitted_function_count"], 1)
+        self.assertEqual(
+            reconciliation_result["admission"]["status"], "admitted-partial"
+        )
+
+        with self.assertRaisesRegex(BSimEvidenceError, "count exceeds"):
+            _admit_semantic_evidence(
+                normalized,
+                {
+                    **reconciliation,
+                    "totals": {
+                        **reconciliation["totals"],
+                        "function_errors": 2,
+                        "explicit_function_omissions": 2,
+                    },
+                },
+                admission,
+            )
 
 
 if __name__ == "__main__":
