@@ -3,7 +3,7 @@
 This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
-The candidate create-only C10 successor intent is
+The reviewed create-only C10 successor intent is
 `backfill-c10-fresh-v7.intent.toml`.  The prior `v1`-`v6` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  The current intent is immutable
@@ -44,11 +44,10 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v7.intent.toml` declares the candidate create-only fresh
+- `backfill-c10-fresh-v7.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
-  and explicit no-auto-chain boundary.  It cannot be materialized until a human
-  reviews the bounded omission policy and changes its review state;
-  materialization does not arm it.
+  and explicit no-auto-chain boundary.  Its review state records the approved
+  bounded omission policy; materialization does not arm it.
 - `catalogue-v1.sql` defines an immutable SQLite catalogue for asset metadata,
   provenance and portable evidence.  Full vectors remain in official Ghidra
   signature bundles.

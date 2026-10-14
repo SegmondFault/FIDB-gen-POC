@@ -1646,7 +1646,7 @@ publication phase.
 # BSim evidence capture
 
 The current C10 implementation candidate is the fresh sealed-object successor,
-not the retained-project-only path below.  Its candidate create-only input is
+not the retained-project-only path below.  Its reviewed create-only input is
 `bsim/backfill-c10-fresh-v7.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
 `user-approved-awaiting-gates` state and must reproduce a v7 plan, a

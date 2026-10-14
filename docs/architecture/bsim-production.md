@@ -9,7 +9,7 @@ same source generation.  Enabling the worker implementation does not arm,
 admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
-The current successor input is the candidate create-only
+The current successor input is the reviewed create-only
 `bsim/backfill-c10-fresh-v7.intent.toml`.  It materializes only a disarmed plan
 and queue after explicit human review.  The v7 namespace is deliberately
 separate: v1-v6 plans, queues,

@@ -1,7 +1,7 @@
 schema_version = "fidb-bsim-c10-generation-intent/v1"
 id = "c10-bsim-fresh-sealed-generation-v7"
 label = "First-ten-library BSim generation with bounded explicit omission accounting"
-state = "candidate-awaiting-human-review"
+state = "user-approved-awaiting-gates"
 authorized_local_start = "2026-10-14T08:30:00+02:00"
 timezone = "Europe/Luxembourg"
 portable_signatures_only = true
