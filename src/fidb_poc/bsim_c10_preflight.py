@@ -18,6 +18,7 @@ import stat
 import subprocess
 import tempfile
 import tomllib
+from types import ModuleType
 from typing import Any, Callable, Mapping
 
 from fidb_poc.bsim_c10_resources import (
@@ -29,13 +30,10 @@ from fidb_poc.bsim_c10_work import ledger_status as c10_ledger_status
 from fidb_poc.bsim_evidence import materialize_runtime_manifest
 from fidb_poc.coordinator import CoordinatorError, inspect_coordinator_workload
 from fidb_poc.source_packs import source_pack_status
-from scripts.materialize_bsim_c10_authority import build_authority
-from scripts.plan_bsim_c10 import build_manifest, render_manifest
 
 SCHEMA_VERSION = "fidb-bsim-c10-preflight/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 MANIFEST_SCHEMA = "fidb-bsim-c10-materialized-work-plan/v1"
-STANDARD_INTENT = Path("bsim/backfill-c10-v1.intent.toml")
 RUNTIME_BASE = Path("var/fidb-bsim")
 EXPECTED_LIBRARIES = 10
 EXPECTED_CELLS = 2_220
@@ -177,6 +175,127 @@ def _file_reference(path: Path, project_root: Path) -> dict[str, Any]:
 def _regular_file(path: Path, label: str) -> None:
     if not path.is_file() or path.is_symlink():
         raise C10PreflightError(f"{label} is unavailable or unsafe: {path}")
+
+
+def _read_repository_module(path: Path, expected_sha256: str, label: str) -> bytes:
+    """Read and verify one reviewed repository helper before any execution."""
+
+    _regular_file(path, label)
+    try:
+        source = path.read_bytes()
+    except OSError as error:
+        raise C10PreflightError(f"could not read {label}: {path}") from error
+    if hashlib.sha256(source).hexdigest() != expected_sha256:
+        raise C10PreflightError(f"{label} digest changed")
+    return source
+
+
+def _load_repository_module(path: Path, source: bytes, label: str) -> ModuleType:
+    """Execute already verified repository bytes without importing ``scripts``.
+
+    ``fidb_poc`` is independently installable, while campaign materializers are
+    intentionally repository commands rather than wheel contents.  Preflight
+    still needs their exact deterministic implementations, so resolve the
+    reviewed file below the caller's explicit project root.  Hash the bytes
+    before compiling those same bytes so unreviewed code is never executed.
+    """
+
+    module_name = (
+        "_fidb_poc_repository_" + hashlib.sha256(str(path).encode("utf-8")).hexdigest()
+    )
+    module = ModuleType(module_name)
+    module.__file__ = str(path)
+    module.__package__ = ""
+    try:
+        exec(compile(source, str(path), "exec"), module.__dict__)
+    except Exception as error:
+        raise C10PreflightError(f"could not load {label}: {path}") from error
+    return module
+
+
+def _repository_builders(project_root: Path, plan: Mapping[str, Any]) -> tuple[
+    Callable[[Path], str],
+    Callable[..., dict[str, Any]],
+    Callable[[Mapping[str, Any]], str],
+]:
+    """Return exact, lazily loaded authority and manifest builders."""
+
+    execution = _mapping(plan.get("execution"), "plan execution")
+
+    def pinned_helper(
+        path_key: str, digest_key: str, exact_relative: str, label: str
+    ) -> tuple[Path, bytes, str]:
+        if execution.get(path_key) != exact_relative:
+            raise C10PreflightError(
+                f"execution.{path_key} is not the supported repository helper"
+            )
+        path = _inside(project_root, exact_relative, label)
+        expected = _digest(execution.get(digest_key), f"execution.{digest_key}")
+        return path, _read_repository_module(path, expected, label), label
+
+    authority_source = pinned_helper(
+        "authority_generator",
+        "authority_generator_sha256",
+        "scripts/materialize_bsim_c10_authority.py",
+        "C10 authority materializer",
+    )
+    planner_source = pinned_helper(
+        "work_materializer",
+        "work_materializer_sha256",
+        "scripts/plan_bsim_c10.py",
+        "C10 work-plan materializer",
+    )
+    authority_module = _load_repository_module(*authority_source)
+    planner_module = _load_repository_module(*planner_source)
+    values = (
+        getattr(authority_module, "build_authority", None),
+        getattr(planner_module, "build_manifest", None),
+        getattr(planner_module, "render_manifest", None),
+    )
+    if not all(callable(value) for value in values):
+        raise C10PreflightError(
+            "C10 repository materializers do not expose the required builders"
+        )
+    return values  # type: ignore[return-value]
+
+
+def _generation_intent(project_root: Path, plan: Mapping[str, Any]) -> Path:
+    """Resolve and independently verify the intent bound by this plan."""
+
+    generation = _mapping(plan.get("generation"), "plan generation")
+    spelling = generation.get("intent")
+    if not isinstance(spelling, str) or not spelling:
+        raise C10PreflightError("generation.intent has no path")
+    intent = _inside(project_root, spelling, "generation.intent")
+    _regular_file(intent, "generation.intent")
+    expected = _digest(generation.get("intent_sha256"), "generation.intent_sha256")
+    if sha256_file(intent) != expected:
+        raise C10PreflightError("generation intent digest changed")
+    return intent
+
+
+def _recompute_plan(project_root: Path, intent: Path, plan: Mapping[str, Any]) -> str:
+    build_authority, _build_manifest, _render_manifest = _repository_builders(
+        project_root, plan
+    )
+    try:
+        return build_authority(intent)
+    except Exception as error:
+        raise C10PreflightError("could not recompute generated C10 plan") from error
+
+
+def _recompute_manifest(
+    project_root: Path, plan_path: Path, plan: Mapping[str, Any]
+) -> str:
+    _build_authority, build_manifest, render_manifest = _repository_builders(
+        project_root, plan
+    )
+    try:
+        return render_manifest(build_manifest(project_root, plan_path))
+    except Exception as error:
+        raise C10PreflightError(
+            "could not recompute materialized C10 manifest"
+        ) from error
 
 
 def _sqlite_file_identity(path: Path, label: str, *, required: bool) -> dict[str, Any]:
@@ -1246,11 +1365,11 @@ def validate_preflight_receipt(
 
     plan = _load_toml(plan_path, "generated C10 plan")
     manifest = _load_json(manifest_path, "materialized C10 manifest")
-    intent = root / STANDARD_INTENT
-    if plan_path.read_text(encoding="utf-8") != build_authority(intent):
+    intent = _generation_intent(root, plan)
+    if plan_path.read_text(encoding="utf-8") != _recompute_plan(root, intent, plan):
         raise C10PreflightError("generated C10 plan no longer reproduces")
-    if manifest_path.read_text(encoding="utf-8") != render_manifest(
-        build_manifest(root, plan_path)
+    if manifest_path.read_text(encoding="utf-8") != _recompute_manifest(
+        root, plan_path, plan
     ):
         raise C10PreflightError("materialized C10 manifest no longer reproduces")
     _plan_contract(plan)
@@ -1374,22 +1493,22 @@ def run_preflight(
     plan: dict[str, Any] | None = None
     manifest: dict[str, Any] | None = None
     try:
-        intent = root / STANDARD_INTENT
 
         def plan_gate() -> dict[str, Any]:
-            _regular_file(intent, "standard C10 intent")
             _regular_file(plan_path, "generated C10 plan")
-            recomputed = build_authority(intent)
+            loaded = _load_toml(plan_path, "generated C10 plan")
+            intent = _generation_intent(root, loaded)
+            recomputed = _recompute_plan(root, intent, loaded)
             observed = plan_path.read_text(encoding="utf-8")
             if observed != recomputed:
                 raise C10PreflightError(
                     "generated C10 plan is stale or non-deterministic"
                 )
-            loaded = _load_toml(plan_path, "generated C10 plan")
             _plan_contract(loaded)
             return loaded
 
         plan = gate("generated-plan-recompute", plan_gate)
+        intent = _generation_intent(root, plan)
         bindings["plan"] = _file_reference(plan_path, root)
         bindings["intent"] = _file_reference(intent, root)
         bindings["runtime_paths"] = gate(
@@ -1400,7 +1519,7 @@ def run_preflight(
         def manifest_gate() -> dict[str, Any]:
             _regular_file(manifest_path, "materialized C10 manifest")
             observed = manifest_path.read_text(encoding="utf-8")
-            recomputed = render_manifest(build_manifest(root, plan_path))
+            recomputed = _recompute_manifest(root, plan_path, plan)
             if observed != recomputed:
                 raise C10PreflightError(
                     "materialized C10 manifest is stale or non-deterministic"

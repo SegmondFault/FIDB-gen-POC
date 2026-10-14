@@ -57,6 +57,7 @@ from .bsim_queue import (
     preflight_bsim_cell,
     prepare_bsim_preflight_authority,
     resolve_bsim_plan,
+    validate_bsim_campaign_identity,
 )
 from .coordinator import Coordinator, CoordinatorError, LeaseConflictError
 from .coordinator_config import QueueConfig
@@ -81,9 +82,9 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v1.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v5.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v1/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v5/coordinator.sqlite3"
 )
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
@@ -568,7 +569,10 @@ def _queue_contract(config: QueueConfig) -> dict[str, Any]:
 
 
 def _config_authority(
-    root: Path, config: QueueConfig
+    root: Path,
+    config: QueueConfig,
+    *,
+    state: Path | None = None,
 ) -> tuple[Path, dict[str, Any], Path, dict[str, Any], Path]:
     """Resolve the one closed manifest/plan/runtime shared by every batch."""
 
@@ -588,7 +592,31 @@ def _config_authority(
         raise BSimQueueCliError("generated plan changed")
     plan = _load_plan(plan_path)
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    runtime_root = _safe_project_path(root, outputs.get("runtime_root"), "runtime root")
+    _campaign_id, runtime_root = validate_bsim_campaign_identity(
+        manifest, plan, root, queue_name=config.name
+    )
+    expected_manifest = _safe_project_path(
+        root,
+        outputs.get("materialized_manifest"),
+        "declared materialized manifest",
+        file=True,
+    )
+    if manifest_path != expected_manifest:
+        raise BSimQueueCliError("queue manifest path differs from the generated plan")
+    queue_key = "armed_queue_authority" if config.armed else "queue_authority"
+    expected_queue = _safe_project_path(
+        root, outputs.get(queue_key), f"plan {queue_key}", file=True
+    )
+    if config.source_path != expected_queue:
+        raise BSimQueueCliError("queue path differs from the generated plan authority")
+    if state is not None:
+        expected_state = _safe_project_path(
+            root, outputs.get("coordinator_database"), "plan coordinator database"
+        )
+        if state.resolve() != expected_state:
+            raise BSimQueueCliError(
+                "coordinator state path differs from the generated plan"
+            )
     return manifest_path, manifest, plan_path, plan, runtime_root
 
 
@@ -638,6 +666,7 @@ def _sync(arguments: argparse.Namespace) -> int:
         raise BSimQueueCliError(
             "armed BSim authority requires the guarded 'arm' command"
         )
+    _config_authority(root, config, state=state)
     with Coordinator(state, root, expected_workload="bsim") as coordinator:
         snapshot = coordinator.sync_queue(
             config, actor="operator:bsim-sync", plan_resolver=resolve_bsim_plan
@@ -691,8 +720,9 @@ def _arm(arguments: argparse.Namespace) -> int:
         raise BSimQueueCliError(
             "BSim queue batches do not all bind the expected materialized manifest"
         )
+    _config_authority(root, predecessor, state=state)
     manifest_path, _manifest, plan_path, plan, runtime_root = _config_authority(
-        root, config
+        root, config, state=state
     )
     if sha256_file(manifest_path) != expected_manifest:
         raise BSimQueueCliError("materialized manifest digest changed")
@@ -761,7 +791,7 @@ def _start_block(arguments: argparse.Namespace) -> int:
         raise BSimQueueCliError("reviewed BSim queue authority is not armed")
     assert_no_chain(config)
     manifest_path, manifest, plan_path, _plan, runtime_root = _config_authority(
-        root, config
+        root, config, state=state
     )
     arm_path = _inside_project(arguments.arm_receipt, root, "arm receipt")
     chunk = _production_chunk_for_batch(manifest, arguments.batch)
@@ -1052,6 +1082,7 @@ def _validate_worker_allocation(
     *,
     root: Path,
     config: QueueConfig,
+    config_authority: tuple[Path, dict[str, Any], Path, dict[str, Any], Path],
     coordinator: Coordinator,
     block: Mapping[str, Any],
     receipt_path: Path,
@@ -1111,13 +1142,27 @@ def _validate_worker_allocation(
         raise BSimQueueCliError("admitted library mixes workload strata")
     manifest_path = next(iter(manifest_paths))
     expected_manifest_sha256 = next(iter(manifest_digests))
+    (
+        authority_manifest_path,
+        manifest,
+        plan_path,
+        plan,
+        _runtime_root,
+    ) = config_authority
+    if manifest_path != authority_manifest_path:
+        raise BSimQueueCliError(
+            "admitted library manifest differs from the queue authority"
+        )
     if sha256_file(manifest_path) != expected_manifest_sha256:
         raise BSimQueueCliError("admitted BSim manifest changed")
-    manifest = load_bsim_manifest(manifest_path, root)
     plan_reference = _mapping(manifest.get("plan"), "manifest plan")
-    plan_path = _safe_project_path(
+    current_plan_path = _safe_project_path(
         root, plan_reference.get("path"), "generated BSim plan", file=True
     )
+    if current_plan_path != plan_path:
+        raise BSimQueueCliError(
+            "admitted library plan differs from the queue authority"
+        )
     if sha256_file(plan_path) != _sha(
         plan_reference.get("sha256"), "generated BSim plan digest"
     ):
@@ -1139,7 +1184,6 @@ def _validate_worker_allocation(
             "production chunk library/stratum differs from admission"
         )
 
-    plan = _load_plan(plan_path)
     outputs = _mapping(plan.get("outputs"), "plan outputs")
     qualification_root = _safe_project_path(
         root, outputs.get("qualification_root"), "qualification root"
@@ -2305,6 +2349,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
     config = QueueConfig.load(queue_path, root)
     if not config.armed:
         raise BSimQueueCliError("BSim worker refuses a disarmed queue authority")
+    config_authority = _config_authority(root, config, state=state)
     java_home = arguments.java_home.expanduser().resolve()
     if not (java_home / "bin/java").is_file():
         raise BSimQueueCliError(f"JAVA_HOME lacks bin/java: {java_home}")
@@ -2334,6 +2379,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
         allocation = _validate_worker_allocation(
             root=root,
             config=config,
+            config_authority=config_authority,
             coordinator=coordinator,
             block=block,
             receipt_path=arguments.worker_allocation,
@@ -2450,8 +2496,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("BSim worker interrupted", file=sys.stderr)
         return 130
-    except (OSError, ValueError, CoordinatorError, BSimQueueCliError) as error:
-        print(f"error: {error}", file=sys.stderr)
+    except (OSError, ValueError, CoordinatorError, QueueCliError) as error:
+        message = str(error).replace(
+            "run 'fidb-poc queue sync' first",
+            "run 'fidb-poc bsim-queue sync' first",
+        )
+        print(f"error: {message}", file=sys.stderr)
         return 1
 
 

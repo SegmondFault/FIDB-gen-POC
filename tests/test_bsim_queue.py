@@ -26,15 +26,19 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         (self.root / "artifacts").mkdir()
         self.plan = self.root / "plans/generated-bsim.toml"
         self.plan.write_text(
-            '\n'.join(
+            "\n".join(
                 (
                     'schema_version = "fidb-bsim-backfill-plan/v2"',
+                    'id = "c10-fresh"',
                     'state = "approved-disarmed"',
-                    'portable_signatures_only = true',
-                    'postgresql_materialization = false',
-                    '',
-                    '[sealed_inputs]',
+                    "portable_signatures_only = true",
+                    "postgresql_materialization = false",
+                    "",
+                    "[sealed_inputs]",
                     'mode = "fresh-sealed-object-import"',
+                    "",
+                    "[outputs]",
+                    'runtime_root = "var/fidb-bsim/c10-fresh"',
                 )
             )
             + "\n",
@@ -63,7 +67,9 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
                         "exact_identity": f"{library}@1:r{position}:t",
                         "resolved_cell_sha256": f"{ordinal:064x}"[-64:],
                         "cell_seal": seal.relative_to(self.root).as_posix(),
-                        "cell_seal_sha256": hashlib.sha256(seal.read_bytes()).hexdigest(),
+                        "cell_seal_sha256": hashlib.sha256(
+                            seal.read_bytes()
+                        ).hexdigest(),
                         "pipeline_manifest": {
                             "path": "artifacts/pipeline.csv",
                             "sha256": "1" * 64,
@@ -76,7 +82,9 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
                             "cell_seal_sha256": hashlib.sha256(
                                 seal.read_bytes()
                             ).hexdigest(),
-                            "inventory_sha256": hashlib.sha256(source_id.encode()).hexdigest(),
+                            "inventory_sha256": hashlib.sha256(
+                                source_id.encode()
+                            ).hexdigest(),
                             "object_count": 1,
                             "object_bytes": 1,
                             "objects": [
@@ -118,6 +126,10 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             },
             "selected_population_sha256": "2" * 64,
             "input_capture": {"mode": "fresh-sealed-object-import"},
+            "execution": {
+                "campaign_root": "var/fidb-bsim/c10-fresh",
+                "output_root": "var/fidb-bsim/c10-fresh",
+            },
             "libraries": [
                 {
                     "library_rank": rank,
@@ -138,6 +150,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
 
     def test_resolver_closes_exact_library_granular_population(self) -> None:
         resolved = resolve_bsim_plan(self.manifest, self.root)
+        self.assertEqual("c10-fresh", resolved["name"])
         self.assertEqual(resolved["summary"]["planned_cells"], 2_220)
         self.assertEqual(len(resolved["matrices"]), 10)
         self.assertEqual(resolved["cells"][0]["kind"], "bsim-sealed")
@@ -207,13 +220,32 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(BSimQueueError, "ten ordered 222-cell"):
             resolve_bsim_plan(self.manifest, self.root)
 
+    def test_resolver_rejects_plan_manifest_campaign_mismatch(self) -> None:
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        document["campaign_id"] = "another-campaign"
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(BSimQueueError, "campaign IDs differ"):
+            resolve_bsim_plan(self.manifest, self.root)
+
+    def test_resolver_rejects_runtime_root_campaign_drift(self) -> None:
+        changed_plan = self.plan.read_text(encoding="utf-8").replace(
+            'runtime_root = "var/fidb-bsim/c10-fresh"',
+            'runtime_root = "var/fidb-bsim/another-campaign"',
+        )
+        self.plan.write_text(changed_plan, encoding="utf-8")
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        document["plan"]["sha256"] = hashlib.sha256(self.plan.read_bytes()).hexdigest()
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(BSimQueueError, "runtime root basename"):
+            resolve_bsim_plan(self.manifest, self.root)
+
     def test_standard_coordinator_sync_accepts_explicit_bsim_resolver(self) -> None:
         queue = self.root / "plans/queue.toml"
         queue.write_text(
             "\n".join(
                 (
                     'schema_version = "fidb-queue/v1"',
-                    'name = "bsim-test"',
+                    'name = "c10-fresh"',
                     "",
                     "[queue]",
                     "armed = false",

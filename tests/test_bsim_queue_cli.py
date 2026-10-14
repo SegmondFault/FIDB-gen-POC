@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 from contextlib import nullcontext
+import hashlib
 import io
+import json
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -10,19 +12,23 @@ import unittest
 from unittest.mock import patch
 
 from fidb_poc import bsim_queue_cli, cli
+from fidb_poc.bsim_queue import BSimQueueError
 from fidb_poc.bsim_queue_cli import (
     BSimQueueCliError,
     WorkerAllocation,
     _bsim_doctor,
     _capture_command,
     _capture_work_retention,
+    _config_authority,
     _portable_catalogue_entry,
     _run_worker,
+    _sync,
     _validate_executor_code_identity,
     parser,
 )
 from fidb_poc.bsim_evidence import sha256_file
 from fidb_poc.bsim_evidence import project_tree_snapshot
+from fidb_poc.coordinator_config import QueueConfig
 
 
 class BSimQueueCliTests(unittest.TestCase):
@@ -87,6 +93,185 @@ class BSimQueueCliTests(unittest.TestCase):
             production_root=self.root / "var/runtime/production",
             prune_work_after_pass=True,
         )
+
+    def write_closed_config_authority(
+        self, *, queue_name: str = "c10-test-v5", armed: bool = False
+    ) -> tuple[QueueConfig, Path]:
+        campaign_id = "c10-test-v5"
+        runtime_relative = Path("var/fidb-bsim") / campaign_id
+        runtime = self.root / runtime_relative
+        runtime.mkdir(parents=True, exist_ok=True)
+        plans = self.root / "plans"
+        plans.mkdir()
+        plan = plans / "plan.toml"
+        manifest = runtime / "materialized-plan.json"
+        disarmed_queue = self.root / "queue.toml"
+        armed_queue = self.root / "armed.queue.toml"
+        state = runtime / "coordinator.sqlite3"
+        plan.write_text(
+            "\n".join(
+                (
+                    'schema_version = "fidb-bsim-backfill-plan/v2"',
+                    f'id = "{campaign_id}"',
+                    'state = "approved-disarmed"',
+                    "portable_signatures_only = true",
+                    "postgresql_materialization = false",
+                    "",
+                    "[sealed_inputs]",
+                    'mode = "fresh-sealed-object-import"',
+                    "",
+                    "[outputs]",
+                    f'runtime_root = "{runtime_relative.as_posix()}"',
+                    f'coordinator_database = "{state.relative_to(self.root).as_posix()}"',
+                    f'materialized_manifest = "{manifest.relative_to(self.root).as_posix()}"',
+                    f'queue_authority = "{disarmed_queue.relative_to(self.root).as_posix()}"',
+                    f'armed_queue_authority = "{armed_queue.relative_to(self.root).as_posix()}"',
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        manifest.write_text(
+            json.dumps(
+                {
+                    "schema_version": "fidb-bsim-c10-materialized-work-plan/v1",
+                    "state": "materialized-disarmed",
+                    "campaign_id": campaign_id,
+                    "plan": {
+                        "path": plan.relative_to(self.root).as_posix(),
+                        "sha256": hashlib.sha256(plan.read_bytes()).hexdigest(),
+                    },
+                    "input_capture": {"mode": "fresh-sealed-object-import"},
+                    "execution": {
+                        "campaign_root": runtime_relative.as_posix(),
+                        "output_root": runtime_relative.as_posix(),
+                    },
+                },
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+
+        def queue_text(is_armed: bool) -> str:
+            return (
+                "\n".join(
+                    (
+                        'schema_version = "fidb-queue/v1"',
+                        f'name = "{queue_name}"',
+                        "",
+                        "[queue]",
+                        f"armed = {'true' if is_armed else 'false'}",
+                        "max_workers = 10",
+                        'batch_order = ["c10-openssl"]',
+                        "poll_seconds = 1",
+                        "lease_seconds = 60",
+                        "max_attempts = 2",
+                        "",
+                        "[schedule]",
+                        "enabled = false",
+                        'timezone = "Europe/Luxembourg"',
+                        'days = ["mon"]',
+                        'start = "00:00"',
+                        'stop_claiming = "23:59"',
+                        "finish_started_batch = true",
+                        "chain_batches = false",
+                        "",
+                        "[schedule.tail_fill]",
+                        "enabled = false",
+                        "max_active_blocks = 1",
+                        "minimum_idle_slots = 1",
+                        "conservative_block_minutes = 60",
+                        "require_estimated_fit_before_cutoff = true",
+                        "",
+                        "[[batch]]",
+                        'id = "c10-openssl"',
+                        'name = "C10 OpenSSL"',
+                        f'plan = "{manifest.relative_to(self.root).as_posix()}"',
+                        f'plan_sha256 = "{manifest_sha256}"',
+                        'matrices = ["c10-openssl"]',
+                        "executions = 222",
+                    )
+                )
+                + "\n"
+            )
+
+        disarmed_queue.write_text(queue_text(False), encoding="utf-8")
+        armed_queue.write_text(queue_text(True), encoding="utf-8")
+        selected = armed_queue if armed else disarmed_queue
+        return QueueConfig.load(selected, self.root), state
+
+    def test_config_authority_closes_campaign_queue_runtime_and_state(self) -> None:
+        config, state = self.write_closed_config_authority()
+        _manifest, document, _plan_path, plan, runtime = _config_authority(
+            self.root, config, state=state
+        )
+        self.assertEqual(config.name, document["campaign_id"])
+        self.assertEqual(config.name, plan["id"])
+        self.assertEqual(config.name, runtime.name)
+
+    def test_config_authority_rejects_queue_campaign_mismatch(self) -> None:
+        config, state = self.write_closed_config_authority(queue_name="wrong-name")
+        with self.assertRaisesRegex(BSimQueueError, "queue name differs"):
+            _config_authority(self.root, config, state=state)
+
+    def test_config_authority_rejects_copied_queue_path(self) -> None:
+        _config, state = self.write_closed_config_authority()
+        copied = self.root / "copied.queue.toml"
+        copied.write_bytes((self.root / "queue.toml").read_bytes())
+        config = QueueConfig.load(copied, self.root)
+        with self.assertRaisesRegex(BSimQueueCliError, "queue path differs"):
+            _config_authority(self.root, config, state=state)
+
+    def test_config_authority_rejects_coordinator_path_mismatch(self) -> None:
+        config, _state = self.write_closed_config_authority()
+        with self.assertRaisesRegex(BSimQueueCliError, "state path differs"):
+            _config_authority(
+                self.root, config, state=self.root / "other-coordinator.sqlite3"
+            )
+
+    def test_sync_checks_closed_authority_before_opening_coordinator(self) -> None:
+        _config, state = self.write_closed_config_authority(queue_name="wrong-name")
+        arguments = argparse.Namespace(
+            project_root=self.root,
+            state=state.relative_to(self.root),
+            queue=Path("queue.toml"),
+            full=False,
+        )
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli._paths",
+                return_value=(self.root, state, self.root / "queue.toml"),
+            ),
+            patch("fidb_poc.bsim_queue_cli.Coordinator") as coordinator,
+            self.assertRaisesRegex(BSimQueueError, "queue name differs"),
+        ):
+            _sync(arguments)
+        coordinator.assert_not_called()
+        self.assertFalse(state.exists())
+
+    def test_generic_queue_errors_are_clean_bsim_cli_errors(self) -> None:
+        errors = io.StringIO()
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli._status",
+                side_effect=bsim_queue_cli.QueueCliError(
+                    "coordinator state does not exist; "
+                    "run 'fidb-poc queue sync' first"
+                ),
+            ),
+            patch("sys.stderr", errors),
+        ):
+            return_code = bsim_queue_cli.main(["status"])
+
+        self.assertEqual(1, return_code)
+        self.assertEqual(
+            "error: coordinator state does not exist; "
+            "run 'fidb-poc bsim-queue sync' first\n",
+            errors.getvalue(),
+        )
+        self.assertNotIn("Traceback", errors.getvalue())
 
     def test_run_parser_requires_allocation_chunk_and_worker_ordinal(self) -> None:
         errors = io.StringIO()
@@ -381,6 +566,16 @@ class BSimQueueCliTests(unittest.TestCase):
             ),
             patch("fidb_poc.bsim_queue_cli._existing_state"),
             patch("fidb_poc.bsim_queue_cli.QueueConfig.load", return_value=config),
+            patch(
+                "fidb_poc.bsim_queue_cli._config_authority",
+                return_value=(
+                    self.root / "manifest.json",
+                    {},
+                    self.root / "plan.toml",
+                    {},
+                    self.root / "var/runtime",
+                ),
+            ),
             patch("fidb_poc.bsim_queue_cli.Coordinator", return_value=fake),
             patch(
                 "fidb_poc.bsim_queue_cli._validate_worker_allocation",
@@ -403,9 +598,7 @@ class BSimQueueCliTests(unittest.TestCase):
         self.assertEqual(fake.workload, "bsim")
         self.assertEqual(fake.batch_id, "c10-openssl")
 
-    def test_production_execution_uses_guarded_admission_instead_of_global_switch(
-        self,
-    ) -> None:
+    def test_production_execution_uses_guarded_admission(self) -> None:
         self.assertTrue(bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED)
         self.assertIsNone(bsim_queue_cli.PRODUCTION_EXECUTION_BLOCKER)
 
@@ -470,6 +663,16 @@ class BSimQueueCliTests(unittest.TestCase):
             ),
             patch("fidb_poc.bsim_queue_cli._existing_state"),
             patch("fidb_poc.bsim_queue_cli.QueueConfig.load", return_value=config),
+            patch(
+                "fidb_poc.bsim_queue_cli._config_authority",
+                return_value=(
+                    self.root / "manifest.json",
+                    {},
+                    self.root / "plan.toml",
+                    {},
+                    self.root / "var/runtime",
+                ),
+            ),
             patch("fidb_poc.bsim_queue_cli.Coordinator", return_value=fake),
             patch(
                 "fidb_poc.bsim_queue_cli._validate_worker_allocation",

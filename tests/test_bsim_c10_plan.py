@@ -9,6 +9,10 @@ import tomllib
 import unittest
 
 from fidb_poc.bsim_evidence import project_tree_snapshot
+from fidb_poc.bsim_queue_cli import (
+    DEFAULT_QUEUE as CLI_DEFAULT_QUEUE,
+    DEFAULT_STATE as CLI_DEFAULT_STATE,
+)
 from fidb_poc.coordinator_config import QueueConfig
 from scripts.plan_bsim_c10 import (
     C10PlanError,
@@ -22,7 +26,14 @@ from scripts.plan_bsim_c10 import (
     write_or_check,
 )
 from scripts.materialize_bsim_c10_authority import (
+    CURRENT_CAMPAIGN_ID,
+    DEFAULT_ARMED_QUEUE,
+    DEFAULT_INTENT,
+    DEFAULT_MANIFEST,
+    DEFAULT_PLAN,
+    DEFAULT_QUEUE,
     PROJECT_ROOT as REPOSITORY_ROOT,
+    REVIEWED_INTENT_STATE,
     build_authority,
 )
 
@@ -263,7 +274,7 @@ class BSimC10PlanTests(unittest.TestCase):
     def _write_plan(cls) -> None:
         ordered = ", ".join(f'"{value}"' for value in C10_LIBRARY_IDS)
         cls.plan_text = f"""schema_version = "fidb-bsim-backfill-plan/v2"
-id = "c10-bsim-generation-v1"
+id = "c10-bsim-portable-generation-v1"
 state = "approved-disarmed"
 
 [source_population]
@@ -581,6 +592,15 @@ project_creation = "isolated-clean-create"
 
         config = QueueConfig.load(queue_output, self.root)
         self.assertFalse(config.armed)
+        self.assertEqual(manifest["campaign_id"], config.name)
+        self.assertEqual(
+            manifest["campaign_id"],
+            Path(manifest["execution"]["campaign_root"]).name,
+        )
+        self.assertEqual(
+            manifest["campaign_id"],
+            Path(manifest["execution"]["output_root"]).name,
+        )
         self.assertEqual(10, config.max_workers)
         self.assertEqual(2, config.max_attempts)
         self.assertEqual(60, config.retry_backoff_seconds)
@@ -597,6 +617,7 @@ project_creation = "isolated-clean-create"
         )
         armed = QueueConfig.load(armed_output, self.root)
         self.assertTrue(armed.armed)
+        self.assertEqual(manifest["campaign_id"], armed.name)
         self.assertEqual(config.batch_order, armed.batch_order)
         self.assertEqual(config.operations.document(), armed.operations.document())
         self.assertEqual(10, len(config.batches))
@@ -612,6 +633,31 @@ project_creation = "isolated-clean-create"
         self.assertTrue(config.operations.schedule.finish_started_batch)
         self.assertFalse(config.operations.schedule.chain_batches)
         self.assertFalse(config.operations.schedule.tail_fill.enabled)
+
+    def test_fresh_mode_rejects_runtime_root_campaign_drift(self) -> None:
+        original = self.fresh_plan_path.read_text(encoding="utf-8")
+        try:
+            changed = original.replace(
+                'runtime_root = "var/fidb-bsim/c10-bsim-portable-generation-v1"',
+                'runtime_root = "var/fidb-bsim/a-different-campaign"',
+            )
+            self.assertNotEqual(original, changed)
+            self.fresh_plan_path.write_text(changed, encoding="utf-8")
+            with self.assertRaisesRegex(C10PlanError, "runtime root basename"):
+                build_manifest(self.root, self.fresh_plan_path)
+        finally:
+            self.fresh_plan_path.write_text(original, encoding="utf-8")
+
+    def test_queue_renderer_rejects_manifest_execution_campaign_drift(self) -> None:
+        manifest = build_manifest(self.root, self.fresh_plan_path)
+        changed = json.loads(json.dumps(manifest))
+        changed["execution"]["output_root"] = "var/fidb-bsim/a-different-campaign"
+        with self.assertRaisesRegex(C10PlanError, "differs from the campaign ID"):
+            render_disarmed_queue(
+                self.root,
+                self.root / "output/fresh-materialized-plan.json",
+                changed,
+            )
 
     def test_rejects_any_change_to_ranked_library_scope(self) -> None:
         original = self.plan_path.read_text(encoding="utf-8")
@@ -657,13 +703,44 @@ project_creation = "isolated-clean-create"
 
 
 class BSimC10FreshAuthorityTests(unittest.TestCase):
+    def test_v5_intent_is_explicitly_reviewed_before_materialization(self) -> None:
+        intent = REPOSITORY_ROOT / DEFAULT_INTENT
+        document = tomllib.loads(intent.read_text(encoding="utf-8"))
+        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
+        rendered = tomllib.loads(build_authority(intent))
+        self.assertEqual(CURRENT_CAMPAIGN_ID, rendered["id"])
+
+    def test_v5_default_paths_share_one_campaign_identity(self) -> None:
+        intent = tomllib.loads(
+            (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
+        )
+        outputs = intent["outputs"]
+        self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
+        self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
+        self.assertEqual(DEFAULT_PLAN, Path(f"bsim/backfill-c10-fresh-v5.toml"))
+        self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
+        self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
+        self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
+        self.assertEqual(DEFAULT_QUEUE, CLI_DEFAULT_QUEUE)
+        self.assertEqual(Path(outputs["coordinator_database"]), CLI_DEFAULT_STATE)
+
+        environment = (
+            REPOSITORY_ROOT / "operations/bsim-worker.env.example"
+        ).read_text(encoding="utf-8")
+        service = (REPOSITORY_ROOT / "operations/fidb-bsim-worker@.service").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(str(DEFAULT_ARMED_QUEUE), environment)
+        self.assertIn(str(CLI_DEFAULT_STATE), environment)
+        self.assertIn(str(DEFAULT_QUEUE), service)
+        self.assertIn(str(DEFAULT_ARMED_QUEUE), service)
+
     def test_successor_authority_pins_shared_coordinator_not_legacy_supervisor(
         self,
     ) -> None:
-        rendered = build_authority(
-            REPOSITORY_ROOT / "bsim/backfill-c10-fresh-v1.intent.toml"
-        )
+        rendered = build_authority(REPOSITORY_ROOT / DEFAULT_INTENT)
         authority = tomllib.loads(rendered)
+        self.assertEqual(CURRENT_CAMPAIGN_ID, authority["id"])
         execution = authority["execution"]
         self.assertEqual("src/fidb_poc/coordinator.py", execution["coordinator_module"])
         self.assertEqual(

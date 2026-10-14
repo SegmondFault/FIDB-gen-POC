@@ -15,6 +15,16 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
+REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
+CURRENT_GENERATION = "v5"
+CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
+DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
+DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
+DEFAULT_MANIFEST = Path(f"var/fidb-bsim/{CURRENT_CAMPAIGN_ID}/materialized-plan.json")
+DEFAULT_QUEUE = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.queue.toml")
+DEFAULT_ARMED_QUEUE = Path(
+    f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.armed.queue.toml"
+)
 
 
 def _project_output(value: Path, label: str) -> Path:
@@ -144,6 +154,11 @@ def build_authority(intent_path: Path) -> str:
     intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
     if intent.get("schema_version") != INTENT_SCHEMA:
         raise ValueError("unsupported C10 intent schema")
+    if intent.get("state") != REVIEWED_INTENT_STATE:
+        raise ValueError(
+            "C10 intent is not human-reviewed for materialization; "
+            f"state must be {REVIEWED_INTENT_STATE!r}"
+        )
     if intent.get("portable_signatures_only") is not True:
         raise ValueError("C10 intent must remain portable-signatures-only")
     if intent.get("postgresql_materialization") is not False:
@@ -523,28 +538,23 @@ def main() -> int:
     parser.add_argument(
         "--intent",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v4.intent.toml"),
+        default=DEFAULT_INTENT,
     )
-    parser.add_argument(
-        "--output", type=Path, default=Path("bsim/backfill-c10-fresh-v4.toml")
-    )
+    parser.add_argument("--output", type=Path, default=DEFAULT_PLAN)
     parser.add_argument(
         "--manifest-output",
         type=Path,
-        default=Path(
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v4/"
-            "materialized-plan.json"
-        ),
+        default=DEFAULT_MANIFEST,
     )
     parser.add_argument(
         "--queue-output",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v4.queue.toml"),
+        default=DEFAULT_QUEUE,
     )
     parser.add_argument(
         "--armed-queue-output",
         type=Path,
-        default=Path("bsim/backfill-c10-fresh-v4.armed.queue.toml"),
+        default=DEFAULT_ARMED_QUEUE,
     )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")

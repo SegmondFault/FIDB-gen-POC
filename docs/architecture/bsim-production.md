@@ -1,13 +1,19 @@
 # BSim production and storage architecture
 
-Status: the fresh sealed-object C10 successor is a qualification implementation,
-not an enabled production system.  All forward production execution commands
-remain disabled.  They must not be enabled until a durable digest-bound prearm
-receipt, exact queue/no-chain admission binding, global allocation-generation
-cap fence, atomic failure/expiry stop, success-only drain, and closed
-runtime/code identity with independent verification are implemented and
-qualified together.  This document does not arm, admit or execute a C10 or C53
-cell, create a live PostgreSQL BSim database, or change retention policy.
+Status: the fresh sealed-object C10 successor is enabled only behind a guarded
+production lifecycle.  Its generated queue remains disarmed until the exact
+ten-stratum canary set passes and the digest-bound prearm, exact queue/no-chain
+admission, global allocation-generation cap, atomic failure/expiry stop,
+success-only drain, and closed runtime/code verification checks all pass on the
+same source generation.  Enabling the worker implementation does not arm,
+admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
+change retention policy.
+
+The current successor input is the reviewed create-only
+`bsim/backfill-c10-fresh-v5.intent.toml`.  It materializes only a disarmed plan
+and queue.  The v5 namespace is deliberately separate: v1-v4 plans, queues,
+runtimes, receipts and qualification evidence remain historical and must never
+be overwritten or treated as v5 authority.
 
 The sole source authority for this successor is each selected FID cell seal's
 exact ordered object inventory and the independently rechecked SHA-256 of every
@@ -74,6 +80,9 @@ The BSim-specific worker is required because its validated publication is a
 portable signature bundle, provenance receipt and BSim cell seal rather than a
 FIDB/FIDBF pair.  Those are the only workload-specific divergences; there is no
 shell supervisor; no interactive agent is part of the runtime path.
+Generic/local/remote FID entrypoints require a pre-existing durable `fid`
+workload identity and refuse BSim ledgers; the BSim sibling requires the
+corresponding durable `bsim` identity.
 
 The generated queue contains ten batches in the reviewed source order, one
 complete 222-cell library per batch.  It is generated disarmed, uses

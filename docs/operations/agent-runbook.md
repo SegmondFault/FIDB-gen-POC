@@ -1646,13 +1646,24 @@ publication phase.
 # BSim evidence capture
 
 The current C10 implementation authority is the fresh sealed-object successor,
-not the retained-project-only path below.  Its reviewed source is
-`bsim/backfill-c10-fresh-v1.intent.toml`; intent is immutable review input, not
-execution state.  The deterministic materializer must reproduce a v2 plan, a
+not the retained-project-only path below.  Its reviewed create-only input is
+`bsim/backfill-c10-fresh-v5.intent.toml`.  Intent is immutable review input, not
+execution state.  The deterministic materializer accepts only the explicit
+`user-approved-awaiting-gates` state and must reproduce a v5 plan, a
 2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
 Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
+
+The earlier `backfill-c10-fresh-v1.intent.toml` through
+`backfill-c10-fresh-v4.intent.toml` identities and any generated artifacts
+remain preserved as superseded or historical qualification evidence.  In
+particular, the running v4 qualification remains historical and keeps its v4
+execution/capture pins.  Never overwrite or silently reuse any of those names;
+the successor uses v5 paths so create-only generation can prove that no stale
+plan, queue, runtime or receipt evidence was replaced.  Earlier generated
+queues that carried a stale hard-coded campaign name are not coherent
+successor authorities.
 
 The successor reuses the normal FID coordinator SQLite schema and lifecycle
 through the typed BSim resolver and worker.  Never initialize or repair that
@@ -1699,8 +1710,10 @@ and no work tree is pruned before all of them pass.  Fresh capture therefore
 rejects `--prune-work-after-pass` until those FID retention gates are integrated
 with the successor worker; preserve the work tree as diagnostic evidence.
 
-The successor production path is guarded rather than enabled by a source-code
-switch.  The ten exact canaries use the separate
+The successor production path is enabled only behind the guarded admission
+chain.  The generated queue remains disarmed until the complete chain and every
+declared library stratum have been reviewed together; passing a representative
+scratch canary is not permission to arm it.  The ten exact canaries use the separate
 `qualification-ledger.sqlite3`; production uses `coordinator.sqlite3`.  Never
 alias or replace either database with the other.  `arm`, `start-block` and
 `run` can proceed only through all of these jointly enforced controls:

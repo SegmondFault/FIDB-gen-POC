@@ -19,7 +19,6 @@ from typing import Any, Mapping
 from .plan_request import RESOLVED_SCHEMA, queue_identity_digest
 from .bsim_sealed_objects import load_sealed_object_inventory
 
-
 MANIFEST_SCHEMA = "fidb-bsim-c10-materialized-work-plan/v1"
 CELL_KIND = "bsim-sealed"
 EXECUTOR = "bsim-local"
@@ -111,6 +110,37 @@ def _inside(root: Path, value: object, label: str, *, file: bool = False) -> Pat
     return path
 
 
+def validate_bsim_campaign_identity(
+    manifest: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    project_root: str | Path,
+    *,
+    queue_name: str | None = None,
+) -> tuple[str, Path]:
+    """Require one campaign identity across plan, manifest, runtime and queue."""
+
+    root = Path(project_root).expanduser().resolve()
+    campaign_id = manifest.get("campaign_id")
+    if not isinstance(campaign_id, str) or not campaign_id:
+        raise BSimQueueError("BSim manifest lacks a campaign ID")
+    if plan.get("id") != campaign_id:
+        raise BSimQueueError("BSim plan and manifest campaign IDs differ")
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    runtime_root = _inside(root, outputs.get("runtime_root"), "plan runtime root")
+    if runtime_root.name != campaign_id:
+        raise BSimQueueError("BSim runtime root basename differs from the campaign ID")
+    execution = _mapping(manifest.get("execution"), "manifest execution")
+    for key in ("campaign_root", "output_root"):
+        manifest_root = _inside(root, execution.get(key), f"manifest execution {key}")
+        if manifest_root != runtime_root:
+            raise BSimQueueError(
+                f"BSim manifest execution {key} differs from the plan runtime root"
+            )
+    if queue_name is not None and queue_name != campaign_id:
+        raise BSimQueueError("BSim queue name differs from the campaign ID")
+    return campaign_id, runtime_root
+
+
 def load_bsim_manifest(path: str | Path, project_root: str | Path) -> dict[str, Any]:
     root = Path(project_root).expanduser().resolve()
     candidate = Path(path)
@@ -127,13 +157,18 @@ def load_bsim_manifest(path: str | Path, project_root: str | Path) -> dict[str, 
         document = json.loads(candidate.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BSimQueueError(f"BSim manifest is unreadable: {candidate}") from error
-    if not isinstance(document, dict) or document.get("schema_version") != MANIFEST_SCHEMA:
+    if (
+        not isinstance(document, dict)
+        or document.get("schema_version") != MANIFEST_SCHEMA
+    ):
         raise BSimQueueError("unsupported BSim materialized-manifest schema")
     if document.get("state") != "materialized-disarmed":
         raise BSimQueueError("BSim manifest is not materialized-disarmed")
     plan_reference = _mapping(document.get("plan"), "manifest plan")
     plan_path = _inside(root, plan_reference.get("path"), "manifest plan", file=True)
-    if _sha256(plan_path) != _digest(plan_reference.get("sha256"), "manifest plan digest"):
+    if _sha256(plan_path) != _digest(
+        plan_reference.get("sha256"), "manifest plan digest"
+    ):
         raise BSimQueueError("generated BSim plan digest differs from the manifest")
     try:
         plan = tomllib.loads(plan_path.read_text(encoding="utf-8"))
@@ -151,6 +186,7 @@ def load_bsim_manifest(path: str | Path, project_root: str | Path) -> dict[str, 
         raise BSimQueueError(
             "generated BSim plan is not the disarmed fresh sealed-object authority"
         )
+    validate_bsim_campaign_identity(document, plan, root)
     input_capture = document.get("input_capture")
     if (
         not isinstance(input_capture, dict)
@@ -249,12 +285,18 @@ def resolve_bsim_plan(
     manifest_sha = _sha256(manifest_path)
     relative_manifest = manifest_path.relative_to(root)
 
-    libraries = [_mapping(row, "manifest library") for row in _list(manifest.get("libraries"), "manifest libraries")]
+    libraries = [
+        _mapping(row, "manifest library")
+        for row in _list(manifest.get("libraries"), "manifest libraries")
+    ]
     if tuple(row.get("library_id") for row in libraries) != LIBRARY_ORDER:
         raise BSimQueueError("BSim manifest library order differs from C10")
     if any(row.get("cell_count") != 222 for row in libraries):
         raise BSimQueueError("BSim manifest must contain 222 cells per library")
-    items = [_mapping(row, "manifest work item") for row in _list(manifest.get("work_items"), "manifest work items")]
+    items = [
+        _mapping(row, "manifest work item")
+        for row in _list(manifest.get("work_items"), "manifest work items")
+    ]
     if len(items) != 2_220:
         raise BSimQueueError("BSim manifest must contain exactly 2,220 work items")
     cells = [_fresh_item_cell(item, relative_manifest, manifest_sha) for item in items]
@@ -268,7 +310,10 @@ def resolve_bsim_plan(
         raise BSimQueueError(f"BSim resolved cells are not 222 per library: {counts}")
 
     chunks = _mapping(manifest.get("chunks"), "manifest chunks")
-    production = [_mapping(row, "production chunk") for row in _list(chunks.get("production_chunks"), "production chunks")]
+    production = [
+        _mapping(row, "production chunk")
+        for row in _list(chunks.get("production_chunks"), "production chunks")
+    ]
     if (
         len(production) != 10
         or tuple(row.get("library_id") for row in production) != LIBRARY_ORDER
@@ -424,7 +469,9 @@ def preflight_bsim_cell(
     ):
         raise BSimQueueError("queued BSim cell differs from preflight authority")
     seal = _inside(root, bsim.get("cell_seal"), "cell source seal", file=True)
-    if _sha256(seal) != _digest(bsim.get("cell_seal_sha256"), "cell source seal digest"):
+    if _sha256(seal) != _digest(
+        bsim.get("cell_seal_sha256"), "cell source seal digest"
+    ):
         raise BSimQueueError("queued BSim source-cell seal changed")
     expected_inventory = _mapping(
         bsim.get("sealed_object_inventory"), "cell object inventory"

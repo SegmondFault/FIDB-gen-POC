@@ -576,6 +576,9 @@ def _dispatch_identity(project_root: Path, plan: Mapping[str, Any]) -> dict[str,
 
 def _execution_paths(plan: Mapping[str, Any]) -> dict[str, str]:
     outputs = _require_mapping(plan.get("outputs"), "outputs")
+    campaign_id = plan.get("id")
+    if not isinstance(campaign_id, str) or not campaign_id:
+        raise C10PlanError("C10 plan lacks an ID")
     coordinator_database = outputs.get("coordinator_database")
     if coordinator_database is not None:
         if PurePosixPath(str(coordinator_database)).name != "coordinator.sqlite3":
@@ -604,6 +607,8 @@ def _execution_paths(plan: Mapping[str, Any]) -> dict[str, str]:
     runtime_path = PurePosixPath(runtime)
     if runtime_path.is_absolute() or ".." in runtime_path.parts:
         raise C10PlanError("C10 runtime root must be project-relative and safe")
+    if runtime_path.name != campaign_id:
+        raise C10PlanError("C10 runtime root basename must equal the campaign ID")
     for key, value in expected.items():
         if not isinstance(value, str) or not value:
             raise C10PlanError(f"C10 outputs.{key} is unavailable")
@@ -1224,12 +1229,12 @@ def build_manifest(
     if not isinstance(plan.get("id"), str) or not plan["id"]:
         raise C10PlanError("C10 plan lacks an ID")
 
+    execution_paths = _execution_paths(plan)
     sources, sources_by_id, source_authority = _source_rows(project_root, plan)
     sealed_inputs = _sealed_input_specification(plan)
     receipt, source_population = _load_safeguard(project_root, plan)
     bridge_by_source_id, bridge_identity = _load_bridge(project_root, plan)
     dispatch_identity = _dispatch_identity(project_root, plan)
-    execution_paths = _execution_paths(plan)
     artifacts = [
         dict(_require_mapping(row, "safeguard artifact"))
         for row in receipt["artifacts"]
@@ -1483,6 +1488,20 @@ def render_disarmed_queue(
         raise C10PlanError("C10 manifest output is outside the project") from error
     if manifest.get("state") != "materialized-disarmed":
         raise C10PlanError("C10 queue requires a materialized-disarmed manifest")
+    campaign_id = manifest.get("campaign_id")
+    if not isinstance(campaign_id, str) or not campaign_id:
+        raise C10PlanError("C10 queue manifest lacks a campaign ID")
+    execution = _require_mapping(manifest.get("execution"), "manifest execution")
+    for key in ("campaign_root", "output_root"):
+        value = execution.get(key)
+        if (
+            not isinstance(value, str)
+            or not value
+            or PurePosixPath(value).name != campaign_id
+        ):
+            raise C10PlanError(
+                f"C10 manifest execution {key} differs from the campaign ID"
+            )
     libraries = _require_list(manifest.get("libraries"), "manifest libraries")
     library_ids = [
         str(_require_mapping(row, "manifest library").get("library_id"))
@@ -1513,7 +1532,7 @@ def render_disarmed_queue(
     lines = [
         "# Generated disarmed authority; admission is always an explicit operator action.",
         'schema_version = "fidb-queue/v1"',
-        'name = "c10-bsim-fresh-sealed-generation-v1"',
+        f"name = {json.dumps(campaign_id)}",
         "",
         "[queue]",
         "armed = false",

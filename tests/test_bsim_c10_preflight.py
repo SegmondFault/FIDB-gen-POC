@@ -13,6 +13,8 @@ from fidb_poc.bsim_c10_preflight import (
     C10PreflightError,
     _connect_sqlite_read_only,
     _fid_status_from_connection,
+    _generation_intent,
+    _repository_builders,
     _stable_sqlite_status,
     read_fid_queue_status,
     run_preflight,
@@ -224,6 +226,75 @@ class C10PreflightTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_generation_intent_comes_from_digest_bound_plan(self) -> None:
+        successor = self.root / "bsim/successor.intent.toml"
+        successor.write_text("successor intent\n", encoding="utf-8")
+        plan = {
+            "generation": {
+                "intent": successor.relative_to(self.root).as_posix(),
+                "intent_sha256": sha256_file(successor),
+            }
+        }
+
+        self.assertEqual(successor, _generation_intent(self.root, plan))
+
+        plan["generation"]["intent_sha256"] = "0" * 64
+        with self.assertRaisesRegex(C10PreflightError, "intent digest changed"):
+            _generation_intent(self.root, plan)
+
+    def test_repository_builders_load_exact_reviewed_files_lazily(self) -> None:
+        project_root = Path(__file__).resolve().parents[1]
+        authority_path = project_root / "scripts/materialize_bsim_c10_authority.py"
+        planner_path = project_root / "scripts/plan_bsim_c10.py"
+        plan = {
+            "execution": {
+                "authority_generator": authority_path.relative_to(
+                    project_root
+                ).as_posix(),
+                "authority_generator_sha256": sha256_file(authority_path),
+                "work_materializer": planner_path.relative_to(project_root).as_posix(),
+                "work_materializer_sha256": sha256_file(planner_path),
+            }
+        }
+        build_authority, build_manifest, render = _repository_builders(
+            project_root, plan
+        )
+
+        self.assertEqual(
+            authority_path,
+            Path(build_authority.__globals__["__file__"]).resolve(),
+        )
+        self.assertEqual(
+            planner_path, Path(build_manifest.__globals__["__file__"]).resolve()
+        )
+        self.assertEqual(planner_path, Path(render.__globals__["__file__"]).resolve())
+
+        plan["execution"]["work_materializer_sha256"] = "0" * 64
+        with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
+            _repository_builders(project_root, plan)
+
+    def test_repository_builders_verify_every_pin_before_execution(self) -> None:
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        authority = scripts / "materialize_bsim_c10_authority.py"
+        authority.write_text(
+            "raise AssertionError('authority executed before all pins passed')\n",
+            encoding="utf-8",
+        )
+        planner = scripts / "plan_bsim_c10.py"
+        planner.write_text("# planner\n", encoding="utf-8")
+        plan = {
+            "execution": {
+                "authority_generator": authority.relative_to(self.root).as_posix(),
+                "authority_generator_sha256": sha256_file(authority),
+                "work_materializer": planner.relative_to(self.root).as_posix(),
+                "work_materializer_sha256": "0" * 64,
+            }
+        }
+
+        with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
+            _repository_builders(self.root, plan)
+
     @staticmethod
     def _create_c53_ledger(path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -393,12 +464,12 @@ class C10PreflightTests(unittest.TestCase):
     ):
         with (
             patch(
-                "fidb_poc.bsim_c10_preflight.build_authority",
+                "fidb_poc.bsim_c10_preflight._recompute_plan",
                 return_value=self.plan_text,
             ),
             patch(
-                "fidb_poc.bsim_c10_preflight.build_manifest",
-                return_value=self.manifest,
+                "fidb_poc.bsim_c10_preflight._recompute_manifest",
+                return_value=render_manifest(self.manifest),
             ),
             patch("fidb_poc.bsim_c10_preflight.require_git_ignored"),
             patch(
@@ -523,7 +594,7 @@ class C10PreflightTests(unittest.TestCase):
 
     def test_stale_generated_plan_writes_blocked_receipt(self) -> None:
         with patch(
-            "fidb_poc.bsim_c10_preflight.build_authority",
+            "fidb_poc.bsim_c10_preflight._recompute_plan",
             return_value=self.plan_text + "# drift\n",
         ):
             receipt = run_preflight(
@@ -545,10 +616,13 @@ class C10PreflightTests(unittest.TestCase):
         changed = {**self.manifest, "campaign_id": "wrong"}
         with (
             patch(
-                "fidb_poc.bsim_c10_preflight.build_authority",
+                "fidb_poc.bsim_c10_preflight._recompute_plan",
                 return_value=self.plan_text,
             ),
-            patch("fidb_poc.bsim_c10_preflight.build_manifest", return_value=changed),
+            patch(
+                "fidb_poc.bsim_c10_preflight._recompute_manifest",
+                return_value=render_manifest(changed),
+            ),
             patch("fidb_poc.bsim_c10_preflight.require_git_ignored"),
         ):
             receipt = run_preflight(
@@ -762,12 +836,12 @@ class C10PreflightTests(unittest.TestCase):
     def _base_patches(self):
         return (
             patch(
-                "fidb_poc.bsim_c10_preflight.build_authority",
+                "fidb_poc.bsim_c10_preflight._recompute_plan",
                 return_value=self.plan_text,
             ),
             patch(
-                "fidb_poc.bsim_c10_preflight.build_manifest",
-                return_value=self.manifest,
+                "fidb_poc.bsim_c10_preflight._recompute_manifest",
+                return_value=render_manifest(self.manifest),
             ),
             patch("fidb_poc.bsim_c10_preflight.require_git_ignored"),
             patch(
