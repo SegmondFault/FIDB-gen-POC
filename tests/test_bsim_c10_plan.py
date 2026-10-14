@@ -705,30 +705,33 @@ project_creation = "isolated-clean-create"
 class BSimC10FreshAuthorityTests(unittest.TestCase):
     def _reviewed_intent(self, directory: Path) -> Path:
         source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
-        document = tomllib.loads(source)
-        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
+        reviewed = source.replace(
+            'state = "candidate-awaiting-human-review"',
+            f'state = "{REVIEWED_INTENT_STATE}"',
+            1,
+        )
+        self.assertNotEqual(source, reviewed)
         destination = directory / DEFAULT_INTENT.name
-        destination.write_text(source, encoding="utf-8")
+        destination.write_text(reviewed, encoding="utf-8")
         return destination
 
-    def test_v6_intent_records_explicit_human_review_before_materialization(
+    def test_v7_intent_requires_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
         document = tomllib.loads(intent.read_text(encoding="utf-8"))
-        self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
-        self.assertEqual(
-            CURRENT_CAMPAIGN_ID, tomllib.loads(build_authority(intent))["id"]
-        )
+        self.assertEqual("candidate-awaiting-human-review", document["state"])
+        with self.assertRaisesRegex(ValueError, "not human-reviewed"):
+            build_authority(intent)
 
-    def test_v6_default_paths_share_one_campaign_identity(self) -> None:
+    def test_v7_default_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
         outputs = intent["outputs"]
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v6.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v7.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))

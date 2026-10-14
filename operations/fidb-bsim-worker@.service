@@ -2,8 +2,8 @@
 Description=FIDB sealed-object BSim worker %i
 Documentation=file://%h/Projects/circl/FIDB-POC-unified/docs/operations/agent-runbook.md
 ConditionFileIsExecutable=%h/Projects/circl/FIDB-POC-unified/.venv/bin/fidb-poc
-ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v6.queue.toml
-ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v6.armed.queue.toml
+ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v7.queue.toml
+ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v7.armed.queue.toml
 
 [Service]
 Type=simple

@@ -1647,21 +1647,21 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its candidate create-only input is
-`bsim/backfill-c10-fresh-v6.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v7.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v6 plan, a
+`user-approved-awaiting-gates` state and must reproduce a v7 plan, a
 2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
 Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
-`backfill-c10-fresh-v5.intent.toml` identities and any generated artifacts
+`backfill-c10-fresh-v6.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
-particular, the failed v4 and v5 qualifications remain historical and keep
+particular, the failed v4, v5 and v6 qualifications remain historical and keep
 their original execution/capture pins.  Never overwrite or silently reuse any
-of those names; the successor uses v6 paths so create-only generation can prove that no stale
-plan, queue, runtime or receipt evidence was replaced.  Earlier generated
+of those names; the successor uses v7 paths so create-only generation can prove
+that no stale plan, queue, runtime or receipt evidence was replaced.  Earlier generated
 queues that carried a stale hard-coded campaign name are not coherent
 successor authorities.
 
@@ -1692,7 +1692,10 @@ complete `fidb-bsim-cell-seal/v1`.  A subprocess exit code is never enough.
 Preserve Ghidra's executable MD5 compatibility key but independently bind every
 input, Program, receipt and output with SHA-256.
 
-The v6 authority distinguishes `vectorized`, `partial-vectorized` and clean
+The v6 authority failed after recording valid partial evidence because its
+fresh-object entrypoint still enforced the superseded complete-only status
+check.  Preserve that runtime and logs.  The v7 authority binds the corrected
+entrypoint and distinguishes `vectorized`, `partial-vectorized` and clean
 `zero-signature` Programs.  It may admit a partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,
 H2 preserves the same omission identity, unexplained errors and vector-hash
