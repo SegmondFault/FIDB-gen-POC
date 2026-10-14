@@ -252,10 +252,38 @@ def _work_items(
             or item.get("workload_stratum_id") != chunk.get("workload_stratum_id")
         ):
             raise ValueError("chunk contains mixed library/version/stratum work")
-        snapshot = _mapping(item.get("project_tree_snapshot"), "project tree snapshot")
-        if snapshot.get("schema_version") != "fidb-bsim-project-tree-sha256/v1":
-            raise ValueError("work item has an unsupported project-tree snapshot")
-        _sha(snapshot.get("sha256"), "project-tree digest")
+        if item.get("capture_input_mode") == "fresh-sealed-object-import":
+            _string(item.get("cell_seal"), "fresh work-item cell seal")
+            _sha(item.get("cell_seal_sha256"), "fresh work-item cell-seal digest")
+            inventory = _mapping(
+                item.get("sealed_object_inventory"),
+                "fresh work-item sealed-object inventory",
+            )
+            if (
+                inventory.get("schema_version")
+                != "fidb-bsim-sealed-object-inventory/v1"
+            ):
+                raise ValueError("fresh work item has an invalid sealed inventory")
+            _sha(inventory.get("inventory_sha256"), "sealed-object inventory digest")
+            object_count = _positive_int(
+                inventory.get("object_count"), "sealed-object count"
+            )
+            _positive_int(inventory.get("object_bytes"), "sealed-object bytes")
+            if (
+                object_count != item.get("program_count")
+                or object_count != item.get("sealed_object_count")
+                or inventory.get("object_bytes") != item.get("sealed_object_bytes")
+                or len(_list(inventory.get("objects"), "sealed objects"))
+                != object_count
+            ):
+                raise ValueError("fresh work-item object counts disagree")
+        else:
+            snapshot = _mapping(
+                item.get("project_tree_snapshot"), "project tree snapshot"
+            )
+            if snapshot.get("schema_version") != "fidb-bsim-project-tree-sha256/v1":
+                raise ValueError("work item has an unsupported project-tree snapshot")
+            _sha(snapshot.get("sha256"), "project-tree digest")
         selected[source_id] = item
     return selected
 
@@ -576,6 +604,63 @@ def load_context(
 def capture_command(
     context: RunnerContext, item: Mapping[str, Any], output: Path
 ) -> list[str]:
+    if item.get("capture_input_mode") == "fresh-sealed-object-import":
+        inventory = _mapping(
+            item.get("sealed_object_inventory"), "sealed-object inventory"
+        )
+        command = [
+            sys.executable,
+            str(context.capture_driver),
+            str(
+                _inside(
+                    context.project_root,
+                    item.get("cell_seal"),
+                    "cell seal",
+                    file=True,
+                )
+            ),
+            str(output),
+            "--plan",
+            str(context.plan_path),
+            "--timeout-seconds",
+            str(context.capture_timeout_seconds),
+            "--expected-inventory-sha256",
+            _sha(inventory.get("inventory_sha256"), "inventory digest"),
+            "--expected-object-count",
+            str(_positive_int(inventory.get("object_count"), "object count")),
+            "--expected-object-bytes",
+            str(_positive_int(inventory.get("object_bytes"), "object bytes")),
+            "--project-name",
+            "fresh_" + hashlib.sha256(item["source_cell_id"].encode()).hexdigest()[:16],
+            "--h2-round-trip",
+        ]
+        comparison = item.get("comparison_project")
+        if isinstance(comparison, dict) and comparison.get("available") is True:
+            snapshot = _mapping(
+                comparison.get("project_tree_snapshot"),
+                "retained comparison project tree",
+            )
+            command.extend(
+                [
+                    "--retained-project-parent",
+                    str(
+                        _inside(
+                            context.project_root,
+                            comparison.get("source_project_parent"),
+                            "retained comparison project parent",
+                        )
+                    ),
+                    "--retained-project-name",
+                    _string(
+                        comparison.get("project_name"),
+                        "retained comparison project name",
+                    ),
+                    "--expected-retained-project-tree-sha256",
+                    _sha(snapshot.get("sha256"), "retained project-tree digest"),
+                ]
+            )
+        return command
+
     command = [
         sys.executable,
         str(context.capture_driver),
@@ -658,11 +743,27 @@ def validate_capture_result(
         "cell_seal_sha256"
     ):
         raise ValueError("capture cell-seal digest differs from the manifest")
-    source_project = _mapping(result.get("source"), "capture source project")
-    expected_tree = _mapping(item.get("project_tree_snapshot"), "manifest project tree")
-    for key in ("project_tree", "project_tree_final"):
-        if _mapping(source_project.get(key), f"capture {key}") != expected_tree:
-            raise ValueError(f"capture source {key} differs from the manifest")
+    fresh_capture = item.get("capture_input_mode") == "fresh-sealed-object-import"
+    if fresh_capture:
+        if result.get("capture_method") != "fresh-sealed-object-import/v1":
+            raise ValueError("capture result used the wrong fresh-input method")
+        expected_inventory = _mapping(
+            item.get("sealed_object_inventory"), "manifest sealed-object inventory"
+        )
+        observed_inventory = _mapping(
+            result.get("sealed_objects"), "capture sealed-object inventory"
+        )
+        for key in ("inventory_sha256", "object_count", "object_bytes"):
+            if observed_inventory.get(key) != expected_inventory.get(key):
+                raise ValueError(f"capture sealed-object binding differs: {key}")
+    else:
+        source_project = _mapping(result.get("source"), "capture source project")
+        expected_tree = _mapping(
+            item.get("project_tree_snapshot"), "manifest project tree"
+        )
+        for key in ("project_tree", "project_tree_final"):
+            if _mapping(source_project.get(key), f"capture {key}") != expected_tree:
+                raise ValueError(f"capture source {key} differs from the manifest")
 
     normalized = _mapping(result.get("normalized"), "capture normalized evidence")
     semantic_sha = _sha(normalized.get("semantic_sha256"), "capture semantic digest")
@@ -702,7 +803,7 @@ def validate_capture_result(
         expected_path=output / "evidence/capture-pass-before-cleanup.json",
     )
     h2 = result.get("h2_round_trip")
-    if context.chunk["kind"] == "canary":
+    if context.chunk["kind"] == "canary" or fresh_capture:
         h2 = _mapping(h2, "canary H2 round trip")
         if (
             h2.get("status") != "pass"

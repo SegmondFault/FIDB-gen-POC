@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -61,6 +62,50 @@ class BsimC10RunnerTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
+
+    def test_fresh_canary_command_uses_sealed_objects_without_retained_project(
+        self,
+    ) -> None:
+        seal = self.root / "attempt/artifacts/cell-seal.json"
+        seal.parent.mkdir(parents=True, exist_ok=True)
+        seal.write_text("{}\n", encoding="utf-8")
+        capture_driver = self.root / "scripts/capture_bsim_objects.py"
+        capture_driver.parent.mkdir(parents=True, exist_ok=True)
+        capture_driver.write_text("# capture\n", encoding="utf-8")
+        plan = self.root / "bsim/plan.toml"
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text("plan\n", encoding="utf-8")
+        item = {
+            "source_cell_id": "job-" + "a" * 64 + "/attempt-1",
+            "capture_input_mode": "fresh-sealed-object-import",
+            "cell_seal": seal.relative_to(self.root).as_posix(),
+            "sealed_object_inventory": {
+                "inventory_sha256": "b" * 64,
+                "object_count": 3,
+                "object_bytes": 1234,
+            },
+            "comparison_project": {
+                "available": False,
+                "role": "comparison-only-out-of-band-qualification",
+            },
+        }
+        context = SimpleNamespace(
+            project_root=self.root,
+            capture_driver=capture_driver,
+            plan_path=plan,
+            capture_timeout_seconds=3600,
+            chunk={"kind": "canary"},
+            prune_work_after_pass=False,
+        )
+
+        command = runner.capture_command(context, item, self.root / "output")
+
+        self.assertEqual(str(seal), command[2])
+        self.assertIn("--expected-inventory-sha256", command)
+        self.assertIn("--expected-object-count", command)
+        self.assertIn("--expected-object-bytes", command)
+        self.assertIn("--h2-round-trip", command)
+        self.assertNotIn("--retained-project-parent", command)
 
     @staticmethod
     def _write_json(path: Path, value: object) -> None:
