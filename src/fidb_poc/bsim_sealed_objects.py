@@ -15,7 +15,6 @@ import shutil
 import stat
 from typing import Any, Mapping, Sequence
 
-
 INVENTORY_SCHEMA = "fidb-bsim-sealed-object-inventory/v1"
 STAGED_INVENTORY_SCHEMA = "fidb-bsim-staged-object-inventory/v1"
 PROGRAM_MAPPING_SCHEMA = "fidb-bsim-fresh-program-mapping/v1"
@@ -73,7 +72,9 @@ def _safe_relative(value: object, label: str) -> PurePosixPath:
     if "\\" in value or "\x00" in value:
         raise SealedObjectError(f"{label} is not a portable relative path")
     relative = PurePosixPath(value)
-    if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+    if relative.is_absolute() or any(
+        part in {"", ".", ".."} for part in relative.parts
+    ):
         raise SealedObjectError(f"{label} is not a safe relative path")
     return relative
 
@@ -117,7 +118,9 @@ def load_sealed_object_inventory(
     except ValueError as error:
         raise SealedObjectError("cell seal is outside the project root") from error
     if seal_path.parent.name != "artifacts":
-        raise SealedObjectError("cell seal is not in a sealed attempt artifacts directory")
+        raise SealedObjectError(
+            "cell seal is not in a sealed attempt artifacts directory"
+        )
     attempt_root = seal_path.parent.parent.resolve()
     try:
         attempt_relative = attempt_root.relative_to(root).as_posix()
@@ -134,7 +137,11 @@ def load_sealed_object_inventory(
     if evidence.get("analysis_artifact_kind") != "archive_members":
         raise SealedObjectError("cell seal does not identify archive-member objects")
     object_count = evidence.get("object_count")
-    if isinstance(object_count, bool) or not isinstance(object_count, int) or object_count < 1:
+    if (
+        isinstance(object_count, bool)
+        or not isinstance(object_count, int)
+        or object_count < 1
+    ):
         raise SealedObjectError("cell-seal object_count must be positive")
     if counts.get("programs") != object_count:
         raise SealedObjectError("sealed Program and object counts differ")
@@ -150,7 +157,9 @@ def load_sealed_object_inventory(
         or any(not value for value in path_values)
         or any(not value for value in hash_values)
     ):
-        raise SealedObjectError("sealed object path/hash cardinality differs from object_count")
+        raise SealedObjectError(
+            "sealed object path/hash cardinality differs from object_count"
+        )
     if len(set(path_values)) != len(path_values):
         raise SealedObjectError("cell seal repeats an object path")
 
@@ -197,6 +206,7 @@ def load_sealed_object_inventory(
         ),
     }
 
+
 def stage_sealed_objects(
     inventory: Mapping[str, Any],
     project_root: str | Path,
@@ -216,12 +226,18 @@ def stage_sealed_objects(
         for raw in inventory.get("objects", []):
             row = dict(_mapping(raw, "sealed object"))
             position = row.get("position")
-            if isinstance(position, bool) or not isinstance(position, int) or position < 1:
+            if (
+                isinstance(position, bool)
+                or not isinstance(position, int)
+                or position < 1
+            ):
                 raise SealedObjectError("sealed object has an invalid position")
             source_relative = _safe_relative(
                 row.get("project_relative_path"), f"sealed object {position} source"
             )
-            source = _regular_beneath(root, source_relative, f"sealed object {position}")
+            source = _regular_beneath(
+                root, source_relative, f"sealed object {position}"
+            )
             before = source.stat()
             expected = _sha(row.get("sha256"), f"sealed object {position} SHA-256")
             name = row.get("import_name")
@@ -233,12 +249,24 @@ def stage_sealed_objects(
                 output_stream.flush()
                 os.fsync(output_stream.fileno())
             after = source.stat()
-            identity_fields = ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
-            if any(getattr(before, key) != getattr(after, key) for key in identity_fields):
-                raise SealedObjectError(f"sealed object {position} changed while copied")
+            identity_fields = (
+                "st_dev",
+                "st_ino",
+                "st_size",
+                "st_mtime_ns",
+                "st_ctime_ns",
+            )
+            if any(
+                getattr(before, key) != getattr(after, key) for key in identity_fields
+            ):
+                raise SealedObjectError(
+                    f"sealed object {position} changed while copied"
+                )
             observed = _sha256(target)
             if observed != expected or target.stat().st_size != row.get("bytes"):
-                raise SealedObjectError(f"staged object {position} differs from its seal")
+                raise SealedObjectError(
+                    f"staged object {position} differs from its seal"
+                )
             staged.append(
                 {
                     "position": position,
@@ -299,7 +327,9 @@ def reconcile_fresh_programs(
             raise SealedObjectError("fresh Program has no name")
         by_name.setdefault(name, []).append(program)
     expected_names = {str(row["import_name"]) for row in expected_rows}
-    if set(by_name) != expected_names or any(len(rows) != 1 for rows in by_name.values()):
+    if set(by_name) != expected_names or any(
+        len(rows) != 1 for rows in by_name.values()
+    ):
         raise SealedObjectError("fresh Program mapping is missing, extra, or ambiguous")
     mappings = []
     for row in expected_rows:
