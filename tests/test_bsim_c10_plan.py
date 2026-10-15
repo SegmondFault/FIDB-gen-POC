@@ -13,6 +13,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from fidb_poc.bsim_evidence import project_tree_snapshot
+from fidb_poc.bsim_c10_preflight import verify_plan_pins
 from fidb_poc.bsim_queue_cli import (
     DEFAULT_QUEUE as CLI_DEFAULT_QUEUE,
     DEFAULT_STATE as CLI_DEFAULT_STATE,
@@ -233,7 +234,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v12.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v13.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -585,7 +586,7 @@ max_workers = 1
 require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
-systemd_unit = "fidb-bsim-typed-canary-v12.service"
+systemd_unit = "fidb-bsim-typed-canary-v13.service"
 
 """
         fresh_text = (
@@ -982,7 +983,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v12_intent_records_explicit_human_review_before_materialization(
+    def test_v13_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -993,7 +994,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v12_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v13_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1010,7 +1011,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v12_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v13_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1018,9 +1019,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v12.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v13.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v12.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v13.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1114,6 +1115,14 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         )
         self.assertEqual("src/fidb_poc/bsim_runtime.py", execution["runtime_module"])
         self.assertEqual(64, len(execution["runtime_module_sha256"]))
+        self.assertEqual(
+            "scripts/build_bsim_capture_catalogue.py",
+            execution["catalogue_builder"],
+        )
+        self.assertEqual(
+            sha256_file(REPOSITORY_ROOT / execution["catalogue_builder"]),
+            execution["catalogue_builder_sha256"],
+        )
         for legacy_key in (
             "work_ledger_schema",
             "work_runner",
@@ -1125,7 +1134,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v12.py",
+            "scripts/supervise_bsim_c10_v13.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
@@ -1190,6 +1199,19 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             authority["profile"]["bsim_jar_sha256"],
         )
         profile = authority["profile"]
+        profile_aliases = {
+            "semantic_normalizer_sha256": "evidence_module_sha256",
+            "inventory_reconciler_sha256": "evidence_module_sha256",
+            "program_inventory_exporter_sha256": ("program_inventory_exporter_sha256"),
+            "capture_driver_sha256": "capture_driver_sha256",
+            "catalogue_builder_sha256": "catalogue_builder_sha256",
+            "sealed_import_driver_sha256": "sealed_import_driver_sha256",
+            "sealed_object_module_sha256": "sealed_object_module_sha256",
+            "capture_verifier_sha256": "capture_verifier_sha256",
+        }
+        for profile_key, execution_key in profile_aliases.items():
+            with self.subTest(profile_key=profile_key):
+                self.assertEqual(profile[profile_key], execution[execution_key])
         self.assertEqual("/opt/ghidra", profile["ghidra_execution_root"])
         self.assertEqual(
             "fidb-ghidra-regular-file-sha256sum-manifest/v1",
@@ -1270,6 +1292,17 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(64, len(execution["collision_index_module_sha256"]))
         self.assertEqual(64, len(execution["worker_service_template_sha256"]))
         self.assertEqual(64, len(execution["worker_environment_template_sha256"]))
+
+    def test_rendered_successor_authority_closes_every_file_digest_pin(self) -> None:
+        temporary = tempfile.TemporaryDirectory(dir=REPOSITORY_ROOT)
+        self.addCleanup(temporary.cleanup)
+        rendered = self._render_provisional_fixture(
+            self._reviewed_intent(Path(temporary.name))
+        )
+
+        result = verify_plan_pins(REPOSITORY_ROOT, tomllib.loads(rendered))
+
+        self.assertEqual(101, result["binding_count"])
 
 
 if __name__ == "__main__":

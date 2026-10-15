@@ -10,12 +10,20 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v11.intent.toml`.  After explicit human review it
-materializes a disarmed plan, the exact manifest, the disarmed queue and its
-immutable armed successor queue.  The v11 namespace is deliberately
-separate: v1-v10 plans, queues,
-runtimes, receipts and qualification evidence remain historical and must never
-be overwritten or treated as v11 authority.  The v6 qualification is preserved
+`bsim/backfill-c10-fresh-v13.intent.toml`.  After explicit human review it
+materializes a disarmed plan, the exact manifest, the disarmed queue, its
+immutable armed successor queue and the isolated typed-canary queue.  The v13
+plan binds the clean source commit that generated it, so every source and
+intent commit must precede closed-set generation and no generated member may
+be committed afterward.  Any later commit invalidates that authority and
+requires a new successor generation rather than an overwrite.  The v13
+namespace is deliberately separate: v1-v12 plans, queues, runtimes, receipts
+and qualification evidence remain historical and must never be overwritten or
+treated as v13 authority.  V11 was materialized but never qualified or
+executed.  V12 added the sealed runtime and typed path, but its inherited
+catalogue-builder pin did not match the reviewed implementation; its closed set
+was therefore preserved without initializing either ledger.  The v6
+qualification is preserved
 as a failed historical generation: its fresh-object entrypoint stopped at an
 obsolete complete-only status check after recording one bounded explicit
 omission.  The v7 OpenSSL capture passed generator, reconciliation, H2 and
@@ -28,10 +36,11 @@ executable-MD5 identities.  The v9 wrapper derived that canonical denominator
 from the separately verified Program mapping while retaining all 43 occurrence
 bindings, then qualified nine strata before an operator-requested pause during
 GMP H2 verification.  V10 subsequently passed all ten exact qualification
-strata without arming production.  The v11 successor uses a new create-only
-runtime and keeps that scientific contract while pinning the guarded
-production, recovery and multi-worker-drain implementation; no v10 receipt or
-runtime output is reused as v11 qualification.
+strata without arming production.  The v13 successor uses a new create-only
+namespace and keeps that scientific contract while pinning the corrected
+complete file-alias closure, guarded production, recovery and multi-worker-drain
+implementation.  No earlier receipt or runtime output is reused as v13
+qualification.
 
 The sole source authority for this successor is each selected FID cell seal's
 exact ordered object inventory and the independently rechecked SHA-256 of every

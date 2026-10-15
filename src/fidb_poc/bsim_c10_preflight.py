@@ -596,7 +596,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v13.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -697,6 +697,15 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
                 "python_project_source_manifest_object_key",
                 "python_project_source_manifest_sha256",
             ),
+            (
+                "source_revision_executable",
+                "source_revision_executable_sha256",
+            ),
+            (
+                "hardware_sensors_executable",
+                "hardware_sensors_executable_sha256",
+            ),
+            ("systemctl_executable", "systemctl_executable_sha256"),
             ("zstd_executable", "zstd_executable_sha256"),
         ):
             add("profile", path_key, digest_key)
@@ -743,7 +752,7 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
         "sealed_import_driver_sha256": execution.get("sealed_import_driver"),
         "sealed_object_module_sha256": execution.get("sealed_object_module"),
         "capture_verifier_sha256": execution.get("capture_verifier"),
-        "catalogue_builder_sha256": "scripts/build_bsim_capture_catalogue.py",
+        "catalogue_builder_sha256": execution.get("catalogue_builder"),
     }
     for digest_key, path in profile_aliases.items():
         add(
@@ -1584,7 +1593,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v12"
+        or document.get("worker_id") != "typed-canary-v13"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(cgroup_path, str)
@@ -1648,7 +1657,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v12.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v13.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -2209,7 +2218,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v12"
+        or attempt.get("worker_id") != "typed-canary-v13"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")

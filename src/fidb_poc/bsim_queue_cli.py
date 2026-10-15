@@ -102,12 +102,12 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v12.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v13.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v12.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v12.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v13.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v13.armed.queue.toml")
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -121,7 +121,7 @@ PRODUCTION_EXECUTION_ENABLED = True
 PRODUCTION_EXECUTION_BLOCKER = None
 RECOVERY_MUTATIONS_ENABLED = False
 RECOVERY_MUTATIONS_BLOCKER = (
-    "BSim v12 database recovery mutations require a reviewed recovery authority; "
+    "BSim v13 database recovery mutations require a reviewed recovery authority; "
     "use /usr/bin/systemctl --user stop for emergency process stop only"
 )
 _PRODUCTION_FORWARD_COMMANDS = frozenset(
@@ -133,7 +133,7 @@ _PRODUCTION_FORWARD_COMMANDS = frozenset(
         "requeue-interrupted-set",
     }
 )
-_V12_SEALED_ENTRY_COMMANDS = frozenset(
+_V13_SEALED_ENTRY_COMMANDS = frozenset(
     {
         "sync",
         "arm",
@@ -144,7 +144,7 @@ _V12_SEALED_ENTRY_COMMANDS = frozenset(
         "typed-canary",
     }
 )
-_V12_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
+_V13_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
     {
         "pause",
         "resume",
@@ -170,7 +170,7 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v12.service"),
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v13.service"),
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "runtime_module": "src/fidb_poc/bsim_runtime.py",
@@ -1525,7 +1525,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v12.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v13.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -4475,7 +4475,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v12",
+        "typed-canary-v13",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -4557,13 +4557,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v12",
+            worker_id="typed-canary-v13",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v12",
+                "typed-canary-v13",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -4663,7 +4663,7 @@ def _same_authority_path(candidate: Path, expected: Path) -> bool:
         return False
 
 
-def _targets_v12_authority(arguments: argparse.Namespace, root: Path) -> bool:
+def _targets_v13_authority(arguments: argparse.Namespace, root: Path) -> bool:
     queue = getattr(arguments, "queue", None)
     if isinstance(queue, Path):
         candidate = queue if queue.is_absolute() else root / queue
@@ -4682,18 +4682,18 @@ def _targets_v12_authority(arguments: argparse.Namespace, root: Path) -> bool:
     return False
 
 
-def _require_v12_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Reject ambient-console access before any v12 coordinator/state access."""
+def _require_v13_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Reject ambient-console access before any v13 coordinator/state access."""
 
-    if arguments.command in _V12_DISABLED_DB_RECOVERY_COMMANDS:
+    if arguments.command in _V13_DISABLED_DB_RECOVERY_COMMANDS:
         raise BSimQueueCliError(
-            "v12 database recovery mutations are disabled; stop worker units with "
+            "v13 database recovery mutations are disabled; stop worker units with "
             "/usr/bin/systemctl --user stop and obtain a reviewed recovery authority"
         )
     root = _project_root(arguments.project_root)
-    if not _targets_v12_authority(arguments, root):
+    if not _targets_v13_authority(arguments, root):
         return
-    if arguments.command not in _V12_SEALED_ENTRY_COMMANDS:
+    if arguments.command not in _V13_SEALED_ENTRY_COMMANDS:
         return
     launcher = (root / "scripts/bsim_isolated_cli.py").resolve()
     main_module = sys.modules.get("__main__")
@@ -4710,7 +4710,7 @@ def _require_v12_sealed_entry(arguments: argparse.Namespace) -> None:
         or sys.pycache_prefix != PYTHON_PYCACHE_PREFIX
     ):
         raise BSimQueueCliError(
-            "v12 control/admission commands require the reviewed isolated BSim launcher"
+            "v13 control/admission commands require the reviewed isolated BSim launcher"
         )
 
 
@@ -4738,7 +4738,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "typed-canary": _typed_canary,
     }
     try:
-        _require_v12_sealed_entry(arguments)
+        _require_v13_sealed_entry(arguments)
         if arguments.command in _PRODUCTION_FORWARD_COMMANDS:
             _require_recovery_mutations_enabled()
         return handlers[arguments.command](arguments)

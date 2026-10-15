@@ -159,7 +159,7 @@ class C10PreflightTests(unittest.TestCase):
             "require_h2_round_trip = true",
             "required_before_production_arm = true",
             "counts_toward_stratum_qualification = false",
-            'systemd_unit = "fidb-bsim-typed-canary-v12.service"',
+            'systemd_unit = "fidb-bsim-typed-canary-v13.service"',
             "",
             "[catalogue]",
             'live_backend = "disabled-portable-signatures-only"',
@@ -333,7 +333,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
             _repository_builders(self.root, plan)
 
-    def test_v12_plan_contract_requires_sealed_runtime_boundary(self) -> None:
+    def test_v13_plan_contract_requires_sealed_runtime_boundary(self) -> None:
         plan = tomllib.loads(self.plan_text)
         plan["profile"] = {
             "source_git_commit": "a" * 40,
@@ -381,7 +381,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
-    def test_v12_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
+    def test_v13_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
         pins = self.root / "pins"
         pins.mkdir()
         common = pins / "common.bin"
@@ -464,6 +464,12 @@ class C10PreflightTests(unittest.TestCase):
                 "python_site_packages_manifest_sha256": common_sha256,
                 "python_project_source_manifest_object_key": relative_common,
                 "python_project_source_manifest_sha256": common_sha256,
+                "source_revision_executable": relative_common,
+                "source_revision_executable_sha256": common_sha256,
+                "hardware_sensors_executable": relative_common,
+                "hardware_sensors_executable_sha256": common_sha256,
+                "systemctl_executable": relative_common,
+                "systemctl_executable_sha256": common_sha256,
                 "native_runtime_libraries": [
                     {
                         "role": role,
@@ -490,6 +496,7 @@ class C10PreflightTests(unittest.TestCase):
                     "evidence_module",
                     "program_inventory_exporter",
                     "capture_driver",
+                    "catalogue_builder",
                     "sealed_import_driver",
                     "sealed_object_module",
                     "capture_verifier",
@@ -502,8 +509,13 @@ class C10PreflightTests(unittest.TestCase):
                 "database_generation_schema_sha256": common_sha256,
             },
         }
+        plan["execution"]["catalogue_builder"] = catalogue_builder.relative_to(
+            self.root
+        ).as_posix()
         for key in tuple(plan["execution"]):
-            plan["execution"][f"{key}_sha256"] = common_sha256
+            plan["execution"][f"{key}_sha256"] = sha256_file(
+                self.root / plan["execution"][key]
+            )
 
         result = verify_plan_pins(self.root, plan)
 
@@ -518,10 +530,40 @@ class C10PreflightTests(unittest.TestCase):
                 "profile.python_stdlib_manifest_sha256",
                 "profile.python_site_packages_manifest_sha256",
                 "profile.python_project_source_manifest_sha256",
+                "profile.source_revision_executable_sha256",
+                "profile.hardware_sensors_executable_sha256",
+                "profile.systemctl_executable_sha256",
                 "profile.native_runtime_libraries[0]",
                 "profile.zstd_executable_sha256",
+                "profile.catalogue_builder_sha256",
+                "execution.catalogue_builder_sha256",
             }.issubset(binding_names)
         )
+        for digest_key in (
+            "exporter_sha256",
+            "semantic_normalizer_sha256",
+            "inventory_reconciler_sha256",
+            "program_inventory_exporter_sha256",
+            "capture_driver_sha256",
+            "catalogue_builder_sha256",
+            "sealed_import_driver_sha256",
+            "sealed_object_module_sha256",
+            "capture_verifier_sha256",
+            "source_revision_executable_sha256",
+            "hardware_sensors_executable_sha256",
+            "systemctl_executable_sha256",
+        ):
+            with self.subTest(digest_key=digest_key):
+                original_digest = plan["profile"][digest_key]
+                plan["profile"][digest_key] = "0" * 64
+                try:
+                    with self.assertRaisesRegex(
+                        C10PreflightError,
+                        rf"profile\.{digest_key}",
+                    ):
+                        verify_plan_pins(self.root, plan)
+                finally:
+                    plan["profile"][digest_key] = original_digest
         execution_manifest.write_bytes(b"manifest drift\n")
         with self.assertRaisesRegex(
             C10PreflightError,
@@ -529,7 +571,7 @@ class C10PreflightTests(unittest.TestCase):
         ):
             verify_plan_pins(self.root, plan)
 
-    def test_v12_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
+    def test_v13_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
         execution_root = self.root / "opt/ghidra"
         execution_root.mkdir(parents=True)
         expected = "a" * 64
@@ -1187,13 +1229,13 @@ class TypedCanaryVerificationTests(unittest.TestCase):
     def _write_typed_canary_fixture(self) -> dict[str, object]:
         typed_root = self.root / "var/fidb-bsim/c10-test/typed-canary"
         typed_root.mkdir(parents=True)
-        queue_path = self.root / "bsim/backfill-c10-fresh-v12.typed-canary.queue.toml"
+        queue_path = self.root / "bsim/backfill-c10-fresh-v13.typed-canary.queue.toml"
         queue_path.parent.mkdir(parents=True)
-        plan_path = self.root / "bsim/backfill-c10-fresh-v12.toml"
+        plan_path = self.root / "bsim/backfill-c10-fresh-v13.toml"
         manifest_path = self.root / "var/fidb-bsim/c10-test/materialized-plan.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        service_source = self.root / "operations/fidb-bsim-typed-canary-v12.service"
-        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v12.service"
+        service_source = self.root / "operations/fidb-bsim-typed-canary-v13.service"
+        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v13.service"
         source_seal = self.root / "source/cell-seal.json"
         for path in (service_source, installed_service, source_seal):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1214,7 +1256,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
-            "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v13.service",
         }
         exact_identity = {
             "library_id": "sqlite",
@@ -1411,7 +1453,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
 
         cgroup_path = (
             "/user.slice/user-1000.slice/user@1000.service/app.slice/"
-            "fidb-bsim-typed-canary-v12.service"
+            "fidb-bsim-typed-canary-v13.service"
         )
         expected_pre = [
             f"/usr/bin/install -d -m 0700 {typed_root / name}"
@@ -1493,7 +1535,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         runtime_document = {
             "schema_version": "fidb-bsim-worker-runtime/v1",
             "status": "pass",
-            "worker_id": "typed-canary-v12",
+            "worker_id": "typed-canary-v13",
             "worker_ordinal": 1,
             "unit": descriptor["systemd_unit"],
             "cgroup_path": cgroup_path,
@@ -1563,7 +1605,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             )
             self.assertIsNotNone(block)
             lease = coordinator.claim(
-                "typed-canary-v12",
+                "typed-canary-v13",
                 pool="bsim-local",
                 workload="bsim",
                 batch_id="typed-canary-sqlite",

@@ -186,7 +186,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
-            "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v13.service",
             "source_cell_id": canaries[1]["source_cell_ids"][0],
             "exact_identity": items[222]["exact_identity"],
             "sealed_object_inventory_sha256": items[222]["sealed_object_inventory"][

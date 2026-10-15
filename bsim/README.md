@@ -4,14 +4,18 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v11.intent.toml`.  The prior `v1`-`v10` intents and generated
+`backfill-c10-fresh-v13.intent.toml`.  The prior `v1`-`v12` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
-must not be overwritten or silently reused.  The current intent is immutable
-review input and never stores leases, attempts or completion state.  The
-supported materializer derives a digest-bound v11 plan, an exact 2,220-cell
-sealed-object manifest, a disarmed ten-library FID coordinator queue, and its
-immutable armed successor queue at new v11 paths.  It refuses the candidate state and accepts
-only the explicit `user-approved-awaiting-gates` review state.  Its
+must not be overwritten or silently reused.  V12 was materialized but never
+initialized, qualified, armed or executed; its inherited catalogue-builder pin
+did not match the current reviewed implementation, so its closed set remains
+preserved as superseded evidence.  The current intent is immutable review input
+and never stores leases, attempts or completion state.  The supported
+materializer derives a digest-bound v13 plan, an exact 2,220-cell sealed-object
+manifest, a disarmed ten-library FID coordinator queue, its immutable armed
+successor queue, and its isolated one-cell typed-canary queue at new v13 paths.
+It refuses the candidate state and accepts only the explicit
+`user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
 seal.  Retained Ghidra projects are optional semantic comparison evidence only.
 The successor uses the shared coordinator state machine and a typed BSim
@@ -28,7 +32,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v11 qualification or authorize execution.
+substitute for the exact v13 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -41,10 +45,14 @@ occurrences; its wrapper incorrectly compared the 35 canonical Programs to all
 43 occurrences.  The v9 successor proved the corrected entrypoint and wrapper
 across nine exact library strata before an operator-requested pause preserved
 the partial GMP attempt.  V10 then qualified all ten exact library strata while
-remaining deliberately disarmed.  The fresh v11 namespace preserves the same
-scientific rules but requires its own ten-canary qualification because it pins
-the production-enabled coordinator, deterministic arm receipt, guarded sync,
-recovery disarm and clean multi-worker drain implementation.  A vectorless
+remaining deliberately disarmed.  V11 introduced the create-only guarded
+coordinator namespace but was never qualified or executed.  V12 added the
+sealed runtime and typed-canary boundary, then was superseded before execution
+by its stale inherited catalogue-builder pin.  The fresh v13 namespace retains
+the same scientific rules and requires its own typed canary plus ten exact
+library qualifications because it pins the production-enabled coordinator,
+deterministic arm receipt, guarded sync, recovery disarm and clean multi-worker
+drain implementation.  A vectorless
 primary function descriptor is an explicit
 function omission, not a vector.  Admission permits at most one such omission
 per asset and at most 100 parts per million of statically eligible functions,
@@ -55,7 +63,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v11.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v13.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -93,5 +101,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v11 command path does not arm the
+production block is admitted.  Enabling the v13 command path does not arm the
 generated queue or admit a library by itself.

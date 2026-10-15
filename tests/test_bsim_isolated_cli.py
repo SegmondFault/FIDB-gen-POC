@@ -13,20 +13,20 @@ import unittest
 from unittest.mock import patch
 
 from scripts import bsim_isolated_cli
-from scripts import bsim_c10_work_v12
-from scripts import supervise_bsim_c10_v12
+from scripts import bsim_c10_work_v13
+from scripts import supervise_bsim_c10_v13
 
 
 class BSimIsolatedCliTests(unittest.TestCase):
-    def test_v12_wrappers_reject_every_scripts_namespace_anchor(self) -> None:
+    def test_v13_wrappers_reject_every_scripts_namespace_anchor(self) -> None:
         cases = (
             (
-                supervise_bsim_c10_v12._require_scripts_namespace_anchor_absent,
-                supervise_bsim_c10_v12.V12SupervisorError,
+                supervise_bsim_c10_v13._require_scripts_namespace_anchor_absent,
+                supervise_bsim_c10_v13.V13SupervisorError,
             ),
             (
-                bsim_c10_work_v12._require_scripts_namespace_anchor_absent,
-                bsim_c10_work_v12.V12RunnerError,
+                bsim_c10_work_v13._require_scripts_namespace_anchor_absent,
+                bsim_c10_work_v13.V13RunnerError,
             ),
         )
         for relative in ("scripts.py", "scripts/__init__.py"):
@@ -43,15 +43,15 @@ class BSimIsolatedCliTests(unittest.TestCase):
                         ):
                             validator(root)
 
-    def test_v12_supervisor_binds_imported_legacy_runner_origin(self) -> None:
+    def test_v13_supervisor_binds_imported_legacy_runner_origin(self) -> None:
         legacy_supervisor = Path("/reviewed/scripts/supervise_bsim_c10.py")
         legacy_runner = Path("/reviewed/scripts/bsim_c10_work.py")
-        v12_runner = Path("/reviewed/scripts/bsim_c10_work_v12.py")
+        v13_runner = Path("/reviewed/scripts/bsim_c10_work_v13.py")
         sealed = {
-            "campaign_supervisor": Path(supervise_bsim_c10_v12.__file__).resolve(),
+            "campaign_supervisor": Path(supervise_bsim_c10_v13.__file__).resolve(),
             "legacy_campaign_supervisor": legacy_supervisor,
             "legacy_work_runner": legacy_runner,
-            "work_runner": v12_runner,
+            "work_runner": v13_runner,
         }
         imported = SimpleNamespace(
             __file__=str(legacy_supervisor),
@@ -59,21 +59,21 @@ class BSimIsolatedCliTests(unittest.TestCase):
         )
         with (
             patch.object(
-                supervise_bsim_c10_v12.importlib,
+                supervise_bsim_c10_v13.importlib,
                 "import_module",
                 return_value=imported,
             ),
             patch.object(
-                supervise_bsim_c10_v12,
+                supervise_bsim_c10_v13,
                 "_sealed_file",
                 side_effect=lambda _root, _section, key, _expected: sealed[key],
             ),
             self.assertRaisesRegex(
-                supervise_bsim_c10_v12.V12SupervisorError,
+                supervise_bsim_c10_v13.V13SupervisorError,
                 "imported another work runner",
             ),
         ):
-            supervise_bsim_c10_v12._install_v12_adapter(
+            supervise_bsim_c10_v13._install_v13_adapter(
                 root=Path("/reviewed"),
                 plan_path=Path("/reviewed/plan.toml"),
                 plan={},
@@ -81,28 +81,28 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 qualification={},
                 legacy_path=legacy_supervisor,
                 legacy_runner=legacy_runner,
-                v12_runner=v12_runner,
+                v13_runner=v13_runner,
             )
 
     def test_qualification_imports_stop_on_immediate_rehash_drift(self) -> None:
         supervisor_import = patch.object(
-            supervise_bsim_c10_v12.importlib, "import_module"
+            supervise_bsim_c10_v13.importlib, "import_module"
         )
         with (
             supervisor_import as import_module,
             patch.object(
-                supervise_bsim_c10_v12,
+                supervise_bsim_c10_v13,
                 "_sealed_file",
-                side_effect=supervise_bsim_c10_v12.V12SupervisorError(
+                side_effect=supervise_bsim_c10_v13.V13SupervisorError(
                     "changed immediately before import"
                 ),
             ),
             self.assertRaisesRegex(
-                supervise_bsim_c10_v12.V12SupervisorError,
+                supervise_bsim_c10_v13.V13SupervisorError,
                 "changed immediately before import",
             ),
         ):
-            supervise_bsim_c10_v12._install_v12_adapter(
+            supervise_bsim_c10_v13._install_v13_adapter(
                 root=Path("/reviewed"),
                 plan_path=Path("/reviewed/plan.toml"),
                 plan={},
@@ -110,24 +110,24 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 qualification={},
                 legacy_path=Path("/reviewed/scripts/supervise_bsim_c10.py"),
                 legacy_runner=Path("/reviewed/scripts/bsim_c10_work.py"),
-                v12_runner=Path("/reviewed/scripts/bsim_c10_work_v12.py"),
+                v13_runner=Path("/reviewed/scripts/bsim_c10_work_v13.py"),
             )
         import_module.assert_not_called()
 
         with (
-            patch.object(bsim_c10_work_v12.importlib, "import_module") as import_module,
+            patch.object(bsim_c10_work_v13.importlib, "import_module") as import_module,
             patch.object(
-                bsim_c10_work_v12,
+                bsim_c10_work_v13,
                 "_sealed_file",
-                side_effect=bsim_c10_work_v12.V12RunnerError(
+                side_effect=bsim_c10_work_v13.V13RunnerError(
                     "changed immediately before import"
                 ),
             ),
             self.assertRaisesRegex(
-                bsim_c10_work_v12.V12RunnerError, "changed immediately before import"
+                bsim_c10_work_v13.V13RunnerError, "changed immediately before import"
             ),
         ):
-            bsim_c10_work_v12._install_adapter(
+            bsim_c10_work_v13._install_adapter(
                 root=Path("/reviewed"),
                 plan_path=Path("/reviewed/plan.toml"),
                 manifest_path=Path("/reviewed/manifest.json"),
@@ -138,18 +138,18 @@ class BSimIsolatedCliTests(unittest.TestCase):
             )
         import_module.assert_not_called()
 
-    def test_v12_runner_authenticates_manifest_before_plan_selected_code(self) -> None:
+    def test_v13_runner_authenticates_manifest_before_plan_selected_code(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            plan = project / "bsim/backfill-c10-fresh-v12.toml"
+            plan = project / "bsim/backfill-c10-fresh-v13.toml"
             plan.parent.mkdir(parents=True)
             plan.write_text(
-                'id = "c10-bsim-fresh-sealed-generation-v12"\n',
+                'id = "c10-bsim-fresh-sealed-generation-v13"\n',
                 encoding="utf-8",
             )
             manifest = (
                 project
-                / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/materialized-plan.json"
+                / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13/materialized-plan.json"
             )
             manifest.parent.mkdir(parents=True)
             manifest.write_text(
@@ -157,9 +157,9 @@ class BSimIsolatedCliTests(unittest.TestCase):
                     {
                         "schema_version": "fidb-bsim-c10-materialized-work-plan/v1",
                         "state": "materialized-disarmed",
-                        "campaign_id": "c10-bsim-fresh-sealed-generation-v12",
+                        "campaign_id": "c10-bsim-fresh-sealed-generation-v13",
                         "plan": {
-                            "path": "bsim/backfill-c10-fresh-v12.toml",
+                            "path": "bsim/backfill-c10-fresh-v13.toml",
                             "sha256": hashlib.sha256(plan.read_bytes()).hexdigest(),
                         },
                     }
@@ -171,32 +171,32 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 "read_text",
                 side_effect=AssertionError("authority was read twice"),
             ):
-                bsim_c10_work_v12._authenticate(
+                bsim_c10_work_v13._authenticate(
                     project, plan.resolve(), manifest.resolve()
                 )
             plan.write_bytes(b"tampered before import\n")
             with self.assertRaisesRegex(
-                bsim_c10_work_v12.V12RunnerError,
+                bsim_c10_work_v13.V13RunnerError,
                 "does not authenticate",
             ):
-                bsim_c10_work_v12._authenticate(
+                bsim_c10_work_v13._authenticate(
                     project, plan.resolve(), manifest.resolve()
                 )
 
-    def test_v12_supervisor_authenticates_manifest_before_plan_selected_code(
+    def test_v13_supervisor_authenticates_manifest_before_plan_selected_code(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            plan = project / "bsim/backfill-c10-fresh-v12.toml"
+            plan = project / "bsim/backfill-c10-fresh-v13.toml"
             plan.parent.mkdir(parents=True)
             plan.write_text(
-                'id = "c10-bsim-fresh-sealed-generation-v12"\n',
+                'id = "c10-bsim-fresh-sealed-generation-v13"\n',
                 encoding="utf-8",
             )
             manifest = (
                 project
-                / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/materialized-plan.json"
+                / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13/materialized-plan.json"
             )
             manifest.parent.mkdir(parents=True)
             manifest.write_text(
@@ -204,9 +204,9 @@ class BSimIsolatedCliTests(unittest.TestCase):
                     {
                         "schema_version": "fidb-bsim-c10-materialized-work-plan/v1",
                         "state": "materialized-disarmed",
-                        "campaign_id": "c10-bsim-fresh-sealed-generation-v12",
+                        "campaign_id": "c10-bsim-fresh-sealed-generation-v13",
                         "plan": {
-                            "path": "bsim/backfill-c10-fresh-v12.toml",
+                            "path": "bsim/backfill-c10-fresh-v13.toml",
                             "sha256": hashlib.sha256(plan.read_bytes()).hexdigest(),
                         },
                     }
@@ -218,15 +218,15 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 "read_text",
                 side_effect=AssertionError("authority was read twice"),
             ):
-                supervise_bsim_c10_v12._authenticate_plan_manifest(
+                supervise_bsim_c10_v13._authenticate_plan_manifest(
                     project, plan.resolve(), manifest.resolve()
                 )
             plan.write_bytes(b"tampered before import\n")
             with self.assertRaisesRegex(
-                supervise_bsim_c10_v12.V12SupervisorError,
+                supervise_bsim_c10_v13.V13SupervisorError,
                 "does not authenticate",
             ):
-                supervise_bsim_c10_v12._authenticate_plan_manifest(
+                supervise_bsim_c10_v13._authenticate_plan_manifest(
                     project, plan.resolve(), manifest.resolve()
                 )
 
@@ -369,22 +369,22 @@ class BSimIsolatedCliTests(unittest.TestCase):
 
     def test_worker_environment_file_cannot_override_fixed_service_values(self) -> None:
         project = Path("/home/grayadmin/Projects/circl/FIDB-POC-unified")
-        runtime = project / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12"
+        runtime = project / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13"
         command = [
             "bsim-queue",
             "run",
             "--project-root",
             str(project),
             "--queue",
-            "bsim/backfill-c10-fresh-v12.armed.queue.toml",
+            "bsim/backfill-c10-fresh-v13.armed.queue.toml",
             "--state",
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/coordinator.sqlite3",
+            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13/coordinator.sqlite3",
             "--worker-id",
             "fidb-bsim-production-01-openssl-2",
             "--worker-ordinal",
             "2",
             "--worker-allocation",
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/worker-resolutions/a.json",
+            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v13/worker-resolutions/a.json",
             "--chunk-id",
             "production-01-openssl",
             "--use-synced-queue",
@@ -616,7 +616,7 @@ class BSimIsolatedCliTests(unittest.TestCase):
             launcher = project / "scripts/bsim_isolated_cli.py"
             launcher.parent.mkdir()
             launcher.write_bytes(b"sealed launcher\n")
-            plan = project / "bsim/generated-v12.toml"
+            plan = project / "bsim/generated-v13.toml"
             plan.parent.mkdir()
 
             def toml_value(value: object) -> str:
@@ -663,7 +663,7 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            queue = project / "bsim/backfill-c10-fresh-v12.armed.queue.toml"
+            queue = project / "bsim/backfill-c10-fresh-v13.armed.queue.toml"
             queue.write_text(
                 'schema_version = "fidb-queue/v1"\n\n'
                 "[[batch]]\n"
@@ -704,6 +704,35 @@ class BSimIsolatedCliTests(unittest.TestCase):
                                 project, source, site, command
                             )
                         target.write_bytes(original)
+
+                (project / "README.md").write_text(
+                    "commit after authority generation\n", encoding="utf-8"
+                )
+                subprocess.run(
+                    ["/usr/bin/git", "add", "README.md"],
+                    cwd=project,
+                    check=True,
+                )
+                subprocess.run(
+                    [
+                        "/usr/bin/git",
+                        "-c",
+                        "user.name=BSim test",
+                        "-c",
+                        "user.email=bsim-test@example.invalid",
+                        "commit",
+                        "--quiet",
+                        "-m",
+                        "invalidate generated authority",
+                    ],
+                    cwd=project,
+                    check=True,
+                )
+                with self.assertRaisesRegex(
+                    bsim_isolated_cli.IsolatedLauncherError,
+                    "source commit differs from HEAD",
+                ):
+                    bsim_isolated_cli._bootstrap_profile(project, source, site, command)
 
 
 if __name__ == "__main__":
