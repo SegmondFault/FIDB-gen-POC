@@ -52,14 +52,24 @@ class QueueConfig:
     source_path: Path
 
     @classmethod
-    def load(cls, path: str | Path, project_root: str | Path) -> "QueueConfig":
+    def load(
+        cls,
+        path: str | Path,
+        project_root: str | Path,
+        *,
+        verify_plan_sha256: bool = True,
+    ) -> "QueueConfig":
         """Load and fail-closed validate queue TOML.
 
         Plan paths must be relative paths which resolve to regular files below
         ``project_root``.  The optional ``matrices`` field on a batch limits the
-        resolved matrices materialized by that batch.
+        resolved matrices materialized by that batch. Digest-maintenance code
+        may disable ``verify_plan_sha256`` only while it independently computes
+        and validates the replacement pins; execution paths retain the default.
         """
 
+        if not isinstance(verify_plan_sha256, bool):
+            raise ValueError("verify_plan_sha256 must be a boolean")
         source_path = Path(path).resolve()
         root = Path(project_root).resolve()
         document = tomllib.loads(source_path.read_text(encoding="utf-8"))
@@ -220,12 +230,15 @@ class QueueConfig:
                 plan_sha256 = _sha256_text(
                     row["plan_sha256"], f"batch {batch_id} plan_sha256"
                 )
-                actual_plan_sha256 = hashlib.sha256(plan_path.read_bytes()).hexdigest()
-                if actual_plan_sha256 != plan_sha256:
-                    raise ValueError(
-                        f"batch {batch_id} plan_sha256 mismatch: expected "
-                        f"{plan_sha256}, got {actual_plan_sha256}"
-                    )
+                if verify_plan_sha256:
+                    actual_plan_sha256 = hashlib.sha256(
+                        plan_path.read_bytes()
+                    ).hexdigest()
+                    if actual_plan_sha256 != plan_sha256:
+                        raise ValueError(
+                            f"batch {batch_id} plan_sha256 mismatch: expected "
+                            f"{plan_sha256}, got {actual_plan_sha256}"
+                        )
             queue_digest = None
             if "queue_digest" in row:
                 queue_digest = _sha256_text(
@@ -278,10 +291,19 @@ class QueueConfig:
         )
 
 
-def load_queue_config(path: str | Path, project_root: str | Path) -> QueueConfig:
+def load_queue_config(
+    path: str | Path,
+    project_root: str | Path,
+    *,
+    verify_plan_sha256: bool = True,
+) -> QueueConfig:
     """Functional alias for :meth:`QueueConfig.load`."""
 
-    return QueueConfig.load(path, project_root)
+    return QueueConfig.load(
+        path,
+        project_root,
+        verify_plan_sha256=verify_plan_sha256,
+    )
 
 
 def _only_keys(row: Mapping[str, object], allowed: set[str], context: str) -> None:

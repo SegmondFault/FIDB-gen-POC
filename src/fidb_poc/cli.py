@@ -1389,6 +1389,10 @@ def main(argv: list[str] | None = None) -> int:
         return _benchmark_backend_main(tokens[1:])
     if tokens and tokens[0] == "lane":
         return _lane_main(tokens[1:])
+    if len(tokens) >= 2 and tokens[:2] == ["queue", "refresh-plan-pins"]:
+        from .queue_authority import main as queue_authority_main
+
+        return queue_authority_main(tokens[2:])
     if tokens and tokens[0] == "queue":
         from .queue_cli import main as queue_main
 

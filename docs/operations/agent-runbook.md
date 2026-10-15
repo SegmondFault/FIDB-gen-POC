@@ -114,6 +114,23 @@ unknown, reordered or manually extended gate table, preserves all other plan
 bytes, and performs no queue, coordinator or execution transition. Never copy
 new digest strings into a plan by hand.
 
+When those regenerated plans are referenced by a reviewed promoted queue, use
+the separate read-only-first queue-pin boundary. It validates each plan's exact
+resolved queue identity and execution count before changing only existing
+`plan_sha256` values:
+
+```sh
+uv run fidb-poc queue refresh-plan-pins --project-root . \
+  --queue plans/<reviewed-promoted-queue>.toml --check
+uv run fidb-poc queue refresh-plan-pins --project-root . \
+  --queue plans/<reviewed-promoted-queue>.toml --write
+```
+
+Repeat `--queue` for a reviewed set. The command rejects armed queues and paths
+owned by `auto-batches`; regenerate those outputs with their owner. It does not
+open a coordinator ledger, arm a queue, or change execution state. Never copy a
+plan digest into a promoted queue by hand.
+
 ## Sources and recipes
 
 Prepared campaigns use the content-addressed cache at
