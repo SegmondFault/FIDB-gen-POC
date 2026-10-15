@@ -192,6 +192,18 @@ class _Ipv6RemoteServer(_RemoteServer):
     address_family = socket.AF_INET6
 
 
+def _fid_runtime_coordinator(config: RemoteApiConfig) -> Coordinator:
+    """Open the already-initialized, durably FID-bound worker ledger."""
+
+    return Coordinator(
+        config.state_path,
+        config.project_root,
+        initialize_schema=False,
+        expected_workload="fid",
+        require_durable_workload_identity=True,
+    )
+
+
 def _only_fields(document: Mapping[str, object], allowed: set[str]) -> None:
     unknown = set(document) - allowed
     if unknown:
@@ -696,19 +708,17 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     self.remote_server.config.project_root,
                 )
                 _assert_loaded_queue_workload(queue, "fid")
-            if target.path != "/api/v1/worker/register":
-                with Coordinator(
-                    self.remote_server.config.state_path,
-                    self.remote_server.config.project_root,
-                    expected_workload="fid",
-                ) as coordinator:
-                    coordinator.touch_worker(
-                        credential.worker_id,
-                        transport="remote-http",
-                        pools=credential.pools,
-                        metadata={"last_operation": target.path.rsplit("/", 1)[-1]},
-                    )
-            result = self._operation(target.path, document, credential, queue=queue)
+            # Worker requests are continuation operations, never coordinator
+            # initialization or workload-binding operations. Keep the durable
+            # identity check and any later mutation on one connection.
+            with _fid_runtime_coordinator(self.remote_server.config) as coordinator:
+                result = self._operation(
+                    target.path,
+                    document,
+                    credential,
+                    coordinator=coordinator,
+                    queue=queue,
+                )
             self._response(HTTPStatus.OK, result)
         except RemoteApiError as error:
             self._error(error)
@@ -735,9 +745,19 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
         document: dict[str, object],
         credential: WorkerCredential,
         *,
+        coordinator: Coordinator,
         queue: QueueConfig | None = None,
     ) -> dict[str, object]:
         config = self.remote_server.config
+
+        def touch_worker(operation: str, **metadata: object) -> dict[str, object]:
+            return coordinator.touch_worker(
+                credential.worker_id,
+                transport="remote-http",
+                pools=credential.pools,
+                metadata={"last_operation": operation, **metadata},
+            )
+
         if path == "/api/v1/worker/register":
             _only_fields(document, {"worker_id", "preflight"})
             raw_preflight = document.get("preflight")
@@ -763,18 +783,10 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     "worker is not authorized for the external toolchain pool",
                 )
             preflight = validate_registration(raw_preflight, definition)
-            with Coordinator(
-                config.state_path, config.project_root, expected_workload="fid"
-            ) as coordinator:
-                worker = coordinator.touch_worker(
-                    credential.worker_id,
-                    transport="remote-http",
-                    pools=credential.pools,
-                    metadata={
-                        "last_operation": "register",
-                        "external_toolchain": preflight,
-                    },
-                )
+            worker = touch_worker(
+                "register",
+                external_toolchain=preflight,
+            )
             return {"schema_version": REMOTE_API_SCHEMA, "worker": worker}
 
         if path == "/api/v1/worker/claim":
@@ -792,12 +804,10 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     "operation-failed",
                     "claim request lacks verified FID queue authority",
                 )
+            touch_worker("claim")
             schedule = queue.operations.schedule.evaluate()
             if not queue.armed:
-                with Coordinator(
-                    config.state_path, config.project_root, expected_workload="fid"
-                ) as coordinator:
-                    pool_status = coordinator.pool_status(pool)
+                pool_status = coordinator.pool_status(pool)
                 return {
                     "schema_version": REMOTE_API_SCHEMA,
                     "lease": None,
@@ -807,97 +817,86 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
                     },
                     "pool": pool_status,
                 }
-            with Coordinator(
-                config.state_path, config.project_root, expected_workload="fid"
-            ) as coordinator:
-                block = (
-                    coordinator.execution_block()
-                    if queue.operations.schedule.finish_started_batch
-                    else None
-                )
-                if (
-                    block is not None
-                    and queue.operations.schedule.enabled
-                    and not bool(block["active"])
-                    and schedule.claims_allowed
-                ):
-                    if schedule.window_started_at is None:
-                        raise ValueError(
-                            "open schedule did not provide a durable window identity"
-                        )
-                    block = coordinator.start_next_block(
-                        schedule.window_started_at,
-                        scheduled=True,
-                        allow_scheduled_reentry=(
-                            queue.operations.schedule.chain_batches
-                        ),
-                        actor=credential.worker_id,
+            block = (
+                coordinator.execution_block()
+                if queue.operations.schedule.finish_started_batch
+                else None
+            )
+            if (
+                block is not None
+                and queue.operations.schedule.enabled
+                and not bool(block["active"])
+                and schedule.claims_allowed
+            ):
+                if schedule.window_started_at is None:
+                    raise ValueError(
+                        "open schedule did not provide a durable window identity"
                     )
-                claims_allowed = (
-                    bool(block and block["active"])
-                    if queue.operations.schedule.finish_started_batch
-                    else schedule.claims_allowed
+                block = coordinator.start_next_block(
+                    schedule.window_started_at,
+                    scheduled=True,
+                    allow_scheduled_reentry=(queue.operations.schedule.chain_batches),
+                    actor=credential.worker_id,
                 )
-                if not claims_allowed:
-                    pool_status = coordinator.pool_status(pool)
-                    return {
-                        "schema_version": REMOTE_API_SCHEMA,
-                        "lease": None,
-                        "gate": {
-                            "queue_armed": queue.armed,
-                            "schedule": schedule.document(),
-                            "execution_block": block,
-                        },
-                        "pool": pool_status,
-                    }
-                tail_fill = queue.operations.schedule.tail_fill
-                if (
-                    block is not None
-                    and bool(block["active"])
-                    and tail_fill.enabled
-                    and schedule.claims_allowed
-                ):
-                    fits = not tail_fill.require_estimated_fit_before_cutoff
-                    if schedule.stop_claiming_at is not None:
-                        remaining = (
-                            datetime.fromisoformat(
-                                schedule.stop_claiming_at
-                            ).timestamp()
-                            - time.time()
-                        )
-                        fits = remaining >= tail_fill.conservative_block_minutes * 60
-                    if fits:
-                        block = (
-                            coordinator.admit_lookahead_block(
-                                f"{block['admission_id']}:lookahead",
-                                minimum_idle_slots=tail_fill.minimum_idle_slots,
-                                actor=credential.worker_id,
-                            )
-                            or block
-                        )
-                claim_batches = None
-                if block is not None and bool(block["active"]):
-                    frontier_batches = block.get("claim_batch_ids")
-                    if isinstance(frontier_batches, list) and frontier_batches:
-                        claim_batches = [str(value) for value in frontier_batches]
-                    else:
-                        claim_batches = [str(block["batch_id"])]
-                        lookahead = block.get("lookahead")
-                        if isinstance(lookahead, dict) and bool(
-                            lookahead.get("active")
-                        ):
-                            claim_batches.append(str(lookahead["batch_id"]))
-                lease = coordinator.claim(
-                    credential.worker_id,
-                    pool=pool,
-                    workload="fid",
-                    batch_ids=tuple(claim_batches) if claim_batches else None,
-                )
-                if block is not None and lease is None:
-                    coordinator.finish_active_block_if_drained(
-                        actor=credential.worker_id
-                    )
+            claims_allowed = (
+                bool(block and block["active"])
+                if queue.operations.schedule.finish_started_batch
+                else schedule.claims_allowed
+            )
+            if not claims_allowed:
                 pool_status = coordinator.pool_status(pool)
+                return {
+                    "schema_version": REMOTE_API_SCHEMA,
+                    "lease": None,
+                    "gate": {
+                        "queue_armed": queue.armed,
+                        "schedule": schedule.document(),
+                        "execution_block": block,
+                    },
+                    "pool": pool_status,
+                }
+            tail_fill = queue.operations.schedule.tail_fill
+            if (
+                block is not None
+                and bool(block["active"])
+                and tail_fill.enabled
+                and schedule.claims_allowed
+            ):
+                fits = not tail_fill.require_estimated_fit_before_cutoff
+                if schedule.stop_claiming_at is not None:
+                    remaining = (
+                        datetime.fromisoformat(schedule.stop_claiming_at).timestamp()
+                        - time.time()
+                    )
+                    fits = remaining >= tail_fill.conservative_block_minutes * 60
+                if fits:
+                    block = (
+                        coordinator.admit_lookahead_block(
+                            f"{block['admission_id']}:lookahead",
+                            minimum_idle_slots=tail_fill.minimum_idle_slots,
+                            actor=credential.worker_id,
+                        )
+                        or block
+                    )
+            claim_batches = None
+            if block is not None and bool(block["active"]):
+                frontier_batches = block.get("claim_batch_ids")
+                if isinstance(frontier_batches, list) and frontier_batches:
+                    claim_batches = [str(value) for value in frontier_batches]
+                else:
+                    claim_batches = [str(block["batch_id"])]
+                    lookahead = block.get("lookahead")
+                    if isinstance(lookahead, dict) and bool(lookahead.get("active")):
+                        claim_batches.append(str(lookahead["batch_id"]))
+            lease = coordinator.claim(
+                credential.worker_id,
+                pool=pool,
+                workload="fid",
+                batch_ids=tuple(claim_batches) if claim_batches else None,
+            )
+            if block is not None and lease is None:
+                coordinator.finish_active_block_if_drained(actor=credential.worker_id)
+            pool_status = coordinator.pool_status(pool)
             if lease is None:
                 return {
                     "schema_version": REMOTE_API_SCHEMA,
@@ -907,16 +906,13 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
             try:
                 _staging(config, str(lease["job_id"]), int(lease["lease_generation"]))
             except Exception as error:
-                with Coordinator(
-                    config.state_path, config.project_root, expected_workload="fid"
-                ) as coordinator:
-                    coordinator.fail(
-                        str(lease["job_id"]),
-                        str(lease["lease_token"]),
-                        int(lease["lease_generation"]),
-                        f"remote staging failed: {type(error).__name__}: {error}",
-                        retryable=True,
-                    )
+                coordinator.fail(
+                    str(lease["job_id"]),
+                    str(lease["lease_token"]),
+                    int(lease["lease_generation"]),
+                    f"remote staging failed: {type(error).__name__}: {error}",
+                    retryable=True,
+                )
                 raise
             return {
                 "schema_version": REMOTE_API_SCHEMA,
@@ -926,238 +922,239 @@ class RemoteWorkerHandler(BaseHTTPRequestHandler):
 
         common = {"worker_id", "job_id", "lease_token", "lease_generation"}
         job_id, token, generation = _lease_fields(document)
-        with Coordinator(
-            config.state_path, config.project_root, expected_workload="fid"
-        ) as coordinator:
-            durable_job = coordinator.get_job(job_id)
-            if durable_job["leased_by"] != credential.worker_id:
+        durable_job = coordinator.get_job(job_id)
+        if durable_job["leased_by"] != credential.worker_id:
+            raise RemoteApiError(
+                HTTPStatus.FORBIDDEN,
+                "lease-owner-mismatch",
+                "lease is not owned by the authenticated worker",
+            )
+        if path == "/api/v1/worker/renew":
+            _only_fields(document, common)
+            job = coordinator.renew(job_id, token, generation)
+            touch_worker("renew")
+            return {"schema_version": REMOTE_API_SCHEMA, "job": job}
+        if path == "/api/v1/worker/stage":
+            _only_fields(
+                document,
+                common | {"stage", "status", "duration_ns", "details"},
+            )
+            event_id = coordinator.record_stage(
+                job_id,
+                token,
+                generation,
+                _text(document, "stage", 128),
+                status=_text(document, "status", 32),
+                duration_ns=document.get("duration_ns"),
+                details=document.get("details"),
+            )
+            touch_worker("stage")
+            return {"schema_version": REMOTE_API_SCHEMA, "event_id": event_id}
+        if path == "/api/v1/worker/fail":
+            _only_fields(document, common | {"error", "retryable", "pathological"})
+            retryable = document.get("retryable")
+            if not isinstance(retryable, bool):
                 raise RemoteApiError(
-                    HTTPStatus.FORBIDDEN,
-                    "lease-owner-mismatch",
-                    "lease is not owned by the authenticated worker",
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid-field",
+                    "retryable must be a boolean",
                 )
-            if path == "/api/v1/worker/renew":
-                _only_fields(document, common)
-                job = coordinator.renew(job_id, token, generation)
-                return {"schema_version": REMOTE_API_SCHEMA, "job": job}
-            if path == "/api/v1/worker/stage":
-                _only_fields(
-                    document,
-                    common | {"stage", "status", "duration_ns", "details"},
+            pathological = document.get("pathological", False)
+            if not isinstance(pathological, bool):
+                raise RemoteApiError(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid-field",
+                    "pathological must be a boolean",
                 )
-                event_id = coordinator.record_stage(
-                    job_id,
-                    token,
-                    generation,
-                    _text(document, "stage", 128),
-                    status=_text(document, "status", 32),
-                    duration_ns=document.get("duration_ns"),
-                    details=document.get("details"),
-                )
-                return {"schema_version": REMOTE_API_SCHEMA, "event_id": event_id}
-            if path == "/api/v1/worker/fail":
-                _only_fields(document, common | {"error", "retryable", "pathological"})
-                retryable = document.get("retryable")
-                if not isinstance(retryable, bool):
-                    raise RemoteApiError(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid-field",
-                        "retryable must be a boolean",
-                    )
-                pathological = document.get("pathological", False)
-                if not isinstance(pathological, bool):
-                    raise RemoteApiError(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid-field",
-                        "pathological must be a boolean",
-                    )
-                job = coordinator.fail(
-                    job_id,
-                    token,
-                    generation,
-                    _text(document, "error"),
-                    retryable=retryable,
-                    pathological=pathological,
-                )
-                try:
-                    notification_policy = QueueConfig.load(
-                        config.queue_path, config.project_root
-                    ).operations.notifications
-                    error_text = str(document["error"])
-                    emit_notification(
-                        notification_policy,
-                        "job-requeued" if job["state"] == "queued" else "job-failed",
-                        {
-                            "worker_id": credential.worker_id,
-                            "job_id": job_id,
-                            "reason": error_text,
-                            "state": job["state"],
-                        },
-                    )
-                    if error_text == "remote schedule hard cutoff":
-                        emit_notification(
-                            notification_policy,
-                            "schedule-cutoff",
-                            {"worker_id": credential.worker_id, "job_id": job_id},
-                        )
-                except (OSError, ValueError):
-                    pass
-                return {"schema_version": REMOTE_API_SCHEMA, "job": job}
-            if path == "/api/v1/worker/upload":
-                chunked = "offset" in document
-                fields = (
+            job = coordinator.fail(
+                job_id,
+                token,
+                generation,
+                _text(document, "error"),
+                retryable=retryable,
+                pathological=pathological,
+            )
+            try:
+                notification_policy = QueueConfig.load(
+                    config.queue_path, config.project_root
+                ).operations.notifications
+                error_text = str(document["error"])
+                emit_notification(
+                    notification_policy,
+                    "job-requeued" if job["state"] == "queued" else "job-failed",
                     {
-                        "relative_path",
-                        "artifact_sha256",
-                        "artifact_bytes",
-                        "offset",
-                        "chunk_sha256",
-                        "content_base64",
-                        "final",
-                    }
-                    if chunked
-                    else {"relative_path", "sha256", "content_base64"}
-                )
-                _only_fields(document, common | fields)
-                coordinator.renew(job_id, token, generation)
-                relative = _relative(document.get("relative_path"), "relative_path")
-                encoded = _text(document, "content_base64", config.max_json_bytes)
-                try:
-                    content = base64.b64decode(encoded, validate=True)
-                except ValueError as error:
-                    raise RemoteApiError(
-                        HTTPStatus.BAD_REQUEST,
-                        "invalid-base64",
-                        "artifact content is not valid base64",
-                    ) from error
-                if chunked:
-                    artifact = _store_upload_chunk(
-                        config,
-                        _staging(config, job_id, generation),
-                        relative,
-                        content,
-                        artifact_sha256=_text(document, "artifact_sha256", 64),
-                        artifact_bytes=document.get("artifact_bytes"),
-                        offset=document.get("offset"),
-                        chunk_sha256=_text(document, "chunk_sha256", 64),
-                        final=document.get("final"),
-                    )
-                else:
-                    artifact = _store_upload(
-                        config,
-                        _staging(config, job_id, generation),
-                        relative,
-                        content,
-                        _text(document, "sha256", 64),
-                    )
-                return {"schema_version": REMOTE_API_SCHEMA, "artifact": artifact}
-            if path == "/api/v1/worker/complete":
-                _only_fields(
-                    document,
-                    common
-                    | {
-                        "cell_id",
-                        "kind",
-                        "executor",
-                        "seal_path",
-                        "seal_sha256",
-                        "fidb_path",
-                        "fidbf_path",
-                        "timing",
+                        "worker_id": credential.worker_id,
+                        "job_id": job_id,
+                        "reason": error_text,
+                        "state": job["state"],
                     },
                 )
-                coordinator.renew(job_id, token, generation)
-                staging = _staging(config, job_id, generation)
-                final = (
-                    config.project_root
-                    / "artifacts/runs"
-                    / job_id
-                    / f"attempt-{generation}"
-                )
-                resolved_row = coordinator.connection.execute(
-                    """
-                    SELECT resolved_cells.cell_json
-                    FROM jobs JOIN resolved_cells
-                      ON resolved_cells.plan_digest = jobs.plan_digest
-                     AND resolved_cells.cell_id = jobs.base_cell_id
-                    WHERE jobs.job_id = ?
-                    """,
-                    (job_id,),
-                ).fetchone()
-                if resolved_row is None:
-                    raise RemoteApiError(
-                        HTTPStatus.CONFLICT,
-                        "missing-authority",
-                        "leased cell authority is unavailable",
+                if error_text == "remote schedule hard cutoff":
+                    emit_notification(
+                        notification_policy,
+                        "schedule-cutoff",
+                        {"worker_id": credential.worker_id, "job_id": job_id},
                     )
-                resolved_cell = json.loads(resolved_row["cell_json"])
-                expected_identity = {
-                    "cell_id": resolved_cell.get("id"),
-                    "kind": resolved_cell.get("kind"),
-                    "executor": resolved_cell.get("routing", {}).get("executor"),
+            except (OSError, ValueError):
+                pass
+            touch_worker("fail")
+            return {"schema_version": REMOTE_API_SCHEMA, "job": job}
+        if path == "/api/v1/worker/upload":
+            chunked = "offset" in document
+            fields = (
+                {
+                    "relative_path",
+                    "artifact_sha256",
+                    "artifact_bytes",
+                    "offset",
+                    "chunk_sha256",
+                    "content_base64",
+                    "final",
                 }
-                observed_identity = {
-                    field: document.get(field) for field in expected_identity
-                }
-                if observed_identity != expected_identity:
-                    raise RemoteApiError(
-                        HTTPStatus.CONFLICT,
-                        "cell-identity-mismatch",
-                        "completed result does not match the leased resolved cell",
-                    )
-                result = CellRunResult(
-                    cell_id=_text(document, "cell_id", 512),
-                    kind=_text(document, "kind", 64),
-                    executor=_text(document, "executor", 64),
-                    manifest_path=staging
-                    / _relative(document.get("seal_path"), "seal_path"),
-                    manifest_sha256=_text(document, "seal_sha256", 64),
-                    fidb_path=staging
-                    / _relative(document.get("fidb_path"), "fidb_path"),
-                    fidbf_path=staging
-                    / _relative(document.get("fidbf_path"), "fidbf_path"),
-                    timing=document.get("timing"),
+                if chunked
+                else {"relative_path", "sha256", "content_base64"}
+            )
+            _only_fields(document, common | fields)
+            coordinator.renew(job_id, token, generation)
+            relative = _relative(document.get("relative_path"), "relative_path")
+            encoded = _text(document, "content_base64", config.max_json_bytes)
+            try:
+                content = base64.b64decode(encoded, validate=True)
+            except ValueError as error:
+                raise RemoteApiError(
+                    HTTPStatus.BAD_REQUEST,
+                    "invalid-base64",
+                    "artifact content is not valid base64",
+                ) from error
+            if chunked:
+                artifact = _store_upload_chunk(
+                    config,
+                    _staging(config, job_id, generation),
+                    relative,
+                    content,
+                    artifact_sha256=_text(document, "artifact_sha256", 64),
+                    artifact_bytes=document.get("artifact_bytes"),
+                    offset=document.get("offset"),
+                    chunk_sha256=_text(document, "chunk_sha256", 64),
+                    final=document.get("final"),
                 )
-                _validate_cell_timing(result.timing)
+            else:
+                artifact = _store_upload(
+                    config,
+                    _staging(config, job_id, generation),
+                    relative,
+                    content,
+                    _text(document, "sha256", 64),
+                )
+            touch_worker("upload")
+            return {"schema_version": REMOTE_API_SCHEMA, "artifact": artifact}
+        if path == "/api/v1/worker/complete":
+            _only_fields(
+                document,
+                common
+                | {
+                    "cell_id",
+                    "kind",
+                    "executor",
+                    "seal_path",
+                    "seal_sha256",
+                    "fidb_path",
+                    "fidbf_path",
+                    "timing",
+                },
+            )
+            coordinator.renew(job_id, token, generation)
+            staging = _staging(config, job_id, generation)
+            final = (
+                config.project_root
+                / "artifacts/runs"
+                / job_id
+                / f"attempt-{generation}"
+            )
+            resolved_row = coordinator.connection.execute(
+                """
+                SELECT resolved_cells.cell_json
+                FROM jobs JOIN resolved_cells
+                  ON resolved_cells.plan_digest = jobs.plan_digest
+                 AND resolved_cells.cell_id = jobs.base_cell_id
+                WHERE jobs.job_id = ?
+                """,
+                (job_id,),
+            ).fetchone()
+            if resolved_row is None:
+                raise RemoteApiError(
+                    HTTPStatus.CONFLICT,
+                    "missing-authority",
+                    "leased cell authority is unavailable",
+                )
+            resolved_cell = json.loads(resolved_row["cell_json"])
+            expected_identity = {
+                "cell_id": resolved_cell.get("id"),
+                "kind": resolved_cell.get("kind"),
+                "executor": resolved_cell.get("routing", {}).get("executor"),
+            }
+            observed_identity = {
+                field: document.get(field) for field in expected_identity
+            }
+            if observed_identity != expected_identity:
+                raise RemoteApiError(
+                    HTTPStatus.CONFLICT,
+                    "cell-identity-mismatch",
+                    "completed result does not match the leased resolved cell",
+                )
+            result = CellRunResult(
+                cell_id=_text(document, "cell_id", 512),
+                kind=_text(document, "kind", 64),
+                executor=_text(document, "executor", 64),
+                manifest_path=staging
+                / _relative(document.get("seal_path"), "seal_path"),
+                manifest_sha256=_text(document, "seal_sha256", 64),
+                fidb_path=staging / _relative(document.get("fidb_path"), "fidb_path"),
+                fidbf_path=staging
+                / _relative(document.get("fidbf_path"), "fidbf_path"),
+                timing=document.get("timing"),
+            )
+            _validate_cell_timing(result.timing)
 
-                def progress(event: ProgressEvent) -> None:
-                    coordinator.record_stage(
-                        job_id,
-                        token,
-                        generation,
-                        event.stage.value,
-                        status=event.status.value,
-                        duration_ns=event.duration_ns,
-                        details={
-                            "message": event.message,
-                            "metrics": event.metrics,
-                            "started_at": event.started_at,
-                            "finished_at": event.finished_at,
-                        },
-                    )
-
-                publication = TimingRecorder(progress)
-                with publication.span(
-                    CellStage.PUBLICATION,
-                    "publishing authenticated remote worker artifacts",
-                    {"worker_id": credential.worker_id},
-                ):
-                    final.parent.mkdir(parents=True, exist_ok=True)
-                    published = _durably_publish(
-                        result, staging, final, config.project_root
-                    )
-                    result_document = _result_document(
-                        result, published, final, config.project_root
-                    )
-                result_document["timing"] = {
-                    "schema_version": JOB_TIMING_SCHEMA,
-                    "cell": result.timing,
-                    "publication": publication.document(),
-                }
-                job = coordinator.complete(
-                    job_id, token, generation, result=result_document
+            def progress(event: ProgressEvent) -> None:
+                coordinator.record_stage(
+                    job_id,
+                    token,
+                    generation,
+                    event.stage.value,
+                    status=event.status.value,
+                    duration_ns=event.duration_ns,
+                    details={
+                        "message": event.message,
+                        "metrics": event.metrics,
+                        "started_at": event.started_at,
+                        "finished_at": event.finished_at,
+                    },
                 )
-                return {"schema_version": REMOTE_API_SCHEMA, "job": job}
+
+            publication = TimingRecorder(progress)
+            with publication.span(
+                CellStage.PUBLICATION,
+                "publishing authenticated remote worker artifacts",
+                {"worker_id": credential.worker_id},
+            ):
+                final.parent.mkdir(parents=True, exist_ok=True)
+                published = _durably_publish(
+                    result, staging, final, config.project_root
+                )
+                result_document = _result_document(
+                    result, published, final, config.project_root
+                )
+            result_document["timing"] = {
+                "schema_version": JOB_TIMING_SCHEMA,
+                "cell": result.timing,
+                "publication": publication.document(),
+            }
+            job = coordinator.complete(
+                job_id, token, generation, result=result_document
+            )
+            touch_worker("complete")
+            return {"schema_version": REMOTE_API_SCHEMA, "job": job}
         raise RemoteApiError(
             HTTPStatus.NOT_FOUND, "not-found", "worker endpoint not found"
         )

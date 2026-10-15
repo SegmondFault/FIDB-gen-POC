@@ -10,13 +10,18 @@ import shutil
 import tempfile
 import unittest
 
-from fidb_poc.coordinator import Coordinator, QueueConfig
+from fidb_poc.coordinator import (
+    Coordinator,
+    QueueConfig,
+    durable_coordinator_workload,
+)
 from fidb_poc.external_workers import load_external_toolchain
 from fidb_poc.remote_api import (
     CREDENTIALS_SCHEMA,
     RemoteApiConfig,
     RemoteWorkerHandler,
     _RemoteServer,
+    _ROUTES,
     load_credentials,
 )
 from fidb_poc.timing import CellStage, TimingRecorder
@@ -149,6 +154,102 @@ plan = "plans/bzip2-native.toml"
         ).encode("ascii") + encoded
         return _handle(self.config, request)
 
+    def point_at_state(self, state: Path) -> None:
+        current = self.config
+        self.config = RemoteApiConfig(
+            project_root=current.project_root,
+            state_path=state,
+            queue_path=current.queue_path,
+            credentials_path=current.credentials_path,
+            credentials=current.credentials,
+            max_json_bytes=current.max_json_bytes,
+            max_artifact_bytes=current.max_artifact_bytes,
+        )
+
+    def assert_all_authenticated_endpoints_reject_state(
+        self, expected_message: str
+    ) -> None:
+        requests = {
+            "register": {"preflight": {}},
+            "claim": {"pool": "library-local"},
+            "renew": {},
+            "stage": {},
+            "fail": {},
+            "upload": {},
+            "complete": {},
+        }
+        self.assertEqual(
+            {f"/api/v1/worker/{operation}" for operation in requests}, _ROUTES
+        )
+        for operation, body in requests.items():
+            with self.subTest(operation=operation):
+                status, document, _ = self.request(operation, body)
+                self.assertEqual(status, 409)
+                self.assertEqual(document["error"]["code"], "lease-conflict")
+                self.assertIn(expected_message, document["error"]["message"])
+
+    def test_authenticated_endpoints_do_not_create_absent_coordinator(self):
+        absent = self.root / "var/absent.sqlite3"
+        self.point_at_state(absent)
+
+        self.assert_all_authenticated_endpoints_reject_state(
+            "runtime coordinator ledger does not exist"
+        )
+
+        self.assertFalse(absent.exists())
+        self.assertFalse(absent.with_name(f"{absent.name}-wal").exists())
+        self.assertFalse(absent.with_name(f"{absent.name}-shm").exists())
+
+    def test_authenticated_endpoints_do_not_bind_pristine_coordinator(self):
+        pristine = self.root / "var/pristine.sqlite3"
+        with Coordinator(pristine, self.root) as coordinator:
+            self.assertIsNone(durable_coordinator_workload(coordinator.connection))
+            before = coordinator.snapshot()
+        self.point_at_state(pristine)
+
+        self.assert_all_authenticated_endpoints_reject_state(
+            "no durable workload identity"
+        )
+
+        with Coordinator(pristine, self.root, initialize_schema=False) as coordinator:
+            self.assertIsNone(durable_coordinator_workload(coordinator.connection))
+            self.assertEqual(coordinator.snapshot(), before)
+        self.assertFalse((self.root / "artifacts/runs/remote-staging").exists())
+
+    def test_authenticated_endpoints_do_not_mutate_bsim_coordinator(self):
+        bsim_state = self.root / "var/bsim-all-endpoints.sqlite3"
+        with Coordinator(
+            bsim_state, self.root, expected_workload="bsim"
+        ) as coordinator:
+            coordinator.touch_worker(
+                "bsim-test-worker",
+                transport="local",
+                pools=("bsim-local",),
+                now=10,
+            )
+            self.assertEqual(
+                durable_coordinator_workload(coordinator.connection), "bsim"
+            )
+            before = coordinator.snapshot()
+        self.point_at_state(bsim_state)
+
+        self.assert_all_authenticated_endpoints_reject_state(
+            "coordinator workload differs"
+        )
+
+        with Coordinator(
+            bsim_state,
+            self.root,
+            initialize_schema=False,
+            expected_workload="bsim",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            self.assertEqual(
+                durable_coordinator_workload(coordinator.connection), "bsim"
+            )
+            self.assertEqual(coordinator.snapshot(), before)
+        self.assertFalse((self.root / "artifacts/runs/remote-staging").exists())
+
     def test_credentials_require_private_mode_and_hashed_tokens(self):
         self.assertIn("remote-test-1", load_credentials(self.credentials))
         os.chmod(self.credentials, 0o644)
@@ -261,6 +362,46 @@ plan = "bsim-materialized.json"
         self.assertEqual(document["error"]["code"], "pool-denied")
         with Coordinator(self.state, self.root) as coordinator:
             self.assertEqual(coordinator.status()["counts"]["leased"], 0)
+
+    def test_invalid_continuation_does_not_touch_worker(self):
+        status, claimed, _ = self.request("claim", {"pool": "library-local"})
+        self.assertEqual(status, 200)
+        lease = claimed["lease"]
+        with Coordinator(
+            self.state,
+            self.root,
+            initialize_schema=False,
+            expected_workload="fid",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            before = coordinator.snapshot()["workers"]
+
+        fields = {
+            "job_id": lease["job_id"],
+            "lease_token": "wrong-token",
+            "lease_generation": lease["lease_generation"],
+        }
+        status, document, _ = self.request("renew", fields)
+        self.assertEqual(status, 409)
+        self.assertEqual(document["error"]["code"], "lease-conflict")
+
+        valid_fields = {
+            **fields,
+            "lease_token": lease["lease_token"],
+            "unexpected": "field",
+        }
+        status, document, _ = self.request("renew", valid_fields)
+        self.assertEqual(status, 400)
+        self.assertEqual(document["error"]["code"], "unsupported-fields")
+
+        with Coordinator(
+            self.state,
+            self.root,
+            initialize_schema=False,
+            expected_workload="fid",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            self.assertEqual(coordinator.snapshot()["workers"], before)
 
     def test_disabled_schedule_waits_for_manual_block_without_window_identity(self):
         self.queue.write_text(
