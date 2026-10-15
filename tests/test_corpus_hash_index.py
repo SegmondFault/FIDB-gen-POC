@@ -29,6 +29,9 @@ class CorpusHashIndexTests(unittest.TestCase):
         for name in (
             "corpus-hash-index.toml",
             "corpus-hash-index-v2.toml",
+            "corpus-hash-index-c80-011-020-v1.toml",
+            "corpus-hash-index-c80-021-030-v1.toml",
+            "corpus-hash-index-c80-031-040-v1.toml",
             "postprocess-authority-transitions.toml",
         ):
             shutil.copy2(
@@ -173,6 +176,81 @@ class CorpusHashIndexTests(unittest.TestCase):
 
         self.assertEqual(resolved["id"], "c-corpus-hash-index-v1")
         self.assertIsNone(resolved["transition"])
+
+    def test_overlap_control_run_uses_cohort_local_sidecar(self):
+        source = load_corpus_hash_authority(
+            self.root, "validation/corpus-hash-index-v2.toml"
+        )
+        resolved = resolve_corpus_hash_authority(
+            self.root,
+            validation_id="c80-011-020-fidb-cohort",
+            run_id="20260924T010000Z-gray-area-6w-igpu-full",
+            job_contract={
+                "id": "hash-discrimination",
+                "corpus_authority": source["authority_path"],
+                "corpus_authority_sha256": source["authority_sha256"],
+            },
+        )
+
+        self.assertEqual(resolved["id"], "c-corpus-hash-index-c80-011-020-v1")
+        self.assertEqual(
+            resolved["authority_path"],
+            "validation/corpus-hash-index-c80-011-020-v1.toml",
+        )
+        self.assertEqual(
+            resolved["transition"]["id"],
+            "c80-011-020-overlap-control-local-index-v1",
+        )
+
+    def test_second_overlap_control_run_uses_its_cohort_local_sidecar(self):
+        source = load_corpus_hash_authority(
+            self.root, "validation/corpus-hash-index-v2.toml"
+        )
+        resolved = resolve_corpus_hash_authority(
+            self.root,
+            validation_id="c80-021-030-fidb-cohort",
+            run_id="20260925T083000Z-gray-area-6w-igpu-full",
+            job_contract={
+                "id": "hash-discrimination",
+                "corpus_authority": source["authority_path"],
+                "corpus_authority_sha256": source["authority_sha256"],
+            },
+        )
+
+        self.assertEqual(resolved["id"], "c-corpus-hash-index-c80-021-030-v1")
+        self.assertEqual(
+            resolved["authority_path"],
+            "validation/corpus-hash-index-c80-021-030-v1.toml",
+        )
+        self.assertEqual(
+            resolved["transition"]["id"],
+            "c80-021-030-overlap-control-local-index-v1",
+        )
+
+    def test_third_c80_run_uses_its_cohort_local_sidecar(self):
+        source = load_corpus_hash_authority(
+            self.root, "validation/corpus-hash-index-v2.toml"
+        )
+        resolved = resolve_corpus_hash_authority(
+            self.root,
+            validation_id="c80-031-040-fidb-cohort",
+            run_id="c80-031-040-fidb-cohort-20261001-full",
+            job_contract={
+                "id": "hash-discrimination",
+                "corpus_authority": source["authority_path"],
+                "corpus_authority_sha256": source["authority_sha256"],
+            },
+        )
+
+        self.assertEqual(resolved["id"], "c-corpus-hash-index-c80-031-040-v1")
+        self.assertEqual(
+            resolved["authority_path"],
+            "validation/corpus-hash-index-c80-031-040-v1.toml",
+        )
+        self.assertEqual(
+            resolved["transition"]["id"],
+            "c80-031-040-cohort-local-index-v1",
+        )
 
     def test_transition_target_digest_drift_fails_closed(self):
         original = load_corpus_hash_authority(

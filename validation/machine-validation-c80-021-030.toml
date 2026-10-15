@@ -1,0 +1,135 @@
+schema_version = "fidb-machine-validation/v1"
+id = "c80-021-030-fidb-cohort"
+label = "C80 four-source ranks 21–30 · frozen five/five FIDB validation"
+state = "designed-dormant"
+language_id = "c"
+batch_kind = "validation-run"
+source_pack = "sources/c80-021-030-v1.toml"
+width_authority = "coverage/c-width-v2.toml"
+cohort_size = 10
+fold_size = 5
+
+[cohort_policy]
+nominal_size = 10
+minimum_final_partial_size = 2
+final_partial_override = false
+final_partial_justification = ""
+split_policy = "balanced-seeded-random"
+
+[eligibility]
+required_complete_libraries = 10
+baseline_exact_identities_per_library = 222
+identity_policy = "all-applicable-execution-identities"
+materialize_only_when_eligible = true
+ledger = "var/fidb-coordinator/ledger.sqlite3"
+width_run_glob = "artifacts/width-runs/*/*/width-run.json"
+report_glob = "artifacts/validation-runs/c80-021-030-fidb-cohort/*/hash-report.json"
+
+[randomization]
+method = "uniform-random-five-five"
+algorithm = "sha256-ranked-v1"
+seed = "be2125323e1f43f710c1e5d0823d78fa923efd7728aa18533ad8545e830d5e86"
+canonical_ids = [
+  "magickcore@7.1.2-31",
+  "ncurses@6.6",
+  "fmt@12.2.0",
+  "expat@2.8.4",
+  "fontconfig@2.18.3",
+  "cairo@1.18.4",
+  "bzip2@1.0.8",
+  "readline@8.3",
+  "libtiff@4.7.2",
+  "libkrb5@1.22.2",
+]
+fold_a = [
+  "expat@2.8.4",
+  "libtiff@4.7.2",
+  "libkrb5@1.22.2",
+  "ncurses@6.6",
+  "readline@8.3",
+]
+fold_b = [
+  "fmt@12.2.0",
+  "cairo@1.18.4",
+  "bzip2@1.0.8",
+  "fontconfig@2.18.3",
+  "magickcore@7.1.2-31",
+]
+
+[batch]
+scheduler_registry = "plans/validation-schedules/c80-021-030-fidb-cohort.toml"
+automatic_materialization = true
+automatic_scheduling = true
+production_queue_mutation = false
+first_run_requires_canary = true
+output_root = "plans/validation-materialized"
+input_strategy = "relink-from-exact-sealed-static-archives"
+harness_mode = "whole-archive-shared-image-symbolic-v2"
+execute_target_binaries = false
+truth_copy = "unstripped-shared-image-with-link-map-and-audit"
+query_copy = "debug-stripped-symbol-indexed"
+exact_inclusion_sanity = "bounded-canary-only"
+trigger = "after-complete-c80-021-030-fidb-cohort"
+
+[queries]
+primary_projections = [
+  "exact-signature-present-owner",
+  "exact-signature-opposite-fold-owner",
+  "complete-signature-owner-evidence-ledger",
+]
+
+[metrics]
+required = [
+  "correct-library-recovery",
+  "cross-fold-misattribution",
+  "shared-or-ambiguous-signatures",
+  "leave-one-compiler-version-treatment-out-recall",
+  "marginal-coverage-by-factor",
+  "regressions",
+  "wall-time",
+  "peak-and-continuous-rss",
+  "scratch-bytes",
+  "retained-bytes",
+]
+
+[hash_discrimination_job]
+id = "hash-discrimination"
+kind = "validation-postprocess"
+automatic = true
+required_for_run_completion = true
+method_authority = "validation/machine-validation-hash-method.toml"
+corpus_authority = "validation/corpus-hash-index-v2.toml"
+backend_authority = "validation/hash-analysis-backends.toml"
+stages = [
+  "classify-signatures",
+  "analyse-hash-populations",
+  "update-corpus-generation",
+  "query-corpus-index",
+  "publish-report",
+  "retention",
+]
+outputs = [
+  "hash-evidence.sqlite3",
+  "hash-report.json",
+  "corpus-lookup.json",
+  "retention.json",
+]
+
+[planning]
+estimate_class = "integrated-validation-provisional"
+central_wall_hours = 5.0
+lower_wall_hours = 3.0
+upper_wall_hours = 8.0
+safe_ram_gib_lower = 60
+safe_ram_gib_upper = 80
+scratch_headroom_gib_lower = 75
+scratch_headroom_gib_upper = 100
+raw_retained_gib_lower = 17
+raw_retained_gib_upper = 65
+compact_output_gib_upper = 1
+
+[ecological_validation]
+state = "final-dataset-only"
+included_in_validation_batch = false
+gate = "final-dataset-lane-generation-and-matching-policy-frozen"
+mode = "held-out-real-binaries-tag-only-shadow"

@@ -231,6 +231,10 @@ def load_machine_validation(
     source_ids = [f'{row["id"]}@{row["version"]}' for row in source.get("source", [])]
     if set(source_ids) != set(canonical_ids) or len(source_ids) != cohort_size:
         raise ValueError("machine-validation cohort does not match its source pack")
+    source_pins = {
+        f'{row["id"]}@{row["version"]}': str(row["sha256"])
+        for row in source.get("source", [])
+    }
 
     eligibility = document["eligibility"]
     if (
@@ -311,6 +315,7 @@ def load_machine_validation(
 
     return {
         **document,
+        "source_pins": source_pins,
         "hash_discrimination_job": hash_job,
         "authority_path": str(authority_path.relative_to(root)),
         "authority_sha256": hashlib.sha256(authority_path.read_bytes()).hexdigest(),
@@ -322,13 +327,31 @@ def _empty_evidence(canonical_ids: Iterable[str]) -> dict[str, set[tuple[str, st
     return {identity: set() for identity in canonical_ids}
 
 
+def _source_pins(authority: Mapping[str, object]) -> dict[str, str]:
+    pins = authority.get("source_pins")
+    if not isinstance(pins, dict) or set(pins) != set(
+        authority["randomization"]["canonical_ids"]  # type: ignore[index]
+    ):
+        raise ValueError("machine-validation source pins are incomplete")
+    if any(
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or any(character not in "0123456789abcdef" for character in digest)
+        for digest in pins.values()
+    ):
+        raise ValueError("machine-validation source pins contain an invalid SHA-256")
+    return {str(identity): str(digest) for identity, digest in pins.items()}
+
+
 def _width_run_evidence(
     root: Path,
     pattern: str,
     evidence: dict[str, set[tuple[str, str]]],
+    source_pins: Mapping[str, str],
 ) -> dict[str, object]:
     paths = sorted(root.glob(pattern))
     accepted = 0
+    rejected_source_pin_records = 0
     for path in paths:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
@@ -336,6 +359,9 @@ def _width_run_evidence(
             continue
         identity = document.get("fixed_recipe")
         if identity not in evidence:
+            continue
+        if document.get("fixed_recipe_sha256") != source_pins[str(identity)]:
+            rejected_source_pin_records += 1
             continue
         for replay in document.get("replay_results", []):
             if not isinstance(replay, dict):
@@ -353,6 +379,7 @@ def _width_run_evidence(
         "state": "available",
         "files_scanned": len(paths),
         "accepted_pairs": accepted,
+        "rejected_source_pin_records": rejected_source_pin_records,
     }
 
 
@@ -360,11 +387,13 @@ def _ledger_evidence(
     root: Path,
     relative: str,
     evidence: dict[str, set[tuple[str, str]]],
+    source_pins: Mapping[str, str],
 ) -> dict[str, object]:
     path = _inside(root, relative)
     if not path.is_file():
         return {"state": "absent", "path": relative, "accepted_pairs": 0}
     accepted = 0
+    rejected_source_pin_records = 0
     try:
         connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
@@ -383,6 +412,9 @@ def _ledger_evidence(
                 identity = f'{recipe.get("name")}@{recipe.get("version")}'
                 if identity not in evidence:
                     continue
+                if recipe.get("sha256") != source_pins[identity]:
+                    rejected_source_pin_records += 1
+                    continue
                 route = cell.get("toolchain", {}).get("route")
                 treatment = cell.get("build", {}).get("treatment")
                 if isinstance(route, str) and isinstance(treatment, str):
@@ -398,13 +430,19 @@ def _ledger_evidence(
             "accepted_pairs": 0,
             "detail": str(error),
         }
-    return {"state": "available", "path": relative, "accepted_pairs": accepted}
+    return {
+        "state": "available",
+        "path": relative,
+        "accepted_pairs": accepted,
+        "rejected_source_pin_records": rejected_source_pin_records,
+    }
 
 
 def _ledger_applicability(
     root: Path,
     relative: str,
     canonical_ids: Iterable[str],
+    source_pins: Mapping[str, str],
 ) -> tuple[dict[str, set[tuple[str, str]]], dict[str, object]]:
     """Read the reviewed, materialized owner/identity shape from the ledger.
 
@@ -418,23 +456,30 @@ def _ledger_applicability(
     if not path.is_file():
         return expected, {"state": "absent", "path": relative, "accepted_pairs": 0}
     accepted = 0
+    rejected_source_pin_records = 0
     try:
         connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
         try:
             connection.execute("PRAGMA query_only = ON")
             rows = connection.execute("""
-                SELECT cells.cell_json
+                SELECT cells.cell_json, jobs.blockers_json
                 FROM jobs
                 JOIN resolved_cells AS cells
                   ON cells.plan_digest = jobs.plan_digest
                  AND cells.cell_id = jobs.base_cell_id
                 WHERE jobs.active = 1
                 """)
-            for (cell_json,) in rows:
+            for cell_json, blockers_json in rows:
+                blockers = json.loads(blockers_json)
+                if "library recipe does not support route" in blockers:
+                    continue
                 cell = json.loads(cell_json)
                 recipe = cell.get("recipe", {})
                 identity = f'{recipe.get("name")}@{recipe.get("version")}'
                 if identity not in expected:
+                    continue
+                if recipe.get("sha256") != source_pins[identity]:
+                    rejected_source_pin_records += 1
                     continue
                 route = cell.get("toolchain", {}).get("route")
                 treatment = cell.get("build", {}).get("treatment")
@@ -455,6 +500,7 @@ def _ledger_applicability(
         "state": "available",
         "path": relative,
         "accepted_pairs": accepted,
+        "rejected_source_pin_records": rejected_source_pin_records,
     }
 
 
@@ -474,18 +520,23 @@ def _cohort_evidence(
             evidence[identity].update(override.get(identity, set()))
         return evidence, {"override": {"state": "test-override"}}, None
     eligibility = authority["eligibility"]
+    source_pins = _source_pins(authority)
     sources = {
         "width_runs": _width_run_evidence(
-            root, str(eligibility["width_run_glob"]), evidence
+            root,
+            str(eligibility["width_run_glob"]),
+            evidence,
+            source_pins,
         )
     }
     sources["coordinator_ledger"] = _ledger_evidence(
-        root, str(eligibility["ledger"]), evidence
+        root, str(eligibility["ledger"]), evidence, source_pins
     )
     applicability, applicability_source = _ledger_applicability(
         root,
         str(eligibility["ledger"]),
         canonical_ids,
+        source_pins,
     )
     sources["coordinator_applicability"] = applicability_source
     return evidence, sources, applicability
@@ -694,10 +745,14 @@ def compile_machine_validation(
         else:
             # Historical sealed evidence remains measurable even when its old
             # job row is no longer active; current incomplete work is retained
-            # by the active materialized job shape.
-            expected = set(ledger_applicability.get(identity, set())) | set(
+            # by the active materialized job shape. Before a library has any
+            # ledger shape at all, fail closed against the complete reviewed
+            # width; otherwise an absent future batch would misleadingly report
+            # zero required and zero missing inputs.
+            recorded = set(ledger_applicability.get(identity, set())) | set(
                 evidence[identity]
             )
+            expected = recorded if recorded else set(expected_pairs)
         unknown = expected - expected_pairs
         if unknown:
             raise ValueError(

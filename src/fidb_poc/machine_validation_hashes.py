@@ -327,6 +327,29 @@ def _load_unit_reference(
     return int(connection.execute("SELECT COUNT(*) FROM unit_reference").fetchone()[0])
 
 
+def _applicable_unit_cohort(
+    unit: Mapping[str, object], cohort: Iterable[str]
+) -> list[str]:
+    """Return the reviewed owner population applicable to one work unit."""
+
+    owners = [
+        str(owner)
+        for field in ("fold_a_owners", "fold_b_owners")
+        for owner in unit.get(field, [])
+    ]
+    owner_set = set(owners)
+    cohort_list = [str(owner) for owner in cohort]
+    if not owners or len(owner_set) != len(owners):
+        raise ValueError("single-hash work unit has invalid applicable owners")
+    unexpected = owner_set - set(cohort_list)
+    if unexpected:
+        raise ValueError(
+            "single-hash work unit has owners outside its cohort: "
+            + ", ".join(sorted(unexpected))
+        )
+    return [owner for owner in cohort_list if owner in owner_set]
+
+
 def _classify_fold(
     output: sqlite3.Connection,
     reference: sqlite3.Connection,
@@ -1263,6 +1286,9 @@ def analyze_hashes(
         reference.execute("PRAGMA cache_size=-65536")
         routes = {route.id: route for route in evidence["configuration"].routes}
         cohort = list(evidence["cohort"])
+        units = {
+            int(unit["position"]): unit for unit in evidence["manifest"]["work_unit"]
+        }
         expected_folds = 0
         reference_rows = 0
         classification_started_ns = time.monotonic_ns()
@@ -1274,10 +1300,16 @@ def analyze_hashes(
             route_id = str(result["route_id"])
             treatment_id = str(result["treatment_id"])
             route = routes[route_id]
+            unit = units.get(position)
+            if unit is None:
+                raise ValueError(
+                    f"single-hash result has no manifest work unit: {position}"
+                )
+            unit_cohort = _applicable_unit_cohort(unit, cohort)
             reference_rows += _load_unit_reference(
                 reference,
                 evidence["signatures"],
-                cohort,
+                unit_cohort,
                 route_id,
                 treatment_id,
             )
@@ -1299,7 +1331,7 @@ def analyze_hashes(
                     binary_format=str(route.binary_format),
                     fold=fold,
                     present=present,
-                    cohort=cohort,
+                    cohort=unit_cohort,
                     query_path=query_path,
                     query_relative=str(query_path.relative_to(root)),
                     reference_table="unit_reference",

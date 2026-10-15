@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
@@ -22,13 +22,14 @@ import subprocess
 import sys
 import time
 import tomllib
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Sequence
 
 from .c_width import compile_c_width, materialize_width_configuration
 from .machine_validation import (
     LINK_HARNESS_POLICY,
     QUERY_COPY_POLICY,
     compile_machine_validation,
+    load_machine_validation,
 )
 from .machine_validation_state import (
     FOLD_RESULT_SCHEMA,
@@ -383,6 +384,7 @@ def _production_evidence(
     root: Path,
     runtime: Mapping[str, object],
     cohort: set[str],
+    source_pins: Mapping[str, str],
     *,
     verify_archives: bool = True,
 ) -> tuple[dict, dict]:
@@ -393,23 +395,51 @@ def _production_evidence(
     connection.row_factory = sqlite3.Row
     try:
         rows = connection.execute("""
-            SELECT jobs.job_id, jobs.result_json, cells.cell_json
+            SELECT jobs.job_id, jobs.active, jobs.updated_at,
+                   jobs.result_json, cells.cell_json
             FROM jobs
             JOIN resolved_cells AS cells
               ON cells.plan_digest = jobs.plan_digest AND cells.cell_id = jobs.base_cell_id
-            WHERE jobs.active = 1 AND jobs.state = 'complete'
+            WHERE jobs.state = 'complete'
             """)
+        candidates: dict[tuple[str, str, str], list[sqlite3.Row]] = defaultdict(list)
         for row in rows:
             cell = json.loads(row["cell_json"])
             recipe = cell.get("recipe", {})
             owner = f'{recipe.get("name")}@{recipe.get("version")}'
             if owner not in cohort:
                 continue
+            if recipe.get("sha256") != source_pins.get(owner):
+                continue
             route = str(cell.get("toolchain", {}).get("route", ""))
             treatment = str(cell.get("build", {}).get("treatment", ""))
             key = (owner, route, treatment)
-            if key in signatures:
+            candidates[key].append(row)
+
+        selected: dict[tuple[str, str, str], sqlite3.Row] = {}
+        for key, rows_for_key in candidates.items():
+            active = [row for row in rows_for_key if int(row["active"]) == 1]
+            if len(active) == 1:
+                selected[key] = active[0]
+            elif len(active) > 1:
                 raise ValueError(f"duplicate active production evidence for {key}")
+            elif len(rows_for_key) == 1:
+                selected[key] = rows_for_key[0]
+            else:
+                newest_timestamp = max(str(row["updated_at"]) for row in rows_for_key)
+                newest = [
+                    row
+                    for row in rows_for_key
+                    if str(row["updated_at"]) == newest_timestamp
+                ]
+                if len(newest) != 1:
+                    raise ValueError(
+                        f"ambiguous newest historical production evidence for {key}: "
+                        f"{len(newest)} completed rows at {newest_timestamp}"
+                    )
+                selected[key] = newest[0]
+
+        for key, row in selected.items():
             result = json.loads(row["result_json"])
             attempt = _inside(root, str(result["attempt_root"]), "attempt root")
             if verify_archives:
@@ -530,8 +560,12 @@ def resolve_evidence(
             raise TransientEvidenceError(message)
         raise ValueError(message)
     cohort = set(status["randomization"]["canonical_ids"])
+    authority = load_machine_validation(root, str(manifest["authority_path"]))
+    source_pins = {
+        str(owner): str(digest) for owner, digest in authority["source_pins"].items()
+    }
     expected = _expected_manifest_inputs(manifest)
-    archives, signatures = _production_evidence(root, runtime, cohort)
+    archives, signatures = _production_evidence(root, runtime, cohort, source_pins)
     signatures.update(
         _width_openssl_signatures(root, runtime, expected - set(signatures))
     )
@@ -643,9 +677,17 @@ def resolve_hash_analysis_evidence(
             "machine-validation manifest must freeze two non-empty disjoint folds"
         )
     cohort = set(fold_a) | set(fold_b)
+    authority = load_machine_validation(root, str(manifest["authority_path"]))
+    source_pins = {
+        str(owner): str(digest) for owner, digest in authority["source_pins"].items()
+    }
     expected = _expected_manifest_inputs(manifest)
     _archives, signatures = _production_evidence(
-        root, runtime, cohort, verify_archives=False
+        root,
+        runtime,
+        cohort,
+        source_pins,
+        verify_archives=False,
     )
     signatures.update(
         _width_openssl_signatures(root, runtime, expected - set(signatures))
@@ -810,6 +852,7 @@ def _audit_linked_image(
     harness_mode: str,
     *,
     linker_compatibility: str = "strict",
+    excluded_archive_members: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, object]:
     objdump = _companion_tool(route, "objdump")
     result = subprocess.run(
@@ -835,6 +878,10 @@ def _audit_linked_image(
         "objdump_returncode": result.returncode,
         "direct_zero_control_flow_count": len(hits),
         "direct_zero_control_flow": hits[:20],
+        "excluded_archive_member_count": sum(
+            len(row["members"]) for row in excluded_archive_members
+        ),
+        "excluded_archive_members": list(excluded_archive_members),
     }
     _atomic_json(audit_path, audit)
     if result.returncode != 0:
@@ -847,6 +894,80 @@ def _audit_linked_image(
             f"{len(hits)} direct control-flow transfers target address zero"
         )
     return audit
+
+
+def _is_pe_resource_archive_member(member: str) -> bool:
+    """Return true only for COFF resource objects that cannot be co-linked.
+
+    Static Windows libraries commonly embed one VERSIONINFO resource object.
+    Whole-archiving several otherwise compatible libraries makes lld reject
+    those metadata objects as duplicate resources.  They contain no function
+    code and are outside FID's signature population, so the validation harness
+    excludes them explicitly while preserving the original sealed archives.
+    """
+
+    name = PurePosixPath(member).name.lower()
+    return name.endswith((".res.o", ".res.obj", ".rc.o", ".rc.obj")) or (
+        ".rc_" in name and name.endswith((".o", ".obj"))
+    )
+
+
+def _pe_archives_without_resource_members(
+    route,
+    archives: Sequence[Path],
+    output_directory: Path,
+) -> tuple[list[Path], list[dict[str, object]]]:
+    """Create scratch archive copies without non-code COFF resources."""
+
+    archive_tool = _companion_tool(route, "ar")
+    filtered_root = output_directory / "pe-resource-filtered"
+    filtered_root.mkdir(parents=True, exist_ok=True)
+    linked_archives: list[Path] = []
+    exclusions: list[dict[str, object]] = []
+    for index, archive in enumerate(archives, 1):
+        listing = subprocess.run(
+            [str(archive_tool), "t", str(archive)],
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        if listing.returncode != 0:
+            raise RuntimeError(
+                f"archive member listing failed for {route.id}: "
+                f"{listing.stderr[-2000:]}"
+            )
+        members = [
+            member
+            for member in listing.stdout.splitlines()
+            if _is_pe_resource_archive_member(member)
+        ]
+        if not members:
+            linked_archives.append(archive)
+            continue
+        filtered = filtered_root / f"{index:03d}-{archive.name}"
+        shutil.copy2(archive, filtered)
+        deletion = subprocess.run(
+            [str(archive_tool), "d", str(filtered), *members],
+            text=True,
+            capture_output=True,
+            timeout=120,
+            check=False,
+        )
+        if deletion.returncode != 0:
+            raise RuntimeError(
+                f"archive resource filtering failed for {route.id}: "
+                f"{deletion.stderr[-2000:]}"
+            )
+        linked_archives.append(filtered)
+        exclusions.append(
+            {
+                "archive": str(archive),
+                "archive_sha256": _sha256(archive),
+                "members": members,
+            }
+        )
+    return linked_archives, exclusions
 
 
 def _needs_android_32_text_relocations(route, stderr: str) -> bool:
@@ -881,6 +1002,14 @@ def _link_composite(
             f"expected {LINK_HARNESS_POLICY!r}"
         )
     output.parent.mkdir(parents=True, exist_ok=True)
+    link_archives = list(archives)
+    excluded_archive_members: list[dict[str, object]] = []
+    if route.binary_format == "PE/COFF":
+        link_archives, excluded_archive_members = _pe_archives_without_resource_members(
+            route,
+            archives,
+            output.parent,
+        )
 
     def command(
         support: list[Path], *, allow_android_32_text_relocations: bool = False
@@ -893,7 +1022,7 @@ def _link_composite(
                 "-Wl,/force:unresolved",
                 "-Wl,/force:multiple",
                 "-Wl,--whole-archive",
-                *map(str, archives),
+                *map(str, link_archives),
                 "-Wl,--no-whole-archive",
                 "-o",
                 str(output),
@@ -911,7 +1040,7 @@ def _link_composite(
             f"-Wl,-Map,{truth_map}",
             *map(str, support),
             "-Wl,--whole-archive",
-            *map(str, archives),
+            *map(str, link_archives),
             "-Wl,--no-whole-archive",
             "-o",
             str(output),
@@ -924,7 +1053,8 @@ def _link_composite(
     )
     log = result.stdout + result.stderr
     stack_support_attempted = False
-    for _attempt in range(2):
+    dso_support_attempted = False
+    for _attempt in range(4):
         if result.returncode == 0:
             break
         if (
@@ -969,8 +1099,45 @@ def _link_composite(
             )
             if compiled.returncode != 0 or not support_object.is_file():
                 break
-            support = [support_object]
+            support.append(support_object)
             retry_label = "stack-check support"
+        elif (
+            not dso_support_attempted
+            and route.binary_format == "ELF"
+            and "__dso_handle" in result.stderr
+        ):
+            dso_support_attempted = True
+            source = output.parent / "dso-handle.c"
+            support_object = output.parent / "dso-handle.o"
+            source.write_text(
+                "void *__dso_handle = &__dso_handle;\n",
+                encoding="utf-8",
+            )
+            compiled = subprocess.run(
+                [
+                    *route.compiler,
+                    "-fPIC",
+                    "-c",
+                    "-x",
+                    "c",
+                    str(source),
+                    "-o",
+                    str(support_object),
+                ],
+                text=True,
+                capture_output=True,
+                timeout=120,
+                check=False,
+            )
+            log += (
+                "\n--- validation C++ DSO support ---\n"
+                + compiled.stdout
+                + compiled.stderr
+            )
+            if compiled.returncode != 0 or not support_object.is_file():
+                break
+            support.append(support_object)
+            retry_label = "C++ DSO support"
         else:
             break
         output.unlink(missing_ok=True)
@@ -1002,8 +1169,13 @@ def _link_composite(
         linker_compatibility=(
             "android-32-text-relocations"
             if allow_android_32_text_relocations
-            else "strict"
+            else (
+                "pe-coff-resource-objects-excluded"
+                if excluded_archive_members
+                else "strict"
+            )
         ),
+        excluded_archive_members=excluded_archive_members,
     )
     return output
 

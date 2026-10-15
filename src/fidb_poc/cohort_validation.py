@@ -114,6 +114,8 @@ _STAGES = (
     "retention",
     "corpus-admission",
 )
+_REGISTRY_V1 = "fidb-validation-cohort-registry/v1"
+_REGISTRY_V2 = "fidb-validation-cohort-registry/v2"
 
 
 def _sha256(path: Path) -> str:
@@ -232,8 +234,9 @@ def _load_bound_cohorts(
 ) -> list[dict[str, object]]:
     path = _inside(root, lifecycle["cohort_registry"], "validation cohort registry")
     document = tomllib.loads(path.read_text(encoding="utf-8"))
+    registry_schema = document.get("schema_version")
     if set(document) != {"schema_version", "state", "language_id", "cohort"} or (
-        document["schema_version"] != "fidb-validation-cohort-registry/v1"
+        registry_schema not in {_REGISTRY_V1, _REGISTRY_V2}
         or document["state"] != "planned-disarmed"
         or document["language_id"] != lifecycle["language_id"]
     ):
@@ -243,16 +246,18 @@ def _load_bound_cohorts(
     ids: set[str] = set()
     orders: set[int] = set()
     for raw in document["cohort"]:
-        expected_fields = {
+        common_fields = {
             "id",
             "order",
             "label",
             "state",
             "source_pack",
-            "width_batch",
             "seed",
             "source_ids",
         }
+        expected_fields = common_fields | (
+            {"width_batch"} if registry_schema == _REGISTRY_V1 else {"width_bindings"}
+        )
         if not isinstance(raw, dict) or set(raw) != expected_fields:
             raise ValueError("validation cohort registry row fields are invalid")
         identifier = str(raw["id"])
@@ -271,38 +276,103 @@ def _load_bound_cohorts(
         orders.add(order)
         source_path = _inside(root, raw["source_pack"], "cohort source pack")
         source = tomllib.loads(source_path.read_text(encoding="utf-8"))
-        available = {
-            f'{item["id"]}@{item["version"]}' for item in source.get("source", [])
+        source_rows = {
+            f'{item["id"]}@{item["version"]}': item for item in source.get("source", [])
         }
+        available = set(source_rows)
         if not set(source_ids).issubset(available):
             raise ValueError(
                 f"validation cohort {identifier} is absent from its source pack"
             )
-        batch_path = str(raw["width_batch"])
-        batch = batches.get(batch_path)
-        if batch is None:
+        if registry_schema == _REGISTRY_V1:
+            binding_rows = [
+                {"source_id": identity, "width_batch": str(raw["width_batch"])}
+                for identity in source_ids
+            ]
+        else:
+            binding_rows = raw["width_bindings"]
+            if not isinstance(binding_rows, list) or any(
+                not isinstance(binding, dict)
+                or set(binding) != {"source_id", "width_batch"}
+                for binding in binding_rows
+            ):
+                raise ValueError(
+                    f"validation cohort {identifier} width bindings are invalid"
+                )
+        bound_identities = [str(binding["source_id"]) for binding in binding_rows]
+        if len(bound_identities) != len(set(bound_identities)) or set(
+            bound_identities
+        ) != set(source_ids):
             raise ValueError(
-                f"validation cohort {identifier} width batch is unavailable"
+                f"validation cohort {identifier} width bindings do not cover its sources"
             )
-        requested_names = {identity.rsplit("@", 1)[0] for identity in source_ids}
-        batch_names = {str(item["id"]) for item in batch["libraries"]}
-        if requested_names != batch_names:
-            raise ValueError(
-                f"validation cohort {identifier} does not match its width batch"
+        binding_status = []
+        bound_batches: dict[str, Mapping[str, object]] = {}
+        bound_executions: dict[str, int] = {}
+        for binding in binding_rows:
+            identity = str(binding["source_id"])
+            batch_path = str(binding["width_batch"])
+            batch = batches.get(batch_path)
+            if batch is None:
+                raise ValueError(
+                    f"validation cohort {identifier} width batch is unavailable: {batch_path}"
+                )
+            name, version = identity.rsplit("@", 1)
+            matches = [
+                item
+                for item in batch["libraries"]
+                if str(item["id"]) == name and str(item["version"]) == version
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"validation cohort {identifier} source {identity} is absent from {batch_path}"
+                )
+            source_row = source_rows[identity]
+            if str(matches[0]["sha256"]) != str(source_row["sha256"]):
+                raise ValueError(
+                    f"validation cohort {identifier} source pin differs from {batch_path}: {identity}"
+                )
+            bound_batches[batch_path] = batch
+            applicable_executions = int(
+                matches[0].get(
+                    "applicable_executions",
+                    batch["summary"]["executions_per_library"],  # type: ignore[index]
+                )
+            )
+            bound_executions[batch_path] = (
+                bound_executions.get(batch_path, 0) + applicable_executions
+            )
+            binding_status.append(
+                {
+                    "source_id": identity,
+                    "width_batch": batch_path,
+                    "source_sha256": str(source_row["sha256"]),
+                    "applicable_executions": applicable_executions,
+                }
             )
         ranked = _sha256_ranked(str(raw["seed"]), source_ids)
         split = len(ranked) // 2
-        readiness = batch["readiness"]
+        readiness_rows = [batch["readiness"] for batch in bound_batches.values()]
+        queue_states = {str(readiness["queue_state"]) for readiness in readiness_rows}
+        queue_eligible = sum(
+            (
+                bound_executions[path]
+                if int(batch["readiness"]["queue_eligible_executions"]) > 0  # type: ignore[index]
+                else 0
+            )
+            for path, batch in bound_batches.items()
+        )
         rows.append(
             {
                 **raw,
                 "source_ids": source_ids,
                 "fold_a": ranked[:split],
                 "fold_b": ranked[split:],
-                "width_batch_state": readiness["queue_state"],
-                "width_queue_eligible_executions": readiness[
-                    "queue_eligible_executions"
-                ],
+                "width_bindings": binding_status,
+                "width_batch_state": (
+                    next(iter(queue_states)) if len(queue_states) == 1 else "mixed"
+                ),
+                "width_queue_eligible_executions": queue_eligible,
                 "validation_state": "awaiting-sealed-width",
                 "automatic_materialization": lifecycle["execution"][
                     "automatic_materialization"

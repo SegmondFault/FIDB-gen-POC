@@ -1,0 +1,15 @@
+schema_version = "fidb-validation-schedule/v1"
+name = "machine-validation"
+state = "scheduled-claim-blocked"
+production_queue_mutation = false
+
+[[trigger]]
+id = "c80-011-020-fidb-cohort"
+kind = "validation-run"
+authority = "validation/machine-validation-c80-011-020.toml"
+after = "after-complete-c80-011-020-fidb-cohort"
+automatic_materialization = true
+automatic_scheduling = true
+state = "scheduled-claim-blocked"
+claim_gate = "first-run-canary-after-cohort-complete"
+manifest = "plans/validation-materialized/c80-011-020-fidb-cohort/manifest.toml"

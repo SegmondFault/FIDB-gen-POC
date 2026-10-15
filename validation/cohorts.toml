@@ -1,4 +1,4 @@
-schema_version = "fidb-validation-cohort-registry/v1"
+schema_version = "fidb-validation-cohort-registry/v2"
 state = "planned-disarmed"
 language_id = "c"
 
@@ -8,7 +8,6 @@ order = 2
 label = "C ranks 11–20 frozen five/five machine validation"
 state = "planned-disarmed"
 source_pack = "sources/c-top20-v1.toml"
-width_batch = "batches/c-11-20-mega-width.toml"
 seed = "679f26a50994e94a704fdc4ee26d23b4699b5ad6aca15651bbc6f50db310b46b"
 source_ids = [
   "harfbuzz@14.4.0",
@@ -22,6 +21,18 @@ source_ids = [
   "libtiff@4.7.2",
   "libpng@1.6.58",
 ]
+width_bindings = [
+  { source_id = "harfbuzz@14.4.0", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "freetype@2.14.3", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "glib@2.88.3", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "expat@2.8.2", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "brotli@1.2.0", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "libjpeg-turbo@3.2.0", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "libunistring@1.4.2", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "bzip2@1.0.8", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "libtiff@4.7.2", width_batch = "batches/c-11-20-mega-width.toml" },
+  { source_id = "libpng@1.6.58", width_batch = "batches/c-11-20-mega-width.toml" },
+]
 
 [[cohort]]
 id = "c-top30-cohort-003"
@@ -29,7 +40,6 @@ order = 3
 label = "C ranks 21–30 frozen five/five machine validation"
 state = "planned-disarmed"
 source_pack = "sources/c-top30-v1.toml"
-width_batch = "batches/c-21-30-mega-width.toml"
 seed = "e785196fb647b61f5ba262c7b78f7699c9c009fd44628e7ba2f715d24ea0725c"
 source_ids = [
   "zlib@1.3.2",
@@ -42,4 +52,112 @@ source_ids = [
   "libuv@1.52.1",
   "openjpeg@2.5.4",
   "opus@1.6.1",
+]
+width_bindings = [
+  { source_id = "zlib@1.3.2", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "libidn2@2.3.8", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "libffi@3.8.0", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "icu@78.3", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "libxml2@2.15.3", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "libgcrypt@1.12.2", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "gnutls@3.8.13", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "libuv@1.52.1", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "openjpeg@2.5.4", width_batch = "batches/c-21-30-mega-width.toml" },
+  { source_id = "opus@1.6.1", width_batch = "batches/c-21-30-mega-width.toml" },
+]
+
+[[cohort]]
+id = "c80-011-020-fidb-cohort"
+order = 4
+label = "C80 four-source ranks 11–20 FIDB ingestion cohort"
+state = "planned-disarmed"
+source_pack = "sources/c80-011-020-v1.toml"
+seed = "a18784f8215a36531d347cf854182942a1af393fdd7cb2b612e0845d81066d28"
+source_ids = [
+  "zstd@1.5.7",
+  "libltdl@2.6.2",
+  "freetype@2.14.3",
+  "harfbuzz@14.4.0",
+  "libxcb@1.17.0",
+  "protobuf@36.1",
+  "gmp@6.3.0",
+  "pcre2@10.48",
+  "lz4@1.10.0",
+  "libdbus@1.16.2",
+]
+width_bindings = [
+  { source_id = "zstd@1.5.7", width_batch = "batches/c-next-nine-mega-width.toml" },
+  { source_id = "libltdl@2.6.2", width_batch = "batches/c80-011-020-new-fidb-width.toml" },
+  { source_id = "freetype@2.14.3", width_batch = "batches/c80-011-020-new-fidb-width.toml" },
+  { source_id = "harfbuzz@14.4.0", width_batch = "batches/c80-011-020-new-fidb-width.toml" },
+  { source_id = "libxcb@1.17.0", width_batch = "batches/c80-011-020-new-fidb-width.toml" },
+  { source_id = "protobuf@36.1", width_batch = "batches/c-malware-priority-native-v1.toml" },
+  { source_id = "gmp@6.3.0", width_batch = "batches/c-next-nine-mega-width.toml" },
+  { source_id = "pcre2@10.48", width_batch = "batches/c-next-nine-mega-width.toml" },
+  { source_id = "lz4@1.10.0", width_batch = "batches/c-next-nine-mega-width.toml" },
+  { source_id = "libdbus@1.16.2", width_batch = "batches/c80-011-020-new-fidb-width.toml" },
+]
+
+[[cohort]]
+id = "c80-021-030-fidb-cohort"
+order = 5
+label = "C80 four-source ranks 21–30 FIDB ingestion cohort"
+state = "planned-disarmed"
+source_pack = "sources/c80-021-030-v1.toml"
+seed = "be2125323e1f43f710c1e5d0823d78fa923efd7728aa18533ad8545e830d5e86"
+source_ids = [
+  "magickcore@7.1.2-31",
+  "ncurses@6.6",
+  "fmt@12.2.0",
+  "expat@2.8.4",
+  "fontconfig@2.18.3",
+  "cairo@1.18.4",
+  "bzip2@1.0.8",
+  "readline@8.3",
+  "libtiff@4.7.2",
+  "libkrb5@1.22.2",
+]
+width_bindings = [
+  { source_id = "magickcore@7.1.2-31", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "ncurses@6.6", width_batch = "batches/c-malware-priority-native-v1.toml" },
+  { source_id = "fmt@12.2.0", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "expat@2.8.4", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "fontconfig@2.18.3", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "cairo@1.18.4", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "bzip2@1.0.8", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "readline@8.3", width_batch = "batches/c-next-nine-mega-width.toml" },
+  { source_id = "libtiff@4.7.2", width_batch = "batches/c80-021-030-new-fidb-width.toml" },
+  { source_id = "libkrb5@1.22.2", width_batch = "batches/c-malware-priority-native-v1.toml" },
+]
+
+[[cohort]]
+id = "c80-031-040-fidb-cohort"
+order = 6
+label = "C80 four-source ranks 31–40 replenished FIDB ingestion cohort"
+state = "planned-disarmed"
+source_pack = "sources/c80-031-040-new-fidb-v1.toml"
+seed = "1a1783ca2e0440e0148c7d754c49cc8d62d8bfbf888cdf9052803e148bf3ca87"
+source_ids = [
+  "libx11@1.8.13",
+  "libjpeg-turbo@3.2.0",
+  "poppler@26.09.0",
+  "libyaml@0.2.5",
+  "gdk-pixbuf@2.44.8",
+  "libiconv@1.19",
+  "brotli@1.2.0",
+  "libjpeg@10",
+  "qtbase@6.11.2",
+  "pango@1.58.2",
+]
+width_bindings = [
+  { source_id = "libx11@1.8.13", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "libjpeg-turbo@3.2.0", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "poppler@26.09.0", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "libyaml@0.2.5", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "gdk-pixbuf@2.44.8", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "libiconv@1.19", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "brotli@1.2.0", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "libjpeg@10", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "qtbase@6.11.2", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
+  { source_id = "pango@1.58.2", width_batch = "batches/c80-031-040-new-fidb-width.toml" },
 ]

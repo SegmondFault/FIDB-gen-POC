@@ -8,7 +8,7 @@ minimum_final_partial_size = 2
 validation_method_authority = "validation/fid-matching.toml"
 validation_method_authority_sha256 = "1d9fc8fb9255b6c3723f2dbc0810224f0973b0005485ec6d82e2679fb4a778fe"
 cohort_registry = "validation/cohorts.toml"
-cohort_registry_sha256 = "defa9165d22eccf5eb67de634af5b343f7d922b2181da0187ed0357647b2ba35"
+cohort_registry_sha256 = "58686c8fb077855434893a637ef640bb38a45e5eafd1f56a885aa382556a6bd6"
 query_evidence_contract = "fidb-integrated-query-evidence/v1"
 
 stages = [

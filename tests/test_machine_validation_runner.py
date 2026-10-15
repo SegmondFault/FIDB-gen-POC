@@ -23,6 +23,7 @@ from fidb_poc.machine_validation_runner import (
     _load_prepared_fold,
     _post_validation_retention,
     _prepared_fold_path,
+    _production_evidence,
     _prior_supervisor_attempts,
     _query_index,
     _query_analysis_policy,
@@ -55,6 +56,7 @@ from fidb_poc.validation_analysis import (
 from fidb_poc.machine_validation_hashes import (
     ANALYSIS_ENGINE,
     DECISION_UNIT,
+    _applicable_unit_cohort,
     _classify_fold,
     _compile_hash_type_analysis,
     _create_evidence,
@@ -117,6 +119,167 @@ class MachineValidationRunnerTests(unittest.TestCase):
             {("a@1", "route", "o2"), ("b@1", "route", "o2")},
         )
 
+    def test_production_evidence_reuses_unique_historical_rows_and_prefers_active(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ledger = root / "ledger.sqlite3"
+            connection = sqlite3.connect(ledger)
+            connection.executescript("""
+                CREATE TABLE jobs(
+                    job_id TEXT PRIMARY KEY,
+                    active INTEGER NOT NULL,
+                    state TEXT NOT NULL,
+                    plan_digest TEXT NOT NULL,
+                    base_cell_id TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE resolved_cells(
+                    plan_digest TEXT NOT NULL,
+                    cell_id TEXT NOT NULL,
+                    cell_json TEXT NOT NULL,
+                    PRIMARY KEY(plan_digest, cell_id)
+                );
+            """)
+
+            def add_job(
+                job_id: str,
+                route: str,
+                *,
+                active: bool,
+                source_pin: str,
+                updated_at: str = "2026-09-01T00:00:00+00:00",
+            ) -> Path:
+                attempt = root / "artifacts" / job_id / "attempt-1"
+                signatures = attempt / "artifacts/libs/fid-signatures"
+                signatures.mkdir(parents=True)
+                signature = signatures / f"{job_id}.jsonl"
+                signature.write_text(job_id + "\n", encoding="utf-8")
+                cell_id = f"cell-{job_id}"
+                cell = {
+                    "recipe": {
+                        "name": "one",
+                        "version": "1",
+                        "sha256": source_pin,
+                    },
+                    "toolchain": {"route": route},
+                    "build": {"treatment": "o2"},
+                }
+                result = {"attempt_root": str(attempt.relative_to(root))}
+                connection.execute(
+                    "INSERT INTO resolved_cells VALUES (?,?,?)",
+                    (job_id, cell_id, json.dumps(cell)),
+                )
+                connection.execute(
+                    "INSERT INTO jobs VALUES (?,?,?,?,?,?,?)",
+                    (
+                        job_id,
+                        int(active),
+                        "complete",
+                        job_id,
+                        cell_id,
+                        json.dumps(result),
+                        updated_at,
+                    ),
+                )
+                return signature
+
+            add_job(
+                "historical-duplicate", "route-one", active=False, source_pin="a" * 64
+            )
+            current = add_job("current", "route-one", active=True, source_pin="a" * 64)
+            historical = add_job(
+                "historical-only", "route-two", active=False, source_pin="a" * 64
+            )
+            add_job(
+                "historical-older",
+                "route-four",
+                active=False,
+                source_pin="a" * 64,
+                updated_at="2026-09-01T00:00:00+00:00",
+            )
+            newest = add_job(
+                "historical-newest",
+                "route-four",
+                active=False,
+                source_pin="a" * 64,
+                updated_at="2026-09-02T00:00:00+00:00",
+            )
+            add_job("wrong-pin", "route-three", active=True, source_pin="b" * 64)
+            connection.commit()
+            connection.close()
+
+            archives, signatures = _production_evidence(
+                root,
+                {"ledger": ledger.name},
+                {"one@1"},
+                {"one@1": "a" * 64},
+                verify_archives=False,
+            )
+
+            self.assertEqual(archives, {})
+            self.assertEqual(signatures[("one@1", "route-one", "o2")]["path"], current)
+            self.assertEqual(
+                signatures[("one@1", "route-two", "o2")]["path"], historical
+            )
+            self.assertEqual(signatures[("one@1", "route-four", "o2")]["path"], newest)
+            self.assertNotIn(("one@1", "route-three", "o2"), signatures)
+
+    def test_hash_analysis_uses_only_applicable_unit_owners(self):
+        unit = {
+            "fold_a_owners": ["one@1"],
+            "fold_b_owners": ["two@1"],
+        }
+        applicable = _applicable_unit_cohort(
+            unit,
+            ["one@1", "inapplicable@1", "two@1"],
+        )
+        self.assertEqual(applicable, ["one@1", "two@1"])
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            reference = sqlite3.connect(root / "reference.sqlite3")
+            signatures = {}
+            for index, owner in enumerate(applicable, start=1):
+                source = root / f"{owner}.jsonl"
+                source.write_text(
+                    json.dumps(
+                        {
+                            "address": str(index),
+                            "function_name": f"function-{index}",
+                            "ghidra_language_id": "lang",
+                            "full_hash": f"0{index}",
+                            "specific_hash": f"s{index}",
+                            "specific_hash_additional_size": 0,
+                            "code_unit_size": index,
+                        }
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                signatures[(owner, "route", "treatment")] = {
+                    "path": source,
+                    "source": source.name,
+                }
+
+            loaded = _load_unit_reference(
+                reference,
+                signatures,
+                applicable,
+                "route",
+                "treatment",
+            )
+            owners = {
+                row[0]
+                for row in reference.execute(
+                    "SELECT DISTINCT owner FROM temp.unit_reference"
+                )
+            }
+            reference.close()
+
+        self.assertEqual(loaded, 2)
+        self.assertEqual(owners, {"one@1", "two@1"})
+
     def test_link_qualification_follows_the_runtime_authority(self):
         evidence = {
             "runtime": {
@@ -147,9 +310,7 @@ class MachineValidationRunnerTests(unittest.TestCase):
                 return_value=admission,
             ) as admit,
         ):
-            actual = _resolve_link_qualification(
-                Path("/tmp"), "cohort-run", evidence
-            )
+            actual = _resolve_link_qualification(Path("/tmp"), "cohort-run", evidence)
 
         self.assertEqual(actual, (admission, plan, status))
         load.assert_called_once_with(Path("/tmp"), "validation/cohort-link.toml")
@@ -1466,6 +1627,62 @@ class MachineValidationRunnerTests(unittest.TestCase):
             self.assertNotIn("-Wl,--unresolved-symbols=ignore-all", calls[2])
             self.assertIn("validation composite retry", (root / "link.log").read_text())
 
+    def test_elf_composite_retries_hidden_dso_handle_with_target_stub(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "library.a"
+            archive.write_bytes(b"archive")
+            output = root / "truth.elf"
+            calls = []
+
+            def run(command, **_kwargs):
+                calls.append(command)
+                if "-c" in command:
+                    Path(command[-1]).write_bytes(b"object")
+                    return Mock(returncode=0, stdout="", stderr="")
+                if len(calls) == 1:
+                    return Mock(
+                        returncode=1,
+                        stdout="",
+                        stderr=(
+                            "undefined reference to `__dso_handle'; relocation "
+                            "against undefined hidden symbol `__dso_handle'"
+                        ),
+                    )
+                output.write_bytes(b"\x7fELF")
+                return Mock(returncode=0, stdout="", stderr="")
+
+            route = SimpleNamespace(
+                id="linux-x86-64-gcc-12",
+                binary_format="ELF",
+                compiler=("/toolchain/bin/x86_64-gcc",),
+            )
+            with (
+                patch(
+                    "fidb_poc.machine_validation_runner.subprocess.run",
+                    side_effect=run,
+                ),
+                patch("fidb_poc.machine_validation_runner._audit_linked_image"),
+            ):
+                linked = _link_composite(
+                    route,
+                    [archive],
+                    output,
+                    root / "link.map",
+                    harness_mode=LINK_HARNESS_POLICY,
+                )
+
+            self.assertEqual(linked, output)
+            self.assertEqual(len(calls), 3)
+            self.assertIn("-fPIC", calls[1])
+            self.assertIn("-x", calls[1])
+            self.assertIn("c", calls[1])
+            self.assertIn(str(root / "dso-handle.o"), calls[2])
+            self.assertIn(
+                "validation composite retry: C++ DSO support",
+                (root / "link.log").read_text(),
+            )
+
     def test_android_32_composite_records_bounded_text_relocation_retry(self):
         for architecture, relocation in (
             ("arm", "R_ARM_ABS32"),
@@ -1562,6 +1779,69 @@ class MachineValidationRunnerTests(unittest.TestCase):
                         harness_mode=LINK_HARNESS_POLICY,
                     )
             run.assert_called_once()
+
+    def test_windows_composite_excludes_non_code_resource_members(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / "library.a"
+            archive.write_bytes(b"archive")
+            output = root / "truth.dll"
+            calls = []
+
+            def run(command, **_kwargs):
+                calls.append(command)
+                if command[1] == "t":
+                    return Mock(
+                        returncode=0,
+                        stdout="code.obj\nlibrary.res.o\npackage.rc_version.o\n",
+                        stderr="",
+                    )
+                if command[1] == "d":
+                    return Mock(returncode=0, stdout="", stderr="")
+                output.write_bytes(b"MZ")
+                return Mock(returncode=0, stdout="", stderr="")
+
+            route = SimpleNamespace(
+                id="windows-x86-64",
+                binary_format="PE/COFF",
+                compiler=("/toolchain/bin/clang",),
+            )
+            with (
+                patch(
+                    "fidb_poc.machine_validation_runner._companion_tool",
+                    return_value=Path("/toolchain/bin/llvm-ar"),
+                ),
+                patch(
+                    "fidb_poc.machine_validation_runner.subprocess.run",
+                    side_effect=run,
+                ),
+                patch(
+                    "fidb_poc.machine_validation_runner._audit_linked_image"
+                ) as audit,
+            ):
+                linked = _link_composite(
+                    route,
+                    [archive],
+                    output,
+                    root / "link.map",
+                    harness_mode=LINK_HARNESS_POLICY,
+                )
+
+            self.assertEqual(linked, output)
+            self.assertEqual(
+                calls[1][1:3],
+                ["d", str(root / "pe-resource-filtered/001-library.a")],
+            )
+            self.assertEqual(calls[1][3:], ["library.res.o", "package.rc_version.o"])
+            self.assertIn(str(root / "pe-resource-filtered/001-library.a"), calls[2])
+            self.assertEqual(
+                audit.call_args.kwargs["linker_compatibility"],
+                "pe-coff-resource-objects-excluded",
+            )
+            self.assertEqual(
+                audit.call_args.kwargs["excluded_archive_members"][0]["members"],
+                ["library.res.o", "package.rc_version.o"],
+            )
 
     def test_zero_address_control_flow_is_detected_across_instruction_sets(self):
         lines = [

@@ -1,3 +1,5 @@
+import json
+import sqlite3
 import tempfile
 import tomllib
 import unittest
@@ -7,6 +9,9 @@ from unittest.mock import patch
 from fidb_poc.machine_validation import (
     LINK_HARNESS_POLICY,
     TRUTH_COPY_POLICY,
+    _ledger_applicability,
+    _ledger_evidence,
+    _width_run_evidence,
     compile_machine_validation,
     compile_validation_batch,
     load_machine_validation,
@@ -55,6 +60,23 @@ class MachineValidationTests(unittest.TestCase):
     def test_incomplete_cohort_cannot_materialize(self):
         with self.assertRaisesRegex(ValueError, "not eligible"):
             compile_validation_batch(self.root, evidence_override={})
+
+    def test_unmaterialized_libraries_fail_closed_against_the_full_width(self):
+        authority = load_machine_validation(self.root)
+        empty = {
+            identity: set() for identity in authority["randomization"]["canonical_ids"]
+        }
+        with patch(
+            "fidb_poc.machine_validation._cohort_evidence",
+            return_value=(empty, {"test": {"state": "available"}}, empty),
+        ):
+            status = compile_machine_validation(self.root)
+
+        self.assertEqual(status["summary"]["required_exact_inputs"], 2_220)
+        self.assertEqual(status["summary"]["completed_exact_inputs"], 0)
+        self.assertTrue(
+            all(row["required_exact_identities"] == 222 for row in status["libraries"])
+        )
 
     def test_complete_cohort_materializes_a_separate_scheduled_batch(self):
         empty = compile_machine_validation(self.root, evidence_override={})
@@ -120,6 +142,121 @@ class MachineValidationTests(unittest.TestCase):
             scheduled = compile_validation_batch(self.root, evidence_override=evidence)
 
         self.assertEqual(waiting["rendered_manifest"], scheduled["rendered_manifest"])
+
+    def test_reused_evidence_must_match_the_frozen_source_sha256(self):
+        identity = "example@1.0"
+        expected_sha256 = "a" * 64
+        wrong_sha256 = "b" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ledger = root / "ledger.sqlite3"
+            connection = sqlite3.connect(ledger)
+            connection.executescript("""
+                CREATE TABLE resolved_cells (
+                    plan_digest TEXT NOT NULL,
+                    cell_id TEXT NOT NULL,
+                    cell_json TEXT NOT NULL
+                );
+                CREATE TABLE jobs (
+                    plan_digest TEXT NOT NULL,
+                    base_cell_id TEXT NOT NULL,
+                    state TEXT NOT NULL,
+                    active INTEGER NOT NULL,
+                    blockers_json TEXT NOT NULL
+                );
+                """)
+            rows = (
+                (wrong_sha256, "complete", []),
+                (expected_sha256, "complete", []),
+                (
+                    expected_sha256,
+                    "blocked",
+                    ["library recipe does not support route"],
+                ),
+                (expected_sha256, "blocked", ["source is not cached"]),
+            )
+            for index, (digest, state, blockers) in enumerate(rows):
+                cell = {
+                    "recipe": {
+                        "name": "example",
+                        "version": "1.0",
+                        "sha256": digest,
+                    },
+                    "toolchain": {"route": f"route-{index}"},
+                    "build": {"treatment": "baseline_o2"},
+                }
+                connection.execute(
+                    "INSERT INTO resolved_cells VALUES (?, ?, ?)",
+                    ("plan", f"cell-{index}", json.dumps(cell)),
+                )
+                connection.execute(
+                    "INSERT INTO jobs VALUES (?, ?, ?, 1, ?)",
+                    ("plan", f"cell-{index}", state, json.dumps(blockers)),
+                )
+            connection.commit()
+            connection.close()
+
+            evidence = {identity: set()}
+            evidence_status = _ledger_evidence(
+                root,
+                ledger.name,
+                evidence,
+                {identity: expected_sha256},
+            )
+            applicability, applicability_status = _ledger_applicability(
+                root,
+                ledger.name,
+                (identity,),
+                {identity: expected_sha256},
+            )
+
+        self.assertEqual(evidence[identity], {("route-1", "baseline_o2")})
+        self.assertEqual(
+            applicability[identity],
+            {
+                ("route-1", "baseline_o2"),
+                ("route-3", "baseline_o2"),
+            },
+        )
+        self.assertEqual(evidence_status["rejected_source_pin_records"], 1)
+        self.assertEqual(applicability_status["rejected_source_pin_records"], 1)
+
+    def test_legacy_width_result_without_a_source_pin_is_not_reused(self):
+        identity = "example@1.0"
+        expected_sha256 = "a" * 64
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = root / "width-run.json"
+            result.write_text(
+                json.dumps(
+                    {
+                        "fixed_recipe": identity,
+                        "replay_results": [
+                            {
+                                "cells": [
+                                    {
+                                        "status": "complete",
+                                        "route_id": "route",
+                                        "treatment_id": "baseline_o2",
+                                    }
+                                ]
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            evidence = {identity: set()}
+            status = _width_run_evidence(
+                root,
+                "*.json",
+                evidence,
+                {identity: expected_sha256},
+            )
+
+        self.assertEqual(evidence[identity], set())
+        self.assertEqual(status["accepted_pairs"], 0)
+        self.assertEqual(status["rejected_source_pin_records"], 1)
 
     def test_applicability_shapes_measurable_units_without_inventing_inputs(self):
         empty = compile_machine_validation(self.root, evidence_override={})
