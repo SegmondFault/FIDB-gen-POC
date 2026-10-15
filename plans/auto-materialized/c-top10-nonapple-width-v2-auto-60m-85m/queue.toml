@@ -25,6 +25,13 @@ stop_claiming = "05:30"
 finish_started_batch = true
 chain_batches = true
 
+[schedule.tail_fill]
+enabled = true
+max_active_blocks = 2
+minimum_idle_slots = 4
+conservative_block_minutes = 60
+require_estimated_fit_before_cutoff = true
+
 [resources]
 min_available_memory_gib = 12
 min_free_disk_gib = 200

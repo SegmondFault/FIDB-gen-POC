@@ -4,11 +4,12 @@ builder_version = "route-treatment-bundles-v1"
 id = "c-top10-nonapple-width-v2-auto-60m-85m"
 state = "generated-disarmed"
 time_model = "performance/batch-planning.toml"
-time_plan_digest = "0c4aec714c50b04d9378575d228720f42cd42116cddcadc42422e09c78bc49df"
+time_plan_digest = "68aa4620e2d138bc61ccbd3830d42c9519ecc17840420edbd56c9fcc8dbfea53"
 source_queue_sha256 = "a3ff2658f1605855b6af405a159c7cf1e3517f395122b984eacea7deaf370b96"
 performance_profile = "reference-host-94g-balanced"
 queue = "plans/auto-materialized/c-top10-nonapple-width-v2-auto-60m-85m/queue.toml"
-campaign_digest = "f8286543106a8758bcc137ef023fea2275720bdb277ba5450d4d855e25757e63"
+canary_queue = "plans/auto-materialized/c-top10-nonapple-width-v2-auto-60m-85m/canary-queue.toml"
+campaign_digest = "bd98fe032ef7fe74dc6558373471722de985f798aef76009aa41560fae2b88e6"
 
 [policy]
 target_minutes = 60

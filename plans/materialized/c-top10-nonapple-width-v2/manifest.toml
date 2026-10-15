@@ -5,10 +5,10 @@ label = "C top ten · complete non-Apple width v2"
 state = "materialized-disarmed"
 language_id = "c"
 time_model = "performance/batch-planning.toml"
-time_plan_digest = "80d7453b0d27293895158d8537c458146ab449670507d286bbe7c36db2f9e1a6"
+time_plan_digest = "68aa4620e2d138bc61ccbd3830d42c9519ecc17840420edbd56c9fcc8dbfea53"
 performance_profile = "reference-host-94g-balanced"
 output_directory = "plans/materialized/c-top10-nonapple-width-v2"
-materialization_digest = "1c397902dfd93a78964b6ce838ff7bba0efed4b3c1ae5ee397777b91e5011389"
+materialization_digest = "fd05e14c573a4f89d43ace7c27b5e65b1e21bbb8a6eb4e29045470b1a7db58b8"
 
 [summary]
 blocks = 5
@@ -23,7 +23,7 @@ model_sha256 = "92c8e1b33a3eea481243150ffcc0b32a0710f5c72e6c25989b14adcdb9d08d09
 evidence_sha256 = "a93630597d9e248b727b1ce826ef553ad1cebdaf91105610f65262545ee7e661"
 performance_profiles_sha256 = "736a768e9532b3fc5f4db29e1cd2e7d6cf889aa7b4bf5e7bd900ed0691d777a9"
 width_batches_sha256 = "623f062e02ff0e9e86e57f49d5d9f0790be43d6b9bcb660dac9eae44ad10dbde"
-schedule_sha256 = "d98f97f8b9c17f4d6ab19a50172acbfa0cfbb896ea425c69ced7f9252e6a3dec"
+schedule_sha256 = "678b8276cd09e8a73600fb8fdd13f54373a0e057d9061a820efc1c25e65c24a3"
 
 [[blocks]]
 id = "c-top10-nonapple-width-v2-block-01"
