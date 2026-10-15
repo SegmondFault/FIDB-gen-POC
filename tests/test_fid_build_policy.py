@@ -185,9 +185,7 @@ class FidBuildPolicyTests(unittest.TestCase):
             selection.diagnostic_policy, GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY
         )
         self.assertEqual(len(selection.object_overrides), 1)
-        self.assertEqual(
-            selection.object_overrides[0].object_name, "harfbuzz.cc.o"
-        )
+        self.assertEqual(selection.object_overrides[0].object_name, "harfbuzz.cc.o")
         self.assertEqual(
             selection.object_overrides[0].analysis_policy, FID_BUILD_ANALYSIS_POLICY
         )
@@ -219,9 +217,7 @@ class FidBuildPolicyTests(unittest.TestCase):
         self.assertEqual(len(selection.object_overrides), 1)
         override = selection.object_overrides[0]
         self.assertEqual(override.object_name, "GfxFont.cc.o")
-        self.assertEqual(
-            override.analysis_policy, FID_BUILD_RECOVERY_ANALYSIS_POLICY
-        )
+        self.assertEqual(override.analysis_policy, FID_BUILD_RECOVERY_ANALYSIS_POLICY)
         self.assertEqual(override.progress_stall_seconds, 600)
 
     def test_checked_in_object_override_is_treatment_specific(self):

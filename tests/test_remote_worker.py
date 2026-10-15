@@ -37,9 +37,7 @@ class RemoteWorkerTests(unittest.TestCase):
         root = Path(temporary.name)
         manifest = root / "bsim-materialized.json"
         manifest.write_text(
-            json.dumps(
-                {"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}
-            ),
+            json.dumps({"schema_version": "fidb-bsim-c10-materialized-work-plan/v1"}),
             encoding="utf-8",
         )
         queue = root / "queue.toml"

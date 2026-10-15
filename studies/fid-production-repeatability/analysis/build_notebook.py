@@ -147,8 +147,7 @@ def _save_figure(figure: Any, stem: Path) -> None:
     # machine-generated lines so the release remains clean under Git's
     # whitespace gate as well as byte-for-byte reproducible.
     svg_path.write_text(
-        "\n".join(line.rstrip() for line in svg_path.read_text().splitlines())
-        + "\n",
+        "\n".join(line.rstrip() for line in svg_path.read_text().splitlines()) + "\n",
         encoding="utf-8",
     )
 

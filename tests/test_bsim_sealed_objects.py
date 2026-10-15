@@ -68,15 +68,18 @@ class SealedObjectInventoryTests(unittest.TestCase):
         staged = stage_sealed_objects(inventory, self.root, self.root / "stage")
         self.assertEqual(staged["object_count"], 2)
         self.assertEqual(
-            [(self.root / "stage" / row["name"]).read_bytes() for row in staged["objects"]],
+            [
+                (self.root / "stage" / row["name"]).read_bytes()
+                for row in staged["objects"]
+            ],
             list(self.payloads),
         )
 
     def test_inventory_rejects_digest_count_path_and_symlink_drift(self) -> None:
         cases = []
         changed = json.loads(json.dumps(self.document))
-        changed["evidence"]["analysis_artifact_sha256"] = "0" * 64 + ";" + _sha(
-            self.payloads[1]
+        changed["evidence"]["analysis_artifact_sha256"] = (
+            "0" * 64 + ";" + _sha(self.payloads[1])
         )
         cases.append((changed, "digest mismatch"))
         changed = json.loads(json.dumps(self.document))
@@ -99,7 +102,10 @@ class SealedObjectInventoryTests(unittest.TestCase):
         linked = self.attempt / "work/build/link"
         linked.symlink_to(self.paths[0].parent, target_is_directory=True)
         self.document["evidence"]["analysis_artifact_path"] = ";".join(
-            ("work/build/link/same.o", self.paths[1].relative_to(self.attempt).as_posix())
+            (
+                "work/build/link/same.o",
+                self.paths[1].relative_to(self.attempt).as_posix(),
+            )
         )
         self.document["evidence"]["analysis_artifact_sha256"] = ";".join(
             _sha(payload) for payload in self.payloads
@@ -108,7 +114,9 @@ class SealedObjectInventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(SealedObjectError, "symlink"):
             load_sealed_object_inventory(self.seal, self.root)
 
-    def test_program_mapping_is_name_and_digest_exact_with_explicit_aliases(self) -> None:
+    def test_program_mapping_is_name_and_digest_exact_with_explicit_aliases(
+        self,
+    ) -> None:
         inventory = load_sealed_object_inventory(self.seal, self.root)
         programs = []
         for row in inventory["objects"]:

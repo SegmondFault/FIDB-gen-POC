@@ -16,7 +16,6 @@ from typing import Any, Mapping
 
 from .bsim_evidence import iter_vector_index, sha256_file
 
-
 SCHEMA_VERSION = "fidb-bsim-corpus-vector-index/v1"
 ADMISSION_SCHEMA = "fidb-bsim-vector-corpus-admission/v1"
 _LOWER_HEX = frozenset("0123456789abcdef")
@@ -104,8 +103,7 @@ class BSimCollisionIndex:
         self.connection.close()
 
     def _initialize(self) -> None:
-        self.connection.executescript(
-            """
+        self.connection.executescript("""
             CREATE TABLE IF NOT EXISTS index_authority (
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                 schema_version TEXT NOT NULL,
@@ -139,8 +137,7 @@ class BSimCollisionIndex:
             BEFORE UPDATE ON vector_mapping BEGIN SELECT RAISE(ABORT, 'immutable vector mapping'); END;
             CREATE TRIGGER IF NOT EXISTS vector_mapping_no_delete
             BEFORE DELETE ON vector_mapping BEGIN SELECT RAISE(ABORT, 'immutable vector mapping'); END;
-            """
-        )
+            """)
         expected = {
             "schema_version": SCHEMA_VERSION,
             "index_id": self.index_id,
@@ -169,9 +166,7 @@ class BSimCollisionIndex:
             row = self.connection.execute(
                 "SELECT * FROM index_authority WHERE singleton = 1"
             ).fetchone()
-            if row is None or any(
-                row[key] != value for key, value in expected.items()
-            ):
+            if row is None or any(row[key] != value for key, value in expected.items()):
                 raise BSimCollisionIndexError(
                     "collision index is bound to different plan/manifest authority"
                 )
@@ -324,9 +319,10 @@ class BSimCollisionIndex:
     def verify_admission(self, receipt: Mapping[str, Any]) -> dict[str, Any]:
         """Reproduce a receipt from the durable rows and referenced vector file."""
 
-        if receipt.get("schema_version") != ADMISSION_SCHEMA or receipt.get(
-            "status"
-        ) != "pass":
+        if (
+            receipt.get("schema_version") != ADMISSION_SCHEMA
+            or receipt.get("status") != "pass"
+        ):
             raise BSimCollisionIndexError("unsupported vector-admission receipt")
         source_cell_id = _text(receipt.get("source_cell_id"), "source cell ID")
         row = self.connection.execute(
@@ -360,9 +356,9 @@ class BSimCollisionIndex:
         occurrences = self.connection.execute(
             "SELECT COUNT(*) FROM vector_occurrence"
         ).fetchone()[0]
-        admissions = self.connection.execute("SELECT COUNT(*) FROM admission").fetchone()[
-            0
-        ]
+        admissions = self.connection.execute(
+            "SELECT COUNT(*) FROM admission"
+        ).fetchone()[0]
         return {
             "schema_version": SCHEMA_VERSION,
             "index_id": self.index_id,

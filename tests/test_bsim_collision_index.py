@@ -155,9 +155,7 @@ class BSimCollisionIndexTests(unittest.TestCase):
             manifest_sha256="b" * 64,
         ):
             pass
-        with self.assertRaisesRegex(
-            BSimCollisionIndexError, "different plan/manifest"
-        ):
+        with self.assertRaisesRegex(BSimCollisionIndexError, "different plan/manifest"):
             BSimCollisionIndex(
                 self.database,
                 self.root,
