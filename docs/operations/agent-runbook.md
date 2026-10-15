@@ -126,10 +126,11 @@ uv run fidb-poc queue refresh-plan-pins --project-root . \
   --queue plans/<reviewed-promoted-queue>.toml --write
 ```
 
-Repeat `--queue` for a reviewed set. The command rejects armed queues and paths
-owned by `auto-batches`; regenerate those outputs with their owner. It does not
-open a coordinator ledger, arm a queue, or change execution state. Never copy a
-plan digest into a promoted queue by hand.
+Repeat `--queue` for a reviewed set. The command rejects armed queues,
+host-dependent automatic performance profiles and paths owned by
+`auto-batches`; regenerate those outputs with their owner. It does not open a
+coordinator ledger, arm a queue, or change execution state. Never copy a plan
+digest into a promoted queue by hand.
 
 ## Sources and recipes
 
