@@ -10,6 +10,7 @@ from fidb_poc.plan_request import resolve_plan
 from fidb_poc.validation_analysis import (
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+    FID_BUILD_RECOVERY_ANALYSIS_POLICY,
     GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
@@ -121,11 +122,11 @@ class FidBuildPolicyTests(unittest.TestCase):
             path.write_text(
                 path.read_text(encoding="utf-8").replace(
                     "progress_stall_seconds = 600",
-                    "progress_stall_seconds = 3601",
+                    "progress_stall_seconds = 7201",
                 ),
                 encoding="utf-8",
             )
-            with self.assertRaisesRegex(ValueError, "must be 1-3600"):
+            with self.assertRaisesRegex(ValueError, "must be 1-7200"):
                 load_fid_build_policy(root)
 
     def test_checked_in_authority_bounds_mips_logs_without_changing_analysis(self):
@@ -159,6 +160,69 @@ class FidBuildPolicyTests(unittest.TestCase):
             if item.object_name == "descriptor.cc.o"
         )
         self.assertEqual(descriptor.progress_stall_seconds, 1500)
+
+    def test_checked_in_harfbuzz_mips_policy_records_object_progress(self):
+        authority = load_fid_build_policy(self.project_root)
+        configuration = select_configuration(
+            load_configuration(
+                self.project_root / "worker.toml",
+                request_override=("harfbuzz@14.4.0",),
+            ),
+            route_ids=("linux-mips32-be-gcc",),
+            treatment_ids=("optimization_o0",),
+            profile=None,
+        )
+
+        selection = authority.select(
+            configuration.libraries[0],
+            configuration.routes[0],
+            configuration.treatments[0],
+        )
+
+        self.assertEqual(selection.rule_id, "harfbuzz-mips-object-progress-v1")
+        self.assertEqual(selection.analysis_policy, FID_BUILD_ANALYSIS_POLICY)
+        self.assertEqual(
+            selection.diagnostic_policy, GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY
+        )
+        self.assertEqual(len(selection.object_overrides), 1)
+        self.assertEqual(
+            selection.object_overrides[0].object_name, "harfbuzz.cc.o"
+        )
+        self.assertEqual(
+            selection.object_overrides[0].analysis_policy, FID_BUILD_ANALYSIS_POLICY
+        )
+        self.assertEqual(selection.object_overrides[0].progress_stall_seconds, 4800)
+
+    def test_checked_in_poppler_superh_recovery_is_exact_object_scoped(self):
+        authority = load_fid_build_policy(self.project_root)
+        configuration = select_configuration(
+            load_configuration(
+                self.project_root / "worker.toml",
+                request_override=("poppler@26.09.0",),
+            ),
+            route_ids=("linux-sh32-gcc",),
+            treatment_ids=("frame_pointer_omitted",),
+            profile=None,
+        )
+
+        selection = authority.select(
+            configuration.libraries[0],
+            configuration.routes[0],
+            configuration.treatments[0],
+        )
+
+        self.assertEqual(selection.rule_id, "poppler-superh-object-progress-v1")
+        self.assertEqual(selection.analysis_policy, FID_BUILD_ANALYSIS_POLICY)
+        self.assertEqual(
+            selection.diagnostic_policy, GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY
+        )
+        self.assertEqual(len(selection.object_overrides), 1)
+        override = selection.object_overrides[0]
+        self.assertEqual(override.object_name, "GfxFont.cc.o")
+        self.assertEqual(
+            override.analysis_policy, FID_BUILD_RECOVERY_ANALYSIS_POLICY
+        )
+        self.assertEqual(override.progress_stall_seconds, 600)
 
     def test_checked_in_object_override_is_treatment_specific(self):
         authority = load_fid_build_policy(self.project_root)

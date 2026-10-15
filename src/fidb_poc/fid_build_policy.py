@@ -11,6 +11,7 @@ from .config import Library, Route, SAFE_PATH_COMPONENT, Treatment
 from .validation_analysis import (
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+    FID_BUILD_RECOVERY_ANALYSIS_POLICY,
     GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
@@ -50,6 +51,7 @@ _OBJECT_OVERRIDE_FIELDS = {
 _ANALYSIS_POLICIES = {
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+    FID_BUILD_RECOVERY_ANALYSIS_POLICY,
 }
 _DIAGNOSTIC_POLICIES = {
     GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
@@ -321,7 +323,7 @@ def load_fid_build_policy(
                     row["progress_stall_seconds"],
                     f"object override {identifier} progress_stall_seconds",
                     minimum=1,
-                    maximum=3600,
+                    maximum=7200,
                 ),
                 reason=reason,
             )

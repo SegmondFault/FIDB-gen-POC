@@ -14,6 +14,7 @@ from fidb_poc.pipeline import find_ghidra, ghidra_environment, ghidra_identity
 from fidb_poc.validation_analysis import (
     FID_BUILD_ANALYSIS_POLICY,
     FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+    FID_BUILD_RECOVERY_ANALYSIS_POLICY,
     GHIDRA_DEFAULT_DIAGNOSTIC_POLICY,
     GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
 )
@@ -50,6 +51,7 @@ def main() -> int:
         choices=(
             FID_BUILD_ANALYSIS_POLICY,
             FID_BUILD_RELOCATABLE_GCC_EXCEPTION_DISABLED_POLICY,
+            FID_BUILD_RECOVERY_ANALYSIS_POLICY,
         ),
         required=True,
     )

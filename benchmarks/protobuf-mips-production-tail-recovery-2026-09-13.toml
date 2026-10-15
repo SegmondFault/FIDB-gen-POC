@@ -44,6 +44,75 @@ gcc13_final_wall_time_ns = 3139920000000
 gcc13_seal_sha256 = "3e641845ffe7771e3d736555c0360ceeb4794556b75891d96eaef140fbd0cf63"
 attempt_evidence_preserved = true
 
+[production_replay]
+queue = "plans/priority-queue.toml"
+batch = "c-malware-priority-native-v1-auto-30m-45m-chunk-038"
+sync_generation = 432
+started_at = "2026-09-14T01:25:43.633970Z"
+completed_at = "2026-09-14T05:26:07.377733Z"
+recovered_cells = 7
+completed_cells = 7
+failed_cells = 0
+batch_completed_cells = 36
+batch_total_cells = 36
+global_completed_jobs = 3426
+global_failed_jobs = 0
+global_queued_jobs = 0
+global_running_jobs = 0
+final_queue_state = "paused-disarmed"
+recovery_commit = "8741d60b"
+manual_worker_discovery_commit = "f67269ef"
+attempt_evidence_preserved = true
+
+[[production_replay.cell]]
+route = "linux-mips32-be-gcc-12"
+treatment = "optimization_o0"
+attempt = 5
+wall_time_ns = 12696055980027
+seal_sha256 = "12bbec93c0c3fcb6564d239335c1f3685e8aa0e79a52f20bac2d279f1780c0db"
+
+[[production_replay.cell]]
+route = "linux-mips32-be-gcc-13"
+treatment = "optimization_o0"
+attempt = 5
+wall_time_ns = 14423743008077
+seal_sha256 = "7bd5fef9b603b30ee6018f68dc4dd6c0bd21bbfb8497265cabcd3218d11d21b2"
+
+[[production_replay.cell]]
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+attempt = 5
+wall_time_ns = 3877082973719
+seal_sha256 = "ffd4fa84d109edc00249aa8ae2b85d374a49347ed4866064115f45b538e895c3"
+
+[[production_replay.cell]]
+route = "linux-mips32-le-gcc-12"
+treatment = "frame_pointer_omitted"
+attempt = 5
+wall_time_ns = 587437972426
+seal_sha256 = "7fa272d78431940c95720d80d43b31c950f7a1803a8986c933532a39265356a6"
+
+[[production_replay.cell]]
+route = "linux-mips32-le-gcc-12"
+treatment = "stack_protector_strong"
+attempt = 5
+wall_time_ns = 597602994740
+seal_sha256 = "97740e4f5bb1753b791b62f9b137b765311b301b8714af247924aabdf17f6e83"
+
+[[production_replay.cell]]
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+attempt = 5
+wall_time_ns = 3931165038049
+seal_sha256 = "5e7f5371aee140a57cb0d9a51f2780157a8b89e0e81455179926ad7f8a24cd5e"
+
+[[production_replay.cell]]
+route = "linux-mips32-le-gcc-13"
+treatment = "frame_pointer_omitted"
+attempt = 5
+wall_time_ns = 585410021245
+seal_sha256 = "2b0cac946975fa3562efaca8d8f5edcb83e7ef6409c073737d0edf0470085b46"
+
 [cascade]
 failure_class = "PathologicalCellError"
 failure_stage = "ghidra-import-analysis"
