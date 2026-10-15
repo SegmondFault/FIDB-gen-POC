@@ -46,6 +46,42 @@ class CoordinatorTests(unittest.TestCase):
         with Coordinator(self.database, initialize_schema=False) as coordinator:
             self.assertEqual(coordinator.status()["sync_generation"], 0)
 
+    def test_runtime_status_reads_legacy_state_without_authority_columns(self):
+        with Coordinator(self.database):
+            pass
+        connection = sqlite3.connect(self.database)
+        try:
+            connection.execute(
+                "ALTER TABLE coordinator_state DROP COLUMN config_sha256"
+            )
+            connection.execute(
+                "ALTER TABLE coordinator_state DROP COLUMN arm_authority_id"
+            )
+            connection.commit()
+            legacy_columns = {
+                str(row[1])
+                for row in connection.execute("PRAGMA table_info(coordinator_state)")
+            }
+        finally:
+            connection.close()
+
+        with Coordinator(self.database, initialize_schema=False) as coordinator:
+            status = coordinator.status()
+
+        self.assertIsNone(status["config_sha256"])
+        self.assertIsNone(status["arm_authority_id"])
+        connection = sqlite3.connect(self.database)
+        try:
+            observed_columns = {
+                str(row[1])
+                for row in connection.execute("PRAGMA table_info(coordinator_state)")
+            }
+        finally:
+            connection.close()
+        self.assertEqual(observed_columns, legacy_columns)
+        self.assertNotIn("config_sha256", observed_columns)
+        self.assertNotIn("arm_authority_id", observed_columns)
+
     def test_typed_coordinator_rejects_foreign_legacy_bsim_ledger(self):
         connection = sqlite3.connect(self.database)
         try:
@@ -176,6 +212,40 @@ class CoordinatorTests(unittest.TestCase):
             self.project_root,
         )
 
+    def bsim_plan(self, *, cells: int = 1) -> dict[str, object]:
+        resolved_cells = [
+            {
+                "id": f"sealed-cell-{position}",
+                "matrix": "c10-openssl",
+                "kind": "bsim-sealed",
+                "status": "planned",
+                "routing": {
+                    "executor": "bsim-local",
+                    "worker_pool": "bsim-local",
+                },
+            }
+            for position in range(1, cells + 1)
+        ]
+        return {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": f"{cells}-bsim-cells",
+            "plan_digest": hashlib.sha256(
+                f"test-bsim-plan:{cells}".encode("ascii")
+            ).hexdigest(),
+            "matrices": [{"id": "c10-openssl", "kind": "bsim-sealed"}],
+            "cells": resolved_cells,
+            "queue_preview": [
+                {
+                    "position": position,
+                    "base_cell": str(cell["id"]),
+                    "factor_variants": [],
+                    "state": "planned",
+                    "blockers": [],
+                }
+                for position, cell in enumerate(resolved_cells, start=1)
+            ],
+        }
+
     def write_mixed_pool_queue(self) -> Path:
         path = self.directory / "mixed-pools.toml"
         path.write_text(
@@ -268,6 +338,167 @@ matrices = ["tier0-uclibc-powerpc"]
                 reopened.connection.execute(
                     "UPDATE events SET actor = 'changed' WHERE event_id = 1"
                 )
+
+    def test_guarded_virgin_sync_rejects_stale_initializer_without_mutation(self):
+        path = self.write_queue(armed=False, batch_extra="executions = 1")
+        config = self.config(path)
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        first = Coordinator(self.database, expected_workload="bsim")
+        stale = Coordinator(self.database, expected_workload="bsim")
+        try:
+            initial = first.sync_queue(
+                config,
+                now=10,
+                plan_resolver=resolver,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            before = first.snapshot()
+
+            with self.assertRaisesRegex(
+                CoordinatorError, "virgin generation-zero coordinator"
+            ):
+                stale.sync_queue(
+                    config,
+                    now=11,
+                    plan_resolver=resolver,
+                    expected_current_sync_generation=0,
+                    expected_current_armed=False,
+                    expected_current_config_sha256=None,
+                    expected_current_arm_authority_id=None,
+                    new_config_sha256="a" * 64,
+                    arm_authority_id=None,
+                    require_virgin_state=True,
+                )
+
+            self.assertEqual(first.snapshot(), before)
+            self.assertEqual(initial["config_sha256"], "a" * 64)
+            self.assertIsNone(initial["arm_authority_id"])
+            synced = [
+                event
+                for event in first.events()
+                if event["event_type"] == "queue.synced"
+            ]
+            self.assertEqual(len(synced), 1)
+            self.assertEqual(synced[0]["payload"]["config_sha256"], "a" * 64)
+            self.assertIsNone(synced[0]["payload"]["arm_authority_id"])
+        finally:
+            stale.close()
+            first.close()
+
+    def test_guarded_sync_persists_hash_and_arm_identity_through_recovery_disarm(self):
+        disarmed_path = self.write_queue(
+            filename="disarmed.toml", armed=False, batch_extra="executions = 1"
+        )
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 1"
+        )
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(disarmed_path),
+                now=10,
+                plan_resolver=resolver,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            armed = coordinator.sync_queue(
+                self.config(armed_path),
+                now=11,
+                plan_resolver=resolver,
+                expected_current_sync_generation=1,
+                expected_current_config_path=disarmed_path,
+                expected_current_armed=False,
+                expected_current_config_sha256="a" * 64,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="b" * 64,
+                arm_authority_id="arm-v12-test",
+            )
+            self.assertEqual(armed["config_sha256"], "b" * 64)
+            self.assertEqual(armed["arm_authority_id"], "arm-v12-test")
+            durable_identity = coordinator.connection.execute(
+                "SELECT config_sha256, arm_authority_id FROM coordinator_state "
+                "WHERE singleton = 1"
+            ).fetchone()
+            self.assertEqual(tuple(durable_identity), ("b" * 64, "arm-v12-test"))
+
+            coordinator.pause("recovery", now=12)
+            recovery_path = self.write_queue(
+                filename="armed.toml", armed=False, batch_extra="executions = 1"
+            )
+            before_recovery = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "recovery disarm config_sha256 changed"
+            ):
+                coordinator.disarm_for_recovery(
+                    self.config(recovery_path),
+                    expected_sync_generation=2,
+                    expected_active_jobs=1,
+                    expected_live_jobs=0,
+                    reason="stale guarded rollback",
+                    expected_current_config_sha256="f" * 64,
+                    new_config_sha256="c" * 64,
+                    now=13,
+                )
+            self.assertEqual(coordinator.snapshot(), before_recovery)
+            recovered = coordinator.disarm_for_recovery(
+                self.config(recovery_path),
+                expected_sync_generation=2,
+                expected_active_jobs=1,
+                expected_live_jobs=0,
+                reason="guarded rollback",
+                expected_current_config_sha256="b" * 64,
+                new_config_sha256="c" * 64,
+                now=14,
+            )
+
+            self.assertFalse(recovered["armed"])
+            self.assertEqual(recovered["config_sha256"], "c" * 64)
+            self.assertEqual(recovered["arm_authority_id"], "arm-v12-test")
+            event = coordinator.events()[-1]
+            self.assertEqual(event["event_type"], "queue.recovery-disarmed")
+            self.assertEqual(event["payload"]["previous_config_sha256"], "b" * 64)
+            self.assertEqual(event["payload"]["config_sha256"], "c" * 64)
+            self.assertEqual(event["payload"]["arm_authority_id"], "arm-v12-test")
+
+    def test_guarded_sync_rejects_stale_hash_and_arm_without_mutation(self):
+        path = self.write_queue(armed=False, batch_extra="executions = 1")
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(path),
+                now=10,
+                plan_resolver=resolver,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(CoordinatorError, "config_sha256 changed"):
+                coordinator.sync_queue(
+                    self.config(path),
+                    now=11,
+                    plan_resolver=resolver,
+                    expected_current_sync_generation=1,
+                    expected_current_config_sha256="f" * 64,
+                    expected_current_arm_authority_id=None,
+                    new_config_sha256="b" * 64,
+                    arm_authority_id="arm-must-not-persist",
+                )
+            self.assertEqual(coordinator.snapshot(), before)
 
     def test_sync_carries_only_identical_complete_and_quarantined_executions(self):
         with Coordinator(self.database) as coordinator:
@@ -657,6 +888,104 @@ matrices = ["tier0-uclibc-powerpc"]
                     if event["event_type"].startswith("batch.")
                 ],
                 ["batch.admitted", "batch.drained", "batch.admitted"],
+            )
+
+    def test_claim_fences_same_batch_with_exact_admission_identity(self):
+        path = self.write_queue(batch_extra="executions = 1")
+        plan = self.bsim_plan()
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+            )
+            block = coordinator.start_next_block(
+                "admission-one", scheduled=False, now=20
+            )
+            self.assertIsNotNone(block)
+            assert block is not None
+            before = coordinator.snapshot()
+
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from expected claim authority"
+            ):
+                coordinator.claim(
+                    "stale-worker",
+                    batch_id=str(block["batch_id"]),
+                    expected_admission_id="admission-two",
+                    workload="bsim",
+                    now=21,
+                )
+
+            self.assertEqual(coordinator.snapshot(), before)
+            lease = coordinator.claim(
+                "current-worker",
+                batch_id=str(block["batch_id"]),
+                expected_admission_id="admission-one",
+                workload="bsim",
+                now=22,
+            )
+            self.assertIsNotNone(lease)
+            self.assertEqual(
+                coordinator.events()[-1]["payload"]["admission_id"],
+                "admission-one",
+            )
+
+    def test_claim_rechecks_admission_after_read_to_claim_boundary(self):
+        path = self.write_queue(
+            batches=(
+                ("batch-one", "one", "plans/mirai-baseline.toml"),
+                ("batch-two", "two", "plans/bzip2-native.toml"),
+            ),
+            batch_extra="executions = 1",
+        )
+        plan = self.bsim_plan()
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+            )
+            observed = coordinator.start_next_block(
+                "admission-before-race", scheduled=False, now=20
+            )
+            assert observed is not None
+            first = coordinator.claim(
+                "first-worker",
+                batch_id=str(observed["batch_id"]),
+                expected_admission_id=str(observed["admission_id"]),
+                workload="bsim",
+                now=21,
+            )
+            assert first is not None
+            coordinator.complete(
+                first["job_id"],
+                first["lease_token"],
+                first["lease_generation"],
+                now=22,
+            )
+            self.assertTrue(coordinator.finish_active_block_if_drained(now=23))
+            current = coordinator.start_next_block(
+                "admission-after-race", scheduled=False, now=24
+            )
+            assert current is not None
+            before = coordinator.snapshot()
+
+            with self.assertRaisesRegex(
+                CoordinatorError, "differs from expected claim authority"
+            ):
+                coordinator.claim(
+                    "stale-reader",
+                    batch_id=str(observed["batch_id"]),
+                    expected_admission_id=str(observed["admission_id"]),
+                    workload="bsim",
+                    now=25,
+                )
+
+            self.assertEqual(coordinator.snapshot(), before)
+            self.assertEqual(
+                coordinator.execution_block()["admission_id"],
+                "admission-after-race",
             )
 
     def test_explicit_block_expectation_rejects_before_admission(self):
@@ -1473,6 +1802,101 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(bounded["attempts_total"], 2)
             self.assertTrue(bounded["attempts_truncated"])
             self.assertEqual(bounded["attempts"][0]["attempt_number"], 2)
+
+    def test_bsim_automatic_expiry_pauses_once_and_preserves_peer_progress(self):
+        path = self.write_queue(
+            max_workers=3,
+            lease_seconds=10,
+            max_attempts=2,
+            batch_extra="executions = 3",
+        )
+        plan = self.bsim_plan(cells=3)
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+            )
+            expired = coordinator.claim("expired-worker", workload="bsim", now=100)
+            live = coordinator.claim("live-worker", workload="bsim", now=105)
+            assert expired is not None
+            assert live is not None
+
+            self.assertIsNone(
+                coordinator.claim("spare-worker", workload="bsim", now=111)
+            )
+            self.assertIsNone(
+                coordinator.claim("second-spare-worker", workload="bsim", now=112)
+            )
+            stopped = coordinator.status()
+            self.assertTrue(stopped["paused"])
+            self.assertEqual(stopped["counts"]["leased"], 2)
+            self.assertEqual(coordinator.get_job(expired["job_id"])["state"], "leased")
+            self.assertEqual(
+                [row["state"] for row in coordinator.snapshot()["attempts"]],
+                ["leased", "leased"],
+            )
+            paused = [
+                event
+                for event in coordinator.events()
+                if event["event_type"] == "queue.paused"
+            ]
+            self.assertEqual(len(paused), 1)
+            self.assertFalse(paused[0]["payload"]["automatic_recovery"])
+            self.assertTrue(paused[0]["payload"]["expired_evidence_preserved"])
+
+            coordinator.complete(
+                live["job_id"],
+                live["lease_token"],
+                live["lease_generation"],
+                now=112,
+            )
+            self.assertEqual(coordinator.get_job(live["job_id"])["state"], "complete")
+            self.assertEqual(
+                coordinator.recover_expired(
+                    now=112,
+                    expected_count=1,
+                    pause_reason="reviewed BSim expiry recovery",
+                ),
+                1,
+            )
+            recovered = coordinator.status()
+            self.assertTrue(recovered["paused"])
+            self.assertEqual(coordinator.get_job(expired["job_id"])["state"], "queued")
+            attempts = {
+                row["job_id"]: row["state"]
+                for row in coordinator.snapshot()["attempts"]
+            }
+            self.assertEqual(attempts[expired["job_id"]], "expired")
+            self.assertEqual(attempts[live["job_id"]], "complete")
+            self.assertEqual(
+                len(
+                    [
+                        event
+                        for event in coordinator.events()
+                        if event["event_type"] == "queue.paused"
+                    ]
+                ),
+                1,
+            )
+
+    def test_fid_claim_still_recovers_expired_lease_automatically(self):
+        path = self.write_queue(
+            batches=(("batch-mirai", "mirai", "plans/mirai-baseline.toml"),),
+            lease_seconds=10,
+            max_attempts=2,
+        )
+        with Coordinator(self.database, expected_workload="fid") as coordinator:
+            coordinator.sync(self.config(path), now=10)
+            stale = coordinator.claim("stale-worker", workload="fid", now=100)
+            current = coordinator.claim("current-worker", workload="fid", now=111)
+            assert stale is not None
+            assert current is not None
+            self.assertEqual(current["job_id"], stale["job_id"])
+            self.assertEqual(current["lease_generation"], 2)
+            self.assertFalse(coordinator.status()["paused"])
+            attempts = coordinator.snapshot()["attempts"]
+            self.assertEqual([row["state"] for row in attempts], ["expired", "leased"])
 
     def test_expected_expired_recovery_count_rejects_before_mutation(self):
         path = self.write_queue(

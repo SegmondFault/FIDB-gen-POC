@@ -7,16 +7,19 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import subprocess
 import sys
+import tempfile
 import tomllib
-from typing import Any
+import types
+from typing import Any, Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v11"
+CURRENT_GENERATION = "v12"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -25,6 +28,173 @@ DEFAULT_QUEUE = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.queue.toml")
 DEFAULT_ARMED_QUEUE = Path(
     f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.armed.queue.toml"
 )
+DEFAULT_TYPED_CANARY_QUEUE = Path(
+    f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.typed-canary.queue.toml"
+)
+PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
+REVIEWED_GIT_SHA256 = "292115a21c70326a0fa239e6d9bdee32f750cbd23d12fdef2e518ad4b451a8b3"
+SCRIPT_NAMESPACE_REQUIRED_ABSENT_PATHS = (
+    "scripts.py",
+    "scripts/__init__.py",
+)
+
+
+def _require_isolated_entry() -> None:
+    if (
+        sys.flags.isolated != 1
+        or sys.flags.no_site != 1
+        or sys.flags.ignore_environment != 1
+        or sys.flags.dont_write_bytecode != 1
+        or sys.flags.optimize != 0
+        or sys.pycache_prefix != PYCACHE_PREFIX
+        or Path(sys.executable) != PROJECT_ROOT / ".venv/bin/python"
+    ):
+        raise SystemExit(
+            "C10 materializer requires exact .venv Python with -I -S -B, "
+            "no optimization, and the sealed pycache prefix"
+        )
+    injected_loader = sorted(
+        name
+        for name, value in os.environ.items()
+        if value and name.startswith(("LD_", "DYLD_"))
+    )
+    if injected_loader:
+        raise SystemExit(
+            "C10 materializer rejects loader overrides: " + ", ".join(injected_loader)
+        )
+    os.environ.clear()
+    os.environ.update(
+        {
+            "HOME": "/nonexistent",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "PATH": "/usr/bin:/bin",
+            "TZ": "UTC",
+        }
+    )
+
+
+def _require_scripts_namespace_anchor_absent() -> None:
+    for relative in SCRIPT_NAMESPACE_REQUIRED_ABSENT_PATHS:
+        candidate = PROJECT_ROOT / relative
+        if candidate.exists() or candidate.is_symlink():
+            raise ValueError(f"scripts namespace anchor must be absent: {relative}")
+
+
+def _bootstrap_git(*arguments: str) -> subprocess.CompletedProcess[str]:
+    executable = Path("/usr/bin/git")
+    if (
+        not executable.is_file()
+        or executable.is_symlink()
+        or hashlib.sha256(executable.read_bytes()).hexdigest() != REVIEWED_GIT_SHA256
+    ):
+        raise ValueError("exact /usr/bin/git bootstrap is unavailable")
+    result = subprocess.run(
+        [str(executable), "-c", "core.excludesFile=/dev/null", *arguments],
+        cwd=PROJECT_ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={
+            "GIT_CONFIG_GLOBAL": "/dev/null",
+            "HOME": "/nonexistent",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "PATH": "/usr/bin:/bin",
+            "TZ": "UTC",
+        },
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "git failed"
+        raise ValueError(f"could not verify materializer bootstrap: {detail}")
+    return result
+
+
+def _verified_head_payload(relative: str) -> tuple[Path, bytes]:
+    spelling = PurePosixPath(relative)
+    if spelling.is_absolute() or any(
+        part in {"", ".", ".."} for part in spelling.parts
+    ):
+        raise ValueError("materializer bootstrap path is unsafe")
+    path = PROJECT_ROOT
+    for part in spelling.parts:
+        path /= part
+        if path.is_symlink():
+            raise ValueError(f"materializer bootstrap traverses a symlink: {relative}")
+    if not path.is_file():
+        raise ValueError(f"materializer bootstrap is unavailable: {relative}")
+    rows = [
+        row
+        for row in _bootstrap_git(
+            "ls-tree", "-z", "--full-tree", "HEAD", "--", relative
+        ).stdout.split("\0")
+        if row
+    ]
+    if len(rows) != 1:
+        raise ValueError(f"materializer bootstrap is not one HEAD blob: {relative}")
+    metadata, separator, observed = rows[0].partition("\t")
+    fields = metadata.split()
+    if (
+        not separator
+        or observed != relative
+        or len(fields) != 3
+        or fields[0] not in {"100644", "100755"}
+        or fields[1] != "blob"
+    ):
+        raise ValueError(f"materializer bootstrap HEAD entry is unsafe: {relative}")
+    object_format = _bootstrap_git("rev-parse", "--show-object-format").stdout.strip()
+    if object_format not in {"sha1", "sha256"}:
+        raise ValueError("materializer bootstrap Git object format is unsupported")
+    payload = path.read_bytes()
+    digest = hashlib.new(object_format)
+    digest.update(f"blob {len(payload)}\0".encode("ascii"))
+    digest.update(payload)
+    if digest.hexdigest() != fields[2]:
+        raise ValueError(f"materializer bootstrap differs from HEAD: {relative}")
+    return path, payload
+
+
+def _load_verified_module(relative: str, name: str):
+    path, payload = _verified_head_payload(relative)
+    module = types.ModuleType(name)
+    module.__file__ = str(path)
+    module.__package__ = ""
+    sys.modules[name] = module
+    try:
+        exec(compile(payload, str(path), "exec"), module.__dict__)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    return module
+
+
+def _require_isolated_typed_canary_root(outputs: dict[str, Any]) -> None:
+    runtime = PurePosixPath(str(outputs.get("runtime_root")))
+    typed = PurePosixPath(str(outputs.get("typed_canary_root")))
+    if typed != runtime / "typed-canary":
+        raise ValueError(
+            "C10 typed-canary root must use the exact isolated runtime path"
+        )
+    for key in (
+        "work_ledger",
+        "coordinator_database",
+        "materialized_manifest",
+        "canary_root",
+        "production_root",
+        "qualification_root",
+        "worker_resolution_root",
+        "object_root",
+        "input_object_root",
+        "receipt_root",
+        "evidence_catalogue",
+    ):
+        value = outputs.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        other = PurePosixPath(value)
+        if typed == other or typed in other.parents or other in typed.parents:
+            raise ValueError(f"C10 typed-canary root overlaps outputs.{key}")
 
 
 def _project_output(value: Path, label: str) -> Path:
@@ -81,27 +251,47 @@ def _unlink_exact(path: Path, rendered: str) -> None:
         _fsync_parent(path)
 
 
-def _closed_set_api() -> tuple[Any, Any, Any, Any, Any]:
+def _closed_set_api() -> tuple[Any, Any, Any, Any, Any, Any]:
     """Load the sibling planner under both script and module invocation."""
 
-    project_root_text = str(PROJECT_ROOT)
-    if project_root_text not in sys.path:
-        sys.path.insert(0, project_root_text)
-    from scripts.plan_bsim_c10 import (  # pylint: disable=import-outside-toplevel
-        build_manifest,
-        render_armed_queue,
-        render_disarmed_queue,
-        render_manifest,
-        write_closed_outputs,
+    _require_scripts_namespace_anchor_absent()
+    source_root = str(PROJECT_ROOT / "src")
+    if source_root not in sys.path:
+        sys.path.append(source_root)
+    planner = _load_verified_module(
+        "scripts/plan_bsim_c10.py", "_fidb_verified_plan_bsim_c10"
     )
 
     return (
-        build_manifest,
-        render_armed_queue,
-        render_disarmed_queue,
-        render_manifest,
-        write_closed_outputs,
+        planner.build_manifest,
+        planner.render_armed_queue,
+        planner.render_disarmed_queue,
+        planner.render_manifest,
+        planner.render_typed_canary_queue,
+        planner.write_closed_outputs,
     )
+
+
+def _require_cli_source_authority(intent_path: Path) -> dict[str, str]:
+    """Apply the Git cleanliness/revision gate only to production CLI modes."""
+
+    try:
+        _require_scripts_namespace_anchor_absent()
+        helper = _load_verified_module(
+            "scripts/materialize_bsim_runtime_manifests.py",
+            "_fidb_verified_runtime_manifest_materializer",
+        )
+        intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
+        runtime = intent.get("runtime")
+        if not isinstance(runtime, dict):
+            raise ValueError("v12 intent lacks its runtime authority")
+        return helper.require_clean_source_authority(
+            PROJECT_ROOT,
+            intent_path=intent_path,
+            runtime=runtime,
+        )
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError) as error:
+        raise SystemExit(f"v12 source-authority gate failed: {error}") from error
 
 
 def sha256_file(path: Path) -> str:
@@ -133,9 +323,15 @@ def _toml_value(value: Any) -> str:
     if isinstance(value, float):
         return repr(value)
     if isinstance(value, list):
-        if any(isinstance(item, (dict, list)) for item in value):
-            raise TypeError("nested TOML arrays are not supported by this materializer")
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, dict):
+        if any(not isinstance(key, str) for key in value):
+            raise TypeError("TOML inline-table keys must be strings")
+        return (
+            "{ "
+            + ", ".join(f"{key} = {_toml_value(item)}" for key, item in value.items())
+            + " }"
+        )
     raise TypeError(f"unsupported TOML value: {type(value).__name__}")
 
 
@@ -150,7 +346,9 @@ def render_plan(root: dict[str, Any], tables: list[tuple[str, dict[str, Any]]]) 
     return "\n".join(lines) + "\n"
 
 
-def build_authority(intent_path: Path) -> str:
+def build_authority(
+    intent_path: Path, *, source_revision: Mapping[str, str] | None = None
+) -> str:
     intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
     if intent.get("schema_version") != INTENT_SCHEMA:
         raise ValueError("unsupported C10 intent schema")
@@ -252,13 +450,18 @@ def build_authority(intent_path: Path) -> str:
 
     code_paths = {
         "authority_generator": "scripts/materialize_bsim_c10_authority.py",
+        "runtime_manifest_materializer": (
+            "scripts/materialize_bsim_runtime_manifests.py"
+        ),
         "work_materializer": "scripts/plan_bsim_c10.py",
+        "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
         "capture_driver": "scripts/capture_bsim_objects.py",
         "capture_support_driver": "scripts/capture_bsim_project.py",
         "sealed_import_driver": "scripts/import_bsim_sealed_objects.py",
         "sealed_object_module": "src/fidb_poc/bsim_sealed_objects.py",
         "ghidra_fid_module": "src/fidb_poc/ghidra_fid.py",
         "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
+        "runtime_module": "src/fidb_poc/bsim_runtime.py",
         "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
         "evidence_module": "src/fidb_poc/bsim_evidence.py",
@@ -272,9 +475,11 @@ def build_authority(intent_path: Path) -> str:
         "bsim_preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
         "queue_service_module": "src/fidb_poc/queue_cli.py",
         "operations_policy_module": "src/fidb_poc/operations_policy.py",
-        "application_cli_module": "src/fidb_poc/cli.py",
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
         "worker_service_template": "operations/fidb-bsim-worker@.service",
+        "typed_canary_service_template": (
+            "operations/fidb-bsim-typed-canary-v12.service"
+        ),
         "worker_environment_template": "operations/bsim-worker.env.example",
         "pipeline_module": "src/fidb_poc/pipeline.py",
         "validation_analysis_module": "src/fidb_poc/validation_analysis.py",
@@ -290,8 +495,10 @@ def build_authority(intent_path: Path) -> str:
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
     qualification_code_paths = {
-        "campaign_supervisor": "scripts/supervise_bsim_c10.py",
-        "work_runner": "scripts/bsim_c10_work.py",
+        "campaign_supervisor": "scripts/supervise_bsim_c10_v12.py",
+        "legacy_campaign_supervisor": "scripts/supervise_bsim_c10.py",
+        "work_runner": "scripts/bsim_c10_work_v12.py",
+        "legacy_work_runner": "scripts/bsim_c10_work.py",
         "work_module": "src/fidb_poc/bsim_c10_work.py",
         "work_ledger_schema": "bsim/work-ledger-v2.sql",
         "hardware_worker_resolver": "scripts/resolve_bsim_c10_workers.py",
@@ -299,6 +506,9 @@ def build_authority(intent_path: Path) -> str:
         "preflight_runner": "scripts/preflight_bsim_c10.py",
         "preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
         "capture_driver": "scripts/capture_bsim_objects.py",
+        "capture_support_driver": "scripts/capture_bsim_project.py",
+        "sealed_import_driver": "scripts/import_bsim_sealed_objects.py",
+        "program_inventory_exporter": "scripts/bsim_program_inventory.py",
     }
     qualification_execution: dict[str, Any] = {
         "production_workers": 10,
@@ -331,8 +541,347 @@ def build_authority(intent_path: Path) -> str:
         qualification_execution[key] = value
         qualification_execution[f"{key}_sha256"] = sha256_file(path)
 
+    runtime = dict(intent["runtime"])
+    expected_runtime = {
+        "ghidra_execution_root": "/opt/ghidra",
+        "ghidra_execution_manifest_schema": (
+            "fidb-ghidra-regular-file-sha256sum-manifest/v1"
+        ),
+        "ghidra_execution_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "ghidra_execution_manifest_path_spelling": (
+            "dot-slash-prefixed-posix-relative-paths"
+        ),
+        "ghidra_execution_manifest_symlink_policy": (
+            "reject-all-symlinks-and-special-files"
+        ),
+        "ghidra_execution_manifest_sha256": (
+            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee"
+        ),
+        "ghidra_execution_manifest_object_key": (
+            "artifacts/bsim/profiles/sha256/e0/"
+            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee.manifest"
+        ),
+        "ghidra_execution_manifest_state": "materialized-and-sha256-verified",
+        "java_home": "/usr/lib/jvm/java-21-openjdk",
+        "java_home_manifest_schema": (
+            "fidb-java-home-regular-file-sha256sum-manifest/v1"
+        ),
+        "java_home_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "java_home_manifest_path_spelling": ("dot-slash-prefixed-posix-relative-paths"),
+        "java_home_manifest_symlink_policy": (
+            "follow-symlinks-to-regular-files-and-directories-"
+            "reject-broken-special-and-cycles"
+        ),
+        "java_home_manifest_sha256": (
+            "39fed8a50a08bc259505c2fb9bee56df717c1d61908f397a175047b0c0f49b4a"
+        ),
+        "java_home_manifest_object_key": (
+            "artifacts/bsim/profiles/sha256/39/"
+            "39fed8a50a08bc259505c2fb9bee56df717c1d61908f397a175047b0c0f49b4a.manifest"
+        ),
+        "java_home_manifest_state": "materialized-and-sha256-verified",
+        "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",
+        "java_executable_sha256": (
+            "61ce96f8b36d39fc0a47672aa8b0b4e8f29f00c1dead75a83268ed0ca1ffe207"
+        ),
+        "java_runtime_version": "21.0.11+10",
+        "java_tool_options": "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
+        "java_vm_args": [],
+        "java_active_processor_count": 4,
+        "python_executable": ".venv/bin/python",
+        "python_resolved_executable": "/usr/bin/python3.14",
+        "python_executable_sha256": (
+            "e9db67955243120e49352dc87977cdfb96a1dc130b58cfac7a0ab5f4f74731af"
+        ),
+        "native_runtime_libraries": [
+            {
+                "role": "libpython",
+                "path": "/usr/lib/libpython3.14.so.1.0",
+                "sha256": (
+                    "ea4f2897f41993603bfe0a99ee4a63dd453aa06ebc97f204683f7cba5141dc12"
+                ),
+            },
+            {
+                "role": "libsqlite3",
+                "path": "/usr/lib/libsqlite3.so.3.53.4",
+                "sha256": (
+                    "930bdb84c9a53327188602c4cf5d0d43d637ea06fb4c7659a29073585c1cf79a"
+                ),
+            },
+            {
+                "role": "libcrypto",
+                "path": "/usr/lib/libcrypto.so.3",
+                "sha256": (
+                    "7cbcdaf70b12a69ef8518188e62a0c2cb46838c01f42c002d09625a4eb07c2e2"
+                ),
+            },
+            {
+                "role": "libzstd",
+                "path": "/usr/lib/libzstd.so.1.5.7",
+                "sha256": (
+                    "c60355be9fecd6434fdf19b824d4fd6758191e19277fd8618f0e255196384e53"
+                ),
+            },
+        ],
+        "python_stdlib_root": "/usr/lib/python3.14",
+        "python_stdlib_manifest_schema": (
+            "fidb-python-stdlib-regular-file-sha256sum-manifest/v1"
+        ),
+        "python_stdlib_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "python_stdlib_manifest_path_spelling": (
+            "dot-slash-prefixed-posix-relative-paths"
+        ),
+        "python_stdlib_manifest_symlink_policy": (
+            "reject-all-symlinks-and-special-files"
+        ),
+        "python_stdlib_manifest_excluded_paths": ["./site-packages"],
+        "python_stdlib_manifest_sha256": (
+            "9fdd26bccf64e050fd8fb383c3d78cb643193a13d64b3a40f3e3f2a75b065fa2"
+        ),
+        "python_stdlib_manifest_object_key": (
+            "artifacts/bsim/profiles/sha256/9f/"
+            "9fdd26bccf64e050fd8fb383c3d78cb643193a13d64b3a40f3e3f2a75b065fa2.manifest"
+        ),
+        "python_stdlib_manifest_state": "materialized-and-sha256-verified",
+        "python_stdlib_required_absent_paths": ["/usr/lib/python314.zip"],
+        "python_pycache_prefix": "/proc/fidb-bsim-disabled-pycache",
+        "python_venv_config": ".venv/pyvenv.cfg",
+        "python_venv_config_sha256": (
+            "7d101eb9e9292befb8d1b5dd7d967636098c5e55bd35d82c7519a31f8aa6f746"
+        ),
+        "python_site_packages": ".venv/lib/python3.14/site-packages",
+        "python_site_packages_manifest_schema": (
+            "fidb-python-site-packages-regular-file-sha256sum-manifest/v1"
+        ),
+        "python_site_packages_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "python_site_packages_manifest_path_spelling": (
+            "dot-slash-prefixed-posix-relative-paths"
+        ),
+        "python_site_packages_manifest_symlink_policy": (
+            "reject-all-symlinks-and-special-files"
+        ),
+        "python_site_packages_manifest_sha256": (
+            "75ac3effdfe405c879ef75640d592fb84f51fefdef296efbbdc432c98f265406"
+        ),
+        "python_site_packages_manifest_object_key": (
+            "artifacts/bsim/profiles/sha256/75/"
+            "75ac3effdfe405c879ef75640d592fb84f51fefdef296efbbdc432c98f265406.manifest"
+        ),
+        "python_site_packages_manifest_state": "materialized-and-sha256-verified",
+        # Pure rendering remains usable for deterministic fixtures while the
+        # reviewed intent is being advanced through its clean-tree update
+        # cycle.  The CLI supplies ``source_revision`` and therefore accepts
+        # only the complete import root; it can never materialize the legacy
+        # package-only spelling.
+        "python_project_source": (
+            "src"
+            if source_revision is not None
+            else runtime.get("python_project_source")
+        ),
+        "python_project_source_manifest_schema": (
+            "fidb-python-project-source-regular-file-sha256sum-manifest/v1"
+        ),
+        "python_project_source_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "python_project_source_manifest_path_spelling": (
+            "dot-slash-prefixed-posix-relative-paths"
+        ),
+        "python_project_source_manifest_symlink_policy": (
+            "reject-all-symlinks-and-special-files"
+        ),
+        "python_project_source_manifest_excluded_directory_names": ["__pycache__"],
+        # The complete source tree changes whenever reviewed implementation
+        # changes.  Its supported materializer updates the intent and CAS;
+        # validation below independently recomputes and verifies both fields.
+        "python_project_source_manifest_sha256": runtime.get(
+            "python_project_source_manifest_sha256"
+        ),
+        "python_project_source_manifest_object_key": runtime.get(
+            "python_project_source_manifest_object_key"
+        ),
+        "python_project_source_manifest_state": "materialized-and-sha256-verified",
+        "zstd_executable": "/usr/bin/zstd",
+        "zstd_executable_sha256": (
+            "416fe8c3624588f798c5141b69f603920eedb96495df9529ded27dd6f5714815"
+        ),
+        "zstd_version": "1.5.7",
+        "zstd_shared_library_soname": "/usr/lib/libzstd.so.1",
+        "host_os_tcb_residual": [
+            "linux-kernel",
+            "elf-dynamic-loader",
+            "glibc",
+            "libm",
+            "libstdc++",
+            "libgcc_s",
+            "ghidra-shell-and-coreutils",
+            "systemd-manager-and-userland-tools",
+            "remaining-distro-shared-library-and-locale-data-closure",
+            "zstd-transitive-libraries-libz-liblzma-liblz4",
+        ],
+        "require_worker_cgroup_evidence": True,
+    }
+    if "source_git_commit" in runtime:
+        raise ValueError("C10 intent must not pin self-referential source_git_commit")
+    source_tree = runtime.get("source_git_tree")
+    if source_tree is not None:
+        if (
+            not isinstance(source_tree, str)
+            or len(source_tree) not in {40, 64}
+            or any(character not in "0123456789abcdef" for character in source_tree)
+        ):
+            raise ValueError("C10 runtime source_git_tree is malformed")
+        expected_runtime["source_git_tree"] = source_tree
+    if source_revision is not None:
+        if runtime.get("python_project_source") != "src":
+            raise ValueError(
+                "production C10 materialization requires the complete src manifest"
+            )
+        if set(source_revision) != {"source_git_commit", "source_git_tree"}:
+            raise ValueError("C10 generated source revision is incomplete")
+        for key, value in source_revision.items():
+            if (
+                not isinstance(value, str)
+                or len(value) not in {40, 64}
+                or any(character not in "0123456789abcdef" for character in value)
+            ):
+                raise ValueError(f"C10 generated {key} is malformed")
+        if source_tree != source_revision["source_git_tree"]:
+            raise ValueError("C10 intent source tree differs from clean HEAD:src")
+    tool_paths = (
+        ("source_revision", "/usr/bin/git"),
+        ("hardware_sensors", "/usr/bin/sensors"),
+        ("systemctl", "/usr/bin/systemctl"),
+    )
+    tool_keys = {
+        key
+        for role, _path in tool_paths
+        for key in (f"{role}_executable", f"{role}_executable_sha256")
+    }
+    present_tool_keys = tool_keys.intersection(runtime)
+    if present_tool_keys:
+        if present_tool_keys != tool_keys:
+            raise ValueError("C10 sealed tool executable authority is incomplete")
+        for role, path in tool_paths:
+            if runtime[f"{role}_executable"] != path:
+                raise ValueError(f"C10 sealed {role} executable path changed")
+            digest = runtime[f"{role}_executable_sha256"]
+            if (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)
+            ):
+                raise ValueError(f"C10 sealed {role} executable digest is malformed")
+            expected_runtime[f"{role}_executable"] = path
+            expected_runtime[f"{role}_executable_sha256"] = digest
+    if source_revision is not None and present_tool_keys != tool_keys:
+        raise ValueError(
+            "production C10 materialization requires sealed tool executables"
+        )
+    if runtime != expected_runtime:
+        raise ValueError("C10 runtime identity is not the reviewed v12 boundary")
+    execution_root = Path(str(runtime["ghidra_execution_root"])).resolve()
+    execution_manifest_object = _verified_path(
+        runtime["ghidra_execution_manifest_object_key"],
+        runtime["ghidra_execution_manifest_sha256"],
+        "Ghidra execution-root manifest",
+    )
+    source_root = str(PROJECT_ROOT / "src")
+    if source_root not in sys.path:
+        sys.path.append(source_root)
+    from fidb_poc.bsim_evidence import (  # pylint: disable=import-outside-toplevel
+        materialize_runtime_manifest,
+    )
+    from fidb_poc.bsim_runtime import (  # pylint: disable=import-outside-toplevel
+        minimal_probe_environment,
+        validate_sealed_runtime_profile,
+    )
+
+    sealed_runtime = validate_sealed_runtime_profile(
+        runtime,
+        PROJECT_ROOT,
+        require_current_python=False,
+        require_isolated_python=False,
+    )
+    if sealed_runtime is None:
+        raise ValueError("reviewed sealed runtime identity is unavailable")
+
+    with tempfile.TemporaryDirectory(prefix="fidb-bsim-runtime-") as temporary:
+        observed_manifest = Path(temporary) / "ghidra-execution.manifest"
+        observed = materialize_runtime_manifest(execution_root, observed_manifest)
+        if (
+            observed["manifest"]["sha256"]
+            != runtime["ghidra_execution_manifest_sha256"]
+            or observed_manifest.read_bytes() != execution_manifest_object.read_bytes()
+        ):
+            raise ValueError("Ghidra execution root differs from its reviewed manifest")
+
+    java = Path(str(runtime["java_executable"]))
+    if (
+        java != Path(str(runtime["java_home"])) / "bin/java"
+        or not java.is_file()
+        or java.is_symlink()
+        or sha256_file(java) != runtime["java_executable_sha256"]
+    ):
+        raise ValueError("reviewed Java executable identity changed")
+    with tempfile.TemporaryDirectory(prefix="fidb-bsim-probes-") as temporary:
+        probe_root = Path(temporary)
+        java_settings = subprocess.run(
+            [str(java), "-XshowSettings:properties", "-version"],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=minimal_probe_environment(java, temp_root=probe_root / "java"),
+        ).stdout
+    if f"java.runtime.version = {runtime['java_runtime_version']}" not in java_settings:
+        raise ValueError("reviewed Java runtime version changed")
+
+    python_executable = (PROJECT_ROOT / str(runtime["python_executable"])).resolve()
+    python_resolved = Path(str(runtime["python_resolved_executable"])).resolve()
+    if (
+        python_executable != python_resolved
+        or not python_resolved.is_file()
+        or python_resolved.is_symlink()
+        or sha256_file(python_resolved) != runtime["python_executable_sha256"]
+        or sha256_file(PROJECT_ROOT / str(runtime["python_venv_config"]))
+        != runtime["python_venv_config_sha256"]
+        or not (PROJECT_ROOT / str(runtime["python_site_packages"])).is_dir()
+    ):
+        raise ValueError("reviewed isolated Python identity changed")
+
+    zstd = Path(str(runtime["zstd_executable"])).resolve()
+    if (
+        not zstd.is_file()
+        or zstd.is_symlink()
+        or sha256_file(zstd) != runtime["zstd_executable_sha256"]
+    ):
+        raise ValueError("reviewed zstd executable identity changed")
+    with tempfile.TemporaryDirectory(prefix="fidb-bsim-probes-") as temporary:
+        zstd_version = subprocess.run(
+            [str(zstd), "--version"],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=minimal_probe_environment(zstd, temp_root=Path(temporary) / "zstd"),
+        ).stdout
+    if f"v{runtime['zstd_version']}" not in zstd_version:
+        raise ValueError("reviewed zstd version changed")
+
     profile = dict(parent["profile"])
-    bsim_launcher = Path(str(profile["ghidra_runtime_root"])).parent / "support/bsim"
+    profile.update(runtime)
+    if source_revision is not None:
+        profile.update(source_revision)
+    bsim_launcher = execution_root / "support/bsim"
     if (
         bsim_launcher.is_symlink()
         or not bsim_launcher.is_file()
@@ -415,6 +964,7 @@ def build_authority(intent_path: Path) -> str:
     execution["qualification_root"] = intent["outputs"]["qualification_root"]
     execution["worker_resolution_root"] = intent["outputs"]["worker_resolution_root"]
     execution["report_root"] = intent["outputs"]["report_root"]
+    execution["typed_canary_root"] = intent["outputs"]["typed_canary_root"]
 
     outputs = dict(parent["outputs"])
     outputs.update(intent["outputs"])
@@ -432,6 +982,7 @@ def build_authority(intent_path: Path) -> str:
     outputs["receipt_root"] = f"{runtime_root}/receipts"
     outputs["evidence_catalogue"] = f"{runtime_root}/catalogue.sqlite3"
     outputs["database_generation_catalogue_root"] = "disabled"
+    _require_isolated_typed_canary_root(outputs)
 
     catalogue = dict(parent["catalogue"])
     evidence_schema = PROJECT_ROOT / str(catalogue["evidence_schema"])
@@ -445,6 +996,11 @@ def build_authority(intent_path: Path) -> str:
 
     admission = {
         "require_runtime_manifest_materialized_in_cas": True,
+        "require_execution_root_manifest_materialized_in_cas": True,
+        "require_exact_isolated_python_identity": True,
+        "require_exact_java_identity_and_options": True,
+        "require_exact_zstd_identity": True,
+        "require_worker_cgroup_evidence": True,
         "require_input_objects_in_cas": True,
         "require_cell_seal_sha256": True,
         "require_sealed_object_sha256_rehash": True,
@@ -520,6 +1076,24 @@ def build_authority(intent_path: Path) -> str:
             "C10 chunking must be the exact reviewed library-granular policy"
         )
 
+    typed_canary = dict(intent["typed_canary"])
+    expected_typed_canary = {
+        "mode": "isolated-one-cell-prearm",
+        "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+        "chunk_id": "canary-02-sqlite",
+        "library_id": "sqlite",
+        "workload_stratum_id": "c10-sqlite",
+        "expected_cells": 1,
+        "expected_programs": 1,
+        "max_workers": 1,
+        "require_h2_round_trip": True,
+        "required_before_production_arm": True,
+        "counts_toward_stratum_qualification": False,
+        "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+    }
+    if typed_canary != expected_typed_canary:
+        raise ValueError("C10 typed canary is not the reviewed one-cell contract")
+
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
     if authorized_date != "2026-10-15":
         raise ValueError("C10 intent does not carry the scheduled 2026-10-15 authority")
@@ -539,6 +1113,8 @@ def build_authority(intent_path: Path) -> str:
         "intent": intent_path.relative_to(PROJECT_ROOT).as_posix(),
         "intent_sha256": sha256_file(intent_path),
     }
+    if source_revision is not None:
+        generation.update(source_revision)
     tables = [
         ("generation", generation),
         ("source_population", population),
@@ -553,6 +1129,7 @@ def build_authority(intent_path: Path) -> str:
         ("worker_policy", worker_policy),
         ("chunking", chunking),
         ("qualification", dict(intent["qualification"])),
+        ("typed_canary", typed_canary),
         ("outputs", outputs),
         ("catalogue", catalogue),
         ("admission", admission),
@@ -565,6 +1142,7 @@ def build_authority(intent_path: Path) -> str:
 
 
 def main() -> int:
+    _require_isolated_entry()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--intent",
@@ -587,6 +1165,11 @@ def main() -> int:
         type=Path,
         default=DEFAULT_ARMED_QUEUE,
     )
+    parser.add_argument(
+        "--typed-canary-queue-output",
+        type=Path,
+        default=DEFAULT_TYPED_CANARY_QUEUE,
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--write", action="store_true")
     mode.add_argument("--check", action="store_true")
@@ -595,14 +1178,15 @@ def main() -> int:
         action="store_true",
         help=(
             "create the generated plan, exact sealed-object manifest, and "
-            "disarmed and armed standard queues; never creates or changes "
+            "disarmed and armed standard queues plus the armed one-cell typed "
+            "canary queue; never creates or changes "
             "coordinator state"
         ),
     )
     mode.add_argument(
         "--check-closed-set",
         action="store_true",
-        help="byte-check the generated plan, manifest, and both queue authorities",
+        help="byte-check the generated plan, manifest, and three queue authorities",
     )
     args = parser.parse_args()
     intent_path = _project_output(args.intent, "C10 intent")
@@ -612,7 +1196,11 @@ def main() -> int:
     armed_queue_output = _project_output(
         args.armed_queue_output, "C10 armed queue output"
     )
-    rendered = build_authority(intent_path)
+    typed_canary_queue_output = _project_output(
+        args.typed_canary_queue_output, "C10 typed-canary queue output"
+    )
+    source_revision = _require_cli_source_authority(intent_path)
+    rendered = build_authority(intent_path, source_revision=source_revision)
     closed_set = args.write_closed_set or args.check_closed_set
     check = args.check or args.check_closed_set
     manifest: dict[str, Any] | None = None
@@ -621,6 +1209,9 @@ def main() -> int:
         expected_manifest = manifest_output.relative_to(PROJECT_ROOT).as_posix()
         expected_queue = queue_output.relative_to(PROJECT_ROOT).as_posix()
         expected_armed_queue = armed_queue_output.relative_to(PROJECT_ROOT).as_posix()
+        expected_typed_canary_queue = typed_canary_queue_output.relative_to(
+            PROJECT_ROOT
+        ).as_posix()
         if generated["outputs"].get("materialized_manifest") != expected_manifest:
             raise SystemExit(
                 "requested manifest output differs from the generated authority"
@@ -633,11 +1224,19 @@ def main() -> int:
             raise SystemExit(
                 "requested armed queue output differs from the generated authority"
             )
+        if (
+            generated["outputs"].get("typed_canary_queue_authority")
+            != expected_typed_canary_queue
+        ):
+            raise SystemExit(
+                "requested typed-canary queue output differs from the generated authority"
+            )
         (
             build_manifest,
             render_armed_queue,
             render_disarmed_queue,
             render_manifest,
+            render_typed_canary_queue,
             write_closed_outputs,
         ) = _closed_set_api()
         if check:
@@ -649,6 +1248,9 @@ def main() -> int:
                 PROJECT_ROOT, manifest_output, manifest
             )
             armed_queue_rendered = render_armed_queue(
+                PROJECT_ROOT, manifest_output, manifest
+            )
+            typed_canary_queue_rendered = render_typed_canary_queue(
                 PROJECT_ROOT, manifest_output, manifest
             )
             write_closed_outputs(
@@ -664,8 +1266,20 @@ def main() -> int:
                 != armed_queue_rendered
             ):
                 raise SystemExit("generated armed C10 queue is stale or absent")
+            if (
+                not typed_canary_queue_output.is_file()
+                or typed_canary_queue_output.read_text(encoding="utf-8")
+                != typed_canary_queue_rendered
+            ):
+                raise SystemExit("generated typed-canary queue is stale or absent")
         else:
-            for path in (output, manifest_output, queue_output, armed_queue_output):
+            for path in (
+                output,
+                manifest_output,
+                queue_output,
+                armed_queue_output,
+                typed_canary_queue_output,
+            ):
                 if path.exists() or path.is_symlink():
                     raise SystemExit(
                         f"refusing to overwrite closed C10 authority: {path}"
@@ -675,6 +1289,7 @@ def main() -> int:
             manifest_rendered = ""
             queue_rendered = ""
             armed_queue_rendered = ""
+            typed_canary_queue_rendered = ""
             try:
                 staged_plan = _stage_text(output, rendered)
                 staged.append(staged_plan)
@@ -690,6 +1305,9 @@ def main() -> int:
                 armed_queue_rendered = render_armed_queue(
                     PROJECT_ROOT, manifest_output, manifest
                 )
+                typed_canary_queue_rendered = render_typed_canary_queue(
+                    PROJECT_ROOT, manifest_output, manifest
+                )
                 staged_manifest = _stage_text(manifest_output, manifest_rendered)
                 staged.append(staged_manifest)
                 staged_queue = _stage_text(queue_output, queue_rendered)
@@ -698,6 +1316,10 @@ def main() -> int:
                     armed_queue_output, armed_queue_rendered
                 )
                 staged.append(staged_armed_queue)
+                staged_typed_canary_queue = _stage_text(
+                    typed_canary_queue_output, typed_canary_queue_rendered
+                )
+                staged.append(staged_typed_canary_queue)
                 for temporary, destination, content in (
                     (staged_plan, output, rendered),
                     (staged_manifest, manifest_output, manifest_rendered),
@@ -706,6 +1328,11 @@ def main() -> int:
                         staged_armed_queue,
                         armed_queue_output,
                         armed_queue_rendered,
+                    ),
+                    (
+                        staged_typed_canary_queue,
+                        typed_canary_queue_output,
+                        typed_canary_queue_rendered,
                     ),
                 ):
                     os.replace(temporary, destination)
@@ -740,6 +1367,11 @@ def main() -> int:
                 ),
                 "armed_queue_output": (
                     str(armed_queue_output.relative_to(PROJECT_ROOT))
+                    if closed_set
+                    else None
+                ),
+                "typed_canary_queue_output": (
+                    str(typed_canary_queue_output.relative_to(PROJECT_ROOT))
                     if closed_set
                     else None
                 ),

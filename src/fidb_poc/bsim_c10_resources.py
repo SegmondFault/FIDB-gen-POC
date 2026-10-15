@@ -588,11 +588,22 @@ def memory_available_bytes(meminfo: Path = Path("/proc/meminfo")) -> int:
     raise RuntimeError("/proc/meminfo has no MemAvailable entry")
 
 
-def live_hardware_snapshot(project_root: Path) -> HardwareSnapshot:
+def live_hardware_snapshot(
+    project_root: Path,
+    *,
+    sensors_executable: Path = Path("/usr/bin/sensors"),
+) -> HardwareSnapshot:
     temperature: float | None = None
     try:
+        if (
+            sensors_executable != Path("/usr/bin/sensors")
+            or sensors_executable.is_symlink()
+            or not sensors_executable.is_file()
+            or not os.access(sensors_executable, os.X_OK)
+        ):
+            raise OSError("exact sensors executable is unavailable")
         result = subprocess.run(
-            ["sensors", "-j"],
+            [str(sensors_executable), "-j"],
             check=True,
             capture_output=True,
             text=True,
@@ -842,7 +853,29 @@ def resolve_from_files(
     dispatch_info = authority["dispatch_info"]
     chunk = authority["chunk"]
     references = authority["references"]
-    snapshot = hardware if hardware is not None else live_hardware_snapshot(root)
+    sensors_executable = Path("/usr/bin/sensors")
+    profile = authority["plan"].get("profile")
+    if (
+        hardware is None
+        and isinstance(profile, Mapping)
+        and "ghidra_execution_root" in profile
+    ):
+        if profile.get("hardware_sensors_executable") != str(sensors_executable):
+            raise ValueError("sealed plan selects another hardware sensors executable")
+        expected_sensors_sha256 = profile.get("hardware_sensors_executable_sha256")
+        if (
+            not isinstance(expected_sensors_sha256, str)
+            or len(expected_sensors_sha256) != 64
+            or sensors_executable.is_symlink()
+            or not sensors_executable.is_file()
+            or sha256_file(sensors_executable) != expected_sensors_sha256
+        ):
+            raise ValueError("sealed hardware sensors executable identity changed")
+    snapshot = (
+        hardware
+        if hardware is not None
+        else live_hardware_snapshot(root, sensors_executable=sensors_executable)
+    )
     resolution = resolve_worker_count(
         limits=dispatch_info["limits"],
         observed_peak_rss_per_worker_bytes=dispatch_info[

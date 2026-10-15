@@ -34,15 +34,23 @@ from .bsim_admission import (
     assert_no_chain,
     build_arm_receipt,
     build_library_admission,
+    build_typed_canary_admission,
     ensure_arm_receipt,
     ensure_allocation_generation,
     ensure_library_admission,
+    ensure_typed_canary_admission,
     load_json as load_admission_json,
     validate_arm_receipt,
     validate_library_admission,
+    validate_typed_canary_admission,
 )
 from .bsim_c10_preflight import validate_preflight_receipt
-from .bsim_c10_resources import RECEIPT_SCHEMA, validate_resolution_receipt
+from .bsim_c10_resources import (
+    RECEIPT_SCHEMA,
+    resolve_from_files,
+    validate_resolution_receipt,
+    write_receipt_exclusive,
+)
 from .bsim_capture_contract import (
     FreshWorkRetentionError,
     require_fresh_work_retention,
@@ -59,7 +67,18 @@ from .bsim_queue import (
     preflight_bsim_cell,
     prepare_bsim_preflight_authority,
     resolve_bsim_plan,
+    resolve_bsim_typed_canary_plan,
     validate_bsim_campaign_identity,
+)
+from .bsim_runtime import (
+    BSimRuntimeError,
+    OUTER_UNSET_ENVIRONMENT,
+    PYTHON_PYCACHE_PREFIX,
+    isolated_bsim_cli_command,
+    isolated_python_command,
+    minimal_runtime_environment,
+    validate_python_import_authority,
+    validate_runtime_identity,
 )
 from .coordinator import Coordinator, CoordinatorError, LeaseConflictError
 from .coordinator_config import QueueConfig
@@ -83,24 +102,27 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v11.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v12.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v11/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/coordinator.sqlite3"
 )
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v12.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v12.armed.queue.toml")
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
 INDEPENDENT_VERIFICATION_SCHEMA = "fidb-bsim-independent-capture-verification/v1"
 CAPTURE_RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
+WORKER_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
+TYPED_CANARY_RESULT_SCHEMA = "fidb-bsim-c10-typed-canary-result/v1"
 MAX_BSIM_WORKERS = 10
 PRODUCTION_EXECUTION_ENABLED = True
 PRODUCTION_EXECUTION_BLOCKER = None
 RECOVERY_MUTATIONS_ENABLED = False
 RECOVERY_MUTATIONS_BLOCKER = (
-    "BSim recovery mutations require a fresh reviewed recovery admission; pause, "
-    "status, events, doctor, disarm-for-recovery and atomic expired-lease stop "
-    "remain available"
+    "BSim v12 database recovery mutations require a reviewed recovery authority; "
+    "use /usr/bin/systemctl --user stop for emergency process stop only"
 )
 _PRODUCTION_FORWARD_COMMANDS = frozenset(
     {
@@ -109,6 +131,29 @@ _PRODUCTION_FORWARD_COMMANDS = frozenset(
         "requeue-failed",
         "requeue-interrupted",
         "requeue-interrupted-set",
+    }
+)
+_V12_SEALED_ENTRY_COMMANDS = frozenset(
+    {
+        "sync",
+        "arm",
+        "preflight",
+        "resolve-preflight",
+        "start-block",
+        "run",
+        "typed-canary",
+    }
+)
+_V12_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
+    {
+        "pause",
+        "resume",
+        "reconfigure-runtime",
+        "disarm-for-recovery",
+        "requeue-failed",
+        "requeue-interrupted",
+        "requeue-interrupted-set",
+        "recover-expired",
     }
 )
 _WORKER_CODE_PATHS = {
@@ -123,13 +168,19 @@ _WORKER_CODE_PATHS = {
     "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
     "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
+    "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
+    "worker_service_template": "operations/fidb-bsim-worker@.service",
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v12.service"),
+    "capture_support_driver": "scripts/capture_bsim_project.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
+    "runtime_module": "src/fidb_poc/bsim_runtime.py",
     "queue_service_module": "src/fidb_poc/queue_cli.py",
     "operations_policy_module": "src/fidb_poc/operations_policy.py",
     "pipeline_module": "src/fidb_poc/pipeline.py",
     "validation_analysis_module": "src/fidb_poc/validation_analysis.py",
 }
 _LOWER_HEX = frozenset("0123456789abcdef")
+_SEALED_ENTRY: tuple[Path, Path] | None = None
 
 
 class BSimQueueCliError(QueueCliError):
@@ -170,6 +221,10 @@ class WorkerAllocation:
     admission_receipt_path: Path | None = None
     allocation_generation_id: str = ""
     allocation_generation_path: Path | None = None
+    worker_runtime_evidence_path: Path | None = None
+    worker_runtime_evidence_sha256: str = ""
+    worker_runtime_evidence: dict[str, Any] | None = None
+    runtime_identity: dict[str, object] | None = None
 
 
 def _canonical_bytes(value: object) -> bytes:
@@ -334,6 +389,836 @@ def _relative_identity(path: Path, root: Path) -> dict[str, object]:
     }
 
 
+def _mountinfo_path(value: str) -> Path:
+    """Decode the octal escaping used by Linux mountinfo path fields."""
+
+    for encoded, decoded in (
+        ("\\040", " "),
+        ("\\011", "\t"),
+        ("\\012", "\n"),
+        ("\\134", "\\"),
+    ):
+        value = value.replace(encoded, decoded)
+    return Path(value).resolve()
+
+
+def _typed_mount_sandbox_document(
+    *,
+    root: Path,
+    typed_root: Path,
+    mountinfo: Path = Path("/proc/self/mountinfo"),
+) -> dict[str, Any]:
+    try:
+        lines = mountinfo.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise BSimQueueCliError("typed-canary mount namespace is unreadable") from error
+    mounts: list[dict[str, Any]] = []
+    for index, line in enumerate(lines):
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+        except ValueError as error:
+            raise BSimQueueCliError("typed-canary mountinfo is malformed") from error
+        if separator < 6 or len(fields) < separator + 4:
+            raise BSimQueueCliError("typed-canary mountinfo is malformed")
+        mounts.append(
+            {
+                "index": index,
+                "mount_id": fields[0],
+                "mount_point": _mountinfo_path(fields[4]),
+                "options": fields[5].split(","),
+                "filesystem": fields[separator + 1],
+                "source": fields[separator + 2],
+                "super_options": fields[separator + 3].split(","),
+            }
+        )
+    if not mounts:
+        raise BSimQueueCliError("typed-canary mount namespace is empty")
+
+    def effective(path: Path) -> dict[str, Any]:
+        target = path.resolve()
+        candidates = [
+            row
+            for row in mounts
+            if target == row["mount_point"] or target.is_relative_to(row["mount_point"])
+        ]
+        if not candidates:
+            raise BSimQueueCliError(
+                f"typed-canary mount namespace does not cover {target}"
+            )
+        return max(
+            candidates,
+            key=lambda row: (len(row["mount_point"].parts), row["index"]),
+        )
+
+    targets = {
+        "typed_root": typed_root.resolve(),
+        "project_root": root.resolve(),
+        "home": Path("/home/grayadmin"),
+        "tmp": Path("/tmp"),
+        "var_tmp": Path("/var/tmp"),
+        "dev_shm": Path("/dev/shm"),
+        "cgroup": Path("/sys/fs/cgroup"),
+    }
+    evidence: dict[str, Any] = {}
+    for name, path in targets.items():
+        row = effective(path)
+        options = set(row["options"])
+        writable = "rw" in options and "ro" not in options
+        if name == "typed_root":
+            if row["mount_point"] != typed_root.resolve() or not writable:
+                raise BSimQueueCliError(
+                    "typed-canary root is not its own writable sandbox mount"
+                )
+        elif writable:
+            raise BSimQueueCliError(f"typed-canary sandbox leaves {name} writable")
+        evidence[name] = {
+            "path": str(path.resolve()),
+            "mount_id": row["mount_id"],
+            "mount_point": str(row["mount_point"]),
+            "options": list(row["options"]),
+            "filesystem": row["filesystem"],
+            "source": row["source"],
+            "writable": writable,
+        }
+    for row in mounts:
+        mount_point = row["mount_point"]
+        if not (
+            mount_point == root.resolve() or mount_point.is_relative_to(root.resolve())
+        ):
+            continue
+        writable = "rw" in row["options"] and "ro" not in row["options"]
+        if writable and not (
+            mount_point == typed_root.resolve()
+            or mount_point.is_relative_to(typed_root.resolve())
+        ):
+            raise BSimQueueCliError(
+                "typed-canary sandbox has another writable project mount"
+            )
+    return {
+        "schema_version": "fidb-bsim-typed-canary-mount-sandbox/v1",
+        "status": "pass",
+        "targets": evidence,
+        "only_typed_root_writable_below_project": True,
+    }
+
+
+def _typed_systemd_sandbox_document(
+    *,
+    root: Path,
+    typed_root: Path,
+    unit: str,
+    cgroup_path: str,
+    service_source: Path,
+    service_sha256: str,
+    proc_mountinfo: Path = Path("/proc/self/mountinfo"),
+) -> dict[str, Any]:
+    properties = (
+        "FragmentPath",
+        "DropInPaths",
+        "ExecStartPre",
+        "ExecStart",
+        "ExecStartPost",
+        "Environment",
+        "UnsetEnvironment",
+        "ControlGroup",
+        "MainPID",
+        "ProtectSystem",
+        "ProtectHome",
+        "ReadWritePaths",
+        "ReadOnlyPaths",
+        "PrivateTmp",
+        "PrivateDevices",
+        "PrivateUsers",
+        "ProtectKernelTunables",
+        "NoNewPrivileges",
+        "SystemCallFilter",
+        "RestrictNamespaces",
+        "LimitCORE",
+    )
+    command = [
+        "/usr/bin/systemctl",
+        "--user",
+        "show",
+        unit,
+        "--no-pager",
+        *[f"--property={name}" for name in properties],
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=_systemctl_probe_environment(),
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise BSimQueueCliError(
+            "could not inspect the typed-canary systemd unit"
+        ) from error
+    if result.returncode != 0:
+        raise BSimQueueCliError("typed-canary systemd unit inspection failed")
+    observed: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in properties and key not in observed:
+            observed[key] = value
+    if set(observed) != set(properties):
+        raise BSimQueueCliError(
+            "typed-canary systemd unit lacks required effective properties"
+        )
+    fragment = Path(observed["FragmentPath"]).resolve()
+    if (
+        not fragment.is_file()
+        or fragment.is_symlink()
+        or sha256_file(fragment) != service_sha256
+        or not service_source.is_file()
+        or service_source.is_symlink()
+        or sha256_file(service_source) != service_sha256
+    ):
+        raise BSimQueueCliError(
+            "typed-canary systemd fragment differs from reviewed authority"
+        )
+    expected_command = " ".join(
+        isolated_bsim_cli_command(
+            root,
+            "bsim-queue",
+            "typed-canary",
+            "--project-root",
+            root,
+            "--queue",
+            root / DEFAULT_TYPED_CANARY_QUEUE,
+            "--execute",
+        )
+    )
+    expected = {
+        "DropInPaths": "",
+        "ControlGroup": cgroup_path,
+        "MainPID": str(os.getpid()),
+        "ProtectSystem": "strict",
+        "ProtectHome": "read-only",
+        "ReadWritePaths": str(typed_root.resolve()),
+        "ReadOnlyPaths": "/tmp /var/tmp /dev/shm /sys/fs/cgroup",
+        "PrivateTmp": "no",
+        "PrivateDevices": "yes",
+        "PrivateUsers": "yes",
+        "ProtectKernelTunables": "yes",
+        "NoNewPrivileges": "yes",
+        "RestrictNamespaces": "yes",
+        "LimitCORE": "0",
+    }
+    if any(observed.get(key) != value for key, value in expected.items()):
+        raise BSimQueueCliError(
+            "typed-canary systemd properties differ from reviewed isolation"
+        )
+    environment = dict(
+        entry.split("=", 1) for entry in shlex.split(observed["Environment"])
+    )
+    expected_environment = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "TMPDIR": str(typed_root / "tmp"),
+        "TMP": str(typed_root / "tmp"),
+        "TEMP": str(typed_root / "tmp"),
+        "HOME": str(typed_root / "home"),
+        "XDG_CACHE_HOME": str(typed_root / "xdg-cache"),
+        "XDG_CONFIG_HOME": str(typed_root / "xdg-config"),
+        "XDG_DATA_HOME": str(typed_root / "xdg-data"),
+    }
+    if environment != expected_environment or set(
+        shlex.split(observed["UnsetEnvironment"])
+    ) != set(OUTER_UNSET_ENVIRONMENT):
+        raise BSimQueueCliError(
+            "typed-canary effective environment differs from reviewed isolation"
+        )
+
+    def command_argv(value: str) -> list[str]:
+        return [fragment.split(" ;", 1)[0] for fragment in value.split("argv[]=")[1:]]
+
+    expected_pre = [
+        f"/usr/bin/install -d -m 0700 {typed_root / name}"
+        for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
+    ]
+    if command_argv(observed["ExecStartPre"]) != expected_pre:
+        raise BSimQueueCliError(
+            "typed-canary effective ExecStartPre differs from reviewed authority"
+        )
+    if command_argv(observed["ExecStart"]) != [expected_command]:
+        raise BSimQueueCliError(
+            "typed-canary effective ExecStart differs from reviewed authority"
+        )
+    if command_argv(observed["ExecStartPost"]):
+        raise BSimQueueCliError("typed-canary systemd unit has an ExecStartPost")
+    if not observed["SystemCallFilter"] or "mount" not in observed["SystemCallFilter"]:
+        raise BSimQueueCliError(
+            "typed-canary systemd unit does not retain its mount syscall filter"
+        )
+    return {
+        "schema_version": "fidb-bsim-typed-canary-systemd-sandbox/v1",
+        "status": "pass",
+        "unit": unit,
+        "fragment": {
+            "path": str(fragment),
+            "bytes": fragment.stat().st_size,
+            "sha256": service_sha256,
+        },
+        "reviewed_fragment": _relative_identity(service_source, root),
+        "properties": observed,
+        "mount_namespace": _typed_mount_sandbox_document(
+            root=root,
+            typed_root=typed_root,
+            mountinfo=proc_mountinfo,
+        ),
+    }
+
+
+def _systemctl_probe_environment() -> dict[str, str]:
+    uid = os.getuid()
+    if isinstance(uid, bool) or not isinstance(uid, int) or uid < 0:
+        raise BSimQueueCliError("could not derive the user-manager UID")
+    runtime = f"/run/user/{uid}"
+    return {
+        "HOME": "/home/grayadmin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "PATH": "/usr/bin:/bin",
+        "TZ": "UTC",
+        "XDG_RUNTIME_DIR": runtime,
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={runtime}/bus",
+    }
+
+
+def _production_mount_sandbox_document(
+    *,
+    root: Path,
+    runtime_root: Path,
+    immutable: Sequence[Path],
+    mountinfo: Path,
+) -> dict[str, Any]:
+    try:
+        lines = mountinfo.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as error:
+        raise BSimQueueCliError(
+            "production worker mount namespace is unreadable"
+        ) from error
+    mounts: list[dict[str, Any]] = []
+    for index, line in enumerate(lines):
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+        except ValueError as error:
+            raise BSimQueueCliError(
+                "production worker mountinfo is malformed"
+            ) from error
+        if separator < 6 or len(fields) < separator + 4:
+            raise BSimQueueCliError("production worker mountinfo is malformed")
+        mounts.append(
+            {
+                "index": index,
+                "mount_id": fields[0],
+                "mount_point": _mountinfo_path(fields[4]),
+                "options": fields[5].split(","),
+                "filesystem": fields[separator + 1],
+                "source": fields[separator + 2],
+            }
+        )
+    if not mounts:
+        raise BSimQueueCliError("production worker mount namespace is empty")
+
+    def effective(path: Path) -> dict[str, Any]:
+        target = path.resolve()
+        candidates = [
+            row
+            for row in mounts
+            if target == row["mount_point"] or target.is_relative_to(row["mount_point"])
+        ]
+        if not candidates:
+            raise BSimQueueCliError(
+                f"production worker mount namespace does not cover {target}"
+            )
+        return max(
+            candidates,
+            key=lambda row: (len(row["mount_point"].parts), row["index"]),
+        )
+
+    targets = {
+        "runtime_root": runtime_root,
+        "project_root": root,
+        "home": Path("/home/grayadmin"),
+        "tmp": Path("/tmp"),
+        "var_tmp": Path("/var/tmp"),
+        "dev_shm": Path("/dev/shm"),
+        "cgroup": Path("/sys/fs/cgroup"),
+        **{f"immutable_{index}": path for index, path in enumerate(immutable)},
+    }
+    evidence: dict[str, Any] = {}
+    for name, path in targets.items():
+        row = effective(path)
+        options = set(row["options"])
+        writable = "rw" in options and "ro" not in options
+        if name == "runtime_root":
+            if row["mount_point"] != runtime_root.resolve() or not writable:
+                raise BSimQueueCliError(
+                    "production runtime root is not its exact writable sandbox mount"
+                )
+        elif name.startswith("immutable_"):
+            if row["mount_point"] != path.resolve() or writable:
+                raise BSimQueueCliError(
+                    f"production immutable path is not an exact read-only mount: {path}"
+                )
+        elif writable:
+            raise BSimQueueCliError(f"production worker sandbox leaves {name} writable")
+        evidence[name] = {
+            "path": str(path.resolve()),
+            "mount_id": row["mount_id"],
+            "mount_point": str(row["mount_point"]),
+            "options": list(row["options"]),
+            "filesystem": row["filesystem"],
+            "source": row["source"],
+            "writable": writable,
+        }
+    for row in mounts:
+        mount_point = row["mount_point"]
+        if not (
+            mount_point == root.resolve() or mount_point.is_relative_to(root.resolve())
+        ):
+            continue
+        writable = "rw" in row["options"] and "ro" not in row["options"]
+        if writable and mount_point != runtime_root.resolve():
+            raise BSimQueueCliError(
+                "production worker sandbox has an unexpected writable project mount"
+            )
+    return {
+        "schema_version": "fidb-bsim-production-mount-sandbox/v1",
+        "status": "pass",
+        "targets": evidence,
+        "only_runtime_root_writable_below_project": True,
+        "immutable_children_read_only": True,
+    }
+
+
+def _production_systemd_sandbox_document(
+    *,
+    root: Path,
+    runtime_root: Path,
+    state: Path,
+    allocation: WorkerAllocation,
+    worker_id: str,
+    unit: str,
+    cgroup_path: str,
+    service_source: Path,
+    service_sha256: str,
+    proc_cmdline: Path = Path("/proc/self/cmdline"),
+    proc_mountinfo: Path = Path("/proc/self/mountinfo"),
+) -> dict[str, Any]:
+    """Bind the live production unit to the reviewed fragment and sandbox."""
+
+    properties = (
+        "FragmentPath",
+        "DropInPaths",
+        "EnvironmentFiles",
+        "ExecStartPre",
+        "ExecStart",
+        "ExecStartPost",
+        "Environment",
+        "UnsetEnvironment",
+        "ControlGroup",
+        "MainPID",
+        "ProtectSystem",
+        "ProtectHome",
+        "ReadWritePaths",
+        "ReadOnlyPaths",
+        "PrivateTmp",
+        "PrivateDevices",
+        "PrivateUsers",
+        "ProtectKernelTunables",
+        "NoNewPrivileges",
+        "SystemCallFilter",
+        "RestrictNamespaces",
+        "LimitCORE",
+    )
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/systemctl",
+                "--user",
+                "show",
+                unit,
+                "--no-pager",
+                *[f"--property={name}" for name in properties],
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env=_systemctl_probe_environment(),
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise BSimQueueCliError(
+            "could not inspect the production worker systemd unit"
+        ) from error
+    if result.returncode != 0:
+        raise BSimQueueCliError("production worker systemd unit inspection failed")
+    observed: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in properties and key not in observed:
+            observed[key] = value
+    if set(observed) != set(properties):
+        raise BSimQueueCliError(
+            "production worker systemd unit lacks required effective properties"
+        )
+
+    fragment = Path(observed["FragmentPath"]).resolve()
+    if (
+        not fragment.is_file()
+        or fragment.is_symlink()
+        or sha256_file(fragment) != service_sha256
+        or not service_source.is_file()
+        or service_source.is_symlink()
+        or sha256_file(service_source) != service_sha256
+    ):
+        raise BSimQueueCliError(
+            "production worker systemd fragment differs from reviewed authority"
+        )
+    environment = dict(
+        entry.split("=", 1) for entry in shlex.split(observed["Environment"])
+    )
+    ordinal = allocation.worker_ordinal
+    worker_environment_root = runtime_root / "worker-runtime" / f"worker-{ordinal}"
+    fixed_environment = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "TMPDIR": str(worker_environment_root / "tmp"),
+        "TMP": str(worker_environment_root / "tmp"),
+        "TEMP": str(worker_environment_root / "tmp"),
+        "HOME": str(worker_environment_root / "home"),
+        "XDG_CACHE_HOME": str(worker_environment_root / "xdg-cache"),
+        "XDG_CONFIG_HOME": str(worker_environment_root / "xdg-config"),
+        "XDG_DATA_HOME": str(worker_environment_root / "xdg-data"),
+    }
+    if environment != fixed_environment:
+        raise BSimQueueCliError(
+            "production worker fixed environment differs from reviewed isolation"
+        )
+    if any(os.environ.get(key) != value for key, value in fixed_environment.items()):
+        raise BSimQueueCliError(
+            "production worker live environment differs from reviewed isolation"
+        )
+    required_dynamic = {
+        "FIDB_BSIM_QUEUE": allocation.queue_path,
+        "FIDB_BSIM_STATE": state,
+        "FIDB_BSIM_WORKER_ALLOCATION": allocation.receipt_path,
+    }
+    for name, expected_path in required_dynamic.items():
+        spelling = os.environ.get(name)
+        if not spelling:
+            raise BSimQueueCliError(f"production worker environment lacks {name}")
+        candidate = Path(spelling)
+        resolved = (
+            candidate if candidate.is_absolute() else root / candidate
+        ).resolve()
+        if resolved != expected_path.resolve():
+            raise BSimQueueCliError(
+                f"production worker environment {name} differs from allocation"
+            )
+    if os.environ.get("FIDB_BSIM_CHUNK_ID") != allocation.chunk.get("chunk_id"):
+        raise BSimQueueCliError(
+            "production worker environment chunk differs from allocation"
+        )
+    dynamic_environment = {
+        name: os.environ[name] for name in (*required_dynamic, "FIDB_BSIM_CHUNK_ID")
+    }
+    expected_environment_file = "/home/grayadmin/.config/fidb-factory/bsim-worker.env"
+    if observed["EnvironmentFiles"] != (
+        f"{expected_environment_file} (ignore_errors=no)"
+    ):
+        raise BSimQueueCliError(
+            "production worker EnvironmentFile differs from reviewed authority"
+        )
+
+    immutable = (
+        runtime_root / "materialized-plan.json",
+        runtime_root / "qualification-ledger.sqlite3",
+        runtime_root / "qualifications",
+        runtime_root / "canaries",
+        runtime_root / "receipts",
+        runtime_root / "worker-resolutions",
+        runtime_root / "admissions",
+        runtime_root / "typed-canary",
+        runtime_root / ".c10-supervisor.lock",
+    )
+    for path in immutable:
+        if path.is_symlink() or not path.exists():
+            raise BSimQueueCliError(
+                f"production worker immutable sandbox path is unavailable: {path}"
+            )
+    expected_read_only = " ".join(
+        [
+            *(str(path) for path in immutable),
+            "/tmp",
+            "/var/tmp",
+            "/dev/shm",
+            "/sys/fs/cgroup",
+        ]
+    )
+    expected = {
+        "DropInPaths": "",
+        "ControlGroup": cgroup_path,
+        "MainPID": str(os.getpid()),
+        "ProtectSystem": "strict",
+        "ProtectHome": "read-only",
+        "ReadWritePaths": str(runtime_root),
+        "ReadOnlyPaths": expected_read_only,
+        "PrivateTmp": "no",
+        "PrivateDevices": "yes",
+        "PrivateUsers": "yes",
+        "ProtectKernelTunables": "yes",
+        "NoNewPrivileges": "yes",
+        "RestrictNamespaces": "yes",
+        "LimitCORE": "0",
+    }
+    if any(observed.get(key) != value for key, value in expected.items()):
+        raise BSimQueueCliError(
+            "production worker systemd properties differ from reviewed isolation"
+        )
+    if set(shlex.split(observed["UnsetEnvironment"])) != set(OUTER_UNSET_ENVIRONMENT):
+        raise BSimQueueCliError(
+            "production worker unset environment differs from reviewed isolation"
+        )
+
+    def command_argv(value: str) -> list[str]:
+        return [part.split(" ;", 1)[0] for part in value.split("argv[]=")[1:]]
+
+    expected_pre = [
+        f"/usr/bin/install -d -m 0700 {worker_environment_root / name}"
+        for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
+    ]
+    if command_argv(observed["ExecStartPre"]) != expected_pre:
+        raise BSimQueueCliError(
+            "production worker effective ExecStartPre differs from authority"
+        )
+    expected_template_command = " ".join(
+        isolated_bsim_cli_command(
+            root,
+            "bsim-queue",
+            "run",
+            "--project-root",
+            root,
+            "--queue",
+            "${FIDB_BSIM_QUEUE}",
+            "--state",
+            "${FIDB_BSIM_STATE}",
+            "--worker-id",
+            f"fidb-bsim-${{FIDB_BSIM_CHUNK_ID}}-{ordinal}",
+            "--worker-ordinal",
+            ordinal,
+            "--worker-allocation",
+            "${FIDB_BSIM_WORKER_ALLOCATION}",
+            "--chunk-id",
+            "${FIDB_BSIM_CHUNK_ID}",
+            "--use-synced-queue",
+        )
+    )
+    if command_argv(observed["ExecStart"]) != [expected_template_command]:
+        raise BSimQueueCliError(
+            "production worker effective ExecStart differs from reviewed authority"
+        )
+    if command_argv(observed["ExecStartPost"]):
+        raise BSimQueueCliError("production worker systemd unit has an ExecStartPost")
+    if not observed["SystemCallFilter"] or "mount" not in observed["SystemCallFilter"]:
+        raise BSimQueueCliError(
+            "production worker systemd unit lacks its mount syscall filter"
+        )
+    expected_process_command = isolated_bsim_cli_command(
+        root,
+        "bsim-queue",
+        "run",
+        "--project-root",
+        root,
+        "--queue",
+        dynamic_environment["FIDB_BSIM_QUEUE"],
+        "--state",
+        dynamic_environment["FIDB_BSIM_STATE"],
+        "--worker-id",
+        worker_id,
+        "--worker-ordinal",
+        ordinal,
+        "--worker-allocation",
+        dynamic_environment["FIDB_BSIM_WORKER_ALLOCATION"],
+        "--chunk-id",
+        dynamic_environment["FIDB_BSIM_CHUNK_ID"],
+        "--use-synced-queue",
+    )
+    try:
+        observed_process_command = [
+            value.decode("utf-8")
+            for value in proc_cmdline.read_bytes().split(b"\0")
+            if value
+        ]
+    except (OSError, UnicodeDecodeError) as error:
+        raise BSimQueueCliError(
+            "production worker process argv is unreadable"
+        ) from error
+    if observed_process_command != expected_process_command:
+        raise BSimQueueCliError(
+            "production worker process argv differs from expanded authority"
+        )
+    read_only_handoff = _require_production_read_only_handoff(root, allocation.plan)
+    mount_namespace = _production_mount_sandbox_document(
+        root=root,
+        runtime_root=runtime_root,
+        immutable=immutable,
+        mountinfo=proc_mountinfo,
+    )
+    return {
+        "schema_version": "fidb-bsim-production-systemd-sandbox/v1",
+        "status": "pass",
+        "unit": unit,
+        "fragment": {
+            "path": str(fragment),
+            "bytes": fragment.stat().st_size,
+            "sha256": service_sha256,
+        },
+        "reviewed_fragment": _relative_identity(service_source, root),
+        "properties": observed,
+        "process_argv": observed_process_command,
+        "immutable_paths": [str(path) for path in immutable],
+        "read_only_handoff": read_only_handoff,
+        "mount_namespace": mount_namespace,
+        "writable_outputs": [
+            str(runtime_root / relative)
+            for relative in (
+                "coordinator.sqlite3",
+                "coordinator-vector-index.sqlite3",
+                "allocation-generations",
+                "worker-slots",
+                "worker-runtime",
+                "coordinator-evidence",
+                "coordinator-publication-staging",
+                "production",
+            )
+        ],
+    }
+
+
+def _worker_cgroup_document(
+    worker_id: str,
+    worker_ordinal: int,
+    *,
+    expected_unit: str | None = None,
+    typed_sandbox_root: Path | None = None,
+    typed_service_source: Path | None = None,
+    typed_service_sha256: str | None = None,
+    project_root: Path | None = None,
+    proc_cgroup: Path = Path("/proc/self/cgroup"),
+    cgroup_root: Path = Path("/sys/fs/cgroup"),
+    proc_mountinfo: Path = Path("/proc/self/mountinfo"),
+) -> dict[str, Any]:
+    """Require the reviewed systemd cgroup envelope for one BSim worker."""
+
+    if not worker_id or worker_id != worker_id.strip():
+        raise BSimQueueCliError("worker ID must be a non-empty trimmed string")
+    ordinal = _positive(worker_ordinal, "worker ordinal")
+    try:
+        rows = [
+            row
+            for row in proc_cgroup.read_text(encoding="utf-8").splitlines()
+            if row.startswith("0::")
+        ]
+    except (OSError, UnicodeDecodeError) as error:
+        raise BSimQueueCliError("worker cgroup identity is unreadable") from error
+    if len(rows) != 1:
+        raise BSimQueueCliError("worker is not in one unified cgroup-v2 hierarchy")
+    spelling = rows[0][3:]
+    if not spelling.startswith("/") or ".." in Path(spelling).parts:
+        raise BSimQueueCliError("worker cgroup path is invalid")
+    unit = expected_unit or f"fidb-bsim-worker@{ordinal}.service"
+    if not unit or Path(unit).name != unit:
+        raise BSimQueueCliError("expected worker systemd unit is invalid")
+    if Path(spelling).name != unit:
+        raise BSimQueueCliError(f"worker must run in the reviewed {unit} systemd unit")
+    base = cgroup_root.resolve()
+    directory = (base / spelling.lstrip("/")).resolve()
+    try:
+        directory.relative_to(base)
+    except ValueError as error:
+        raise BSimQueueCliError("worker cgroup escapes the cgroup-v2 root") from error
+
+    def read_limit(name: str) -> str:
+        path = directory / name
+        try:
+            value = path.read_text(encoding="ascii").strip()
+        except (OSError, UnicodeDecodeError) as error:
+            raise BSimQueueCliError(f"worker cgroup lacks {name}") from error
+        if not value:
+            raise BSimQueueCliError(f"worker cgroup {name} is empty")
+        return value
+
+    cpu_max = read_limit("cpu.max")
+    parts = cpu_max.split()
+    if len(parts) != 2 or "max" in parts:
+        raise BSimQueueCliError("worker cgroup cpu.max is not an exact quota")
+    try:
+        quota, period = (int(value) for value in parts)
+        memory_high = int(read_limit("memory.high"))
+        memory_max = int(read_limit("memory.max"))
+        pids_max = int(read_limit("pids.max"))
+    except ValueError as error:
+        raise BSimQueueCliError(
+            "worker cgroup limits are not exact integers"
+        ) from error
+    if quota != period * 4 or period < 1:
+        raise BSimQueueCliError("worker cgroup CPU quota is not exactly four CPUs")
+    if memory_high != 6 * 1024**3 or memory_max != 8 * 1024**3:
+        raise BSimQueueCliError("worker cgroup memory limits differ from 6G/8G")
+    if pids_max != 2048:
+        raise BSimQueueCliError("worker cgroup task limit is not exactly 2048")
+    document = {
+        "schema_version": WORKER_RUNTIME_SCHEMA,
+        "status": "pass",
+        "worker_id": worker_id,
+        "worker_ordinal": ordinal,
+        "unit": unit,
+        "cgroup_path": spelling,
+        "limits": {
+            "cpu_max": cpu_max,
+            "cpu_quota_ratio": 4,
+            "memory_high": memory_high,
+            "memory_max": memory_max,
+            "pids_max": pids_max,
+        },
+    }
+    sandbox_values = (
+        typed_sandbox_root,
+        typed_service_source,
+        typed_service_sha256,
+        project_root,
+    )
+    if any(value is not None for value in sandbox_values):
+        if any(value is None for value in sandbox_values):
+            raise BSimQueueCliError("typed-canary sandbox authority is incomplete")
+        assert typed_sandbox_root is not None
+        assert typed_service_source is not None
+        assert typed_service_sha256 is not None
+        assert project_root is not None
+        document["sandbox"] = _typed_systemd_sandbox_document(
+            root=project_root.resolve(),
+            typed_root=typed_sandbox_root.resolve(),
+            unit=unit,
+            cgroup_path=spelling,
+            service_source=typed_service_source.resolve(),
+            service_sha256=_sha(typed_service_sha256, "typed-canary service digest"),
+            proc_mountinfo=proc_mountinfo,
+        )
+    return document
+
+
 def _referenced_file(
     reference: object,
     root: Path,
@@ -483,14 +1368,13 @@ def parser() -> argparse.ArgumentParser:
     worker.add_argument("--chunk-id", required=True)
     worker.add_argument("--once", action="store_true")
     worker.add_argument("--use-synced-queue", action="store_true")
-    worker.add_argument(
-        "--java-home", type=Path, default=Path("/usr/lib/jvm/java-21-openjdk")
-    )
-    worker.add_argument(
-        "--java-tool-options",
-        default="-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
-    )
-    worker.add_argument("--vm-arg", action="append", default=[])
+
+    typed = commands.add_parser("typed-canary")
+    typed.add_argument("--project-root", type=Path, default=Path.cwd())
+    typed.add_argument("--queue", type=Path, default=DEFAULT_TYPED_CANARY_QUEUE)
+    typed_mode = typed.add_mutually_exclusive_group(required=True)
+    typed_mode.add_argument("--check", action="store_true")
+    typed_mode.add_argument("--execute", action="store_true")
     return result
 
 
@@ -538,6 +1422,9 @@ def _assert_synced(
         mismatches.append(f"active jobs {actual_jobs} != {expected_jobs}")
     if status.get("config_name") != config.name:
         mismatches.append("queue name differs from synchronized authority")
+    expected_config_sha256 = sha256_file(config.source_path)
+    if status.get("config_sha256") != expected_config_sha256:
+        mismatches.append("queue digest differs from synchronized authority")
     configured_path = status.get("config_path")
     if (
         not isinstance(configured_path, str)
@@ -557,6 +1444,11 @@ def _queue_contract(config: QueueConfig) -> dict[str, Any]:
         "name": config.name,
         "batch_order": list(config.batch_order),
         "max_workers": config.max_workers,
+        "performance_profile": (
+            None
+            if config.performance_profile is None
+            else config.performance_profile.document()
+        ),
         "poll_seconds": config.poll_seconds,
         "lease_seconds": config.lease_seconds,
         "max_attempts": config.max_attempts,
@@ -631,6 +1523,277 @@ def _config_authority(
     return manifest_path, manifest, plan_path, plan, runtime_root
 
 
+def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
+    execution = _mapping(plan.get("execution"), "plan execution")
+    expected_relative = "operations/fidb-bsim-typed-canary-v12.service"
+    source = _safe_project_path(
+        root,
+        execution.get("typed_canary_service_template"),
+        "typed-canary service template",
+        file=True,
+    )
+    if source != (root / expected_relative).resolve():
+        raise BSimQueueCliError(
+            "plan does not select the reviewed typed-canary service"
+        )
+    digest = _sha(
+        execution.get("typed_canary_service_template_sha256"),
+        "typed-canary service digest",
+    )
+    if sha256_file(source) != digest:
+        raise BSimQueueCliError("typed-canary service template changed")
+    return source, digest
+
+
+def _production_service_authority(
+    root: Path, plan: Mapping[str, Any]
+) -> tuple[Path, str]:
+    execution = _mapping(plan.get("execution"), "plan execution")
+    expected_relative = "operations/fidb-bsim-worker@.service"
+    source = _safe_project_path(
+        root,
+        execution.get("worker_service_template"),
+        "production worker service template",
+        file=True,
+    )
+    if source != (root / expected_relative).resolve():
+        raise BSimQueueCliError(
+            "plan does not select the reviewed production worker service"
+        )
+    digest = _sha(
+        execution.get("worker_service_template_sha256"),
+        "production worker service digest",
+    )
+    if sha256_file(source) != digest:
+        raise BSimQueueCliError("production worker service template changed")
+    return source, digest
+
+
+def _require_production_read_only_handoff(
+    root: Path, plan: Mapping[str, Any]
+) -> dict[str, object]:
+    """Require checkpointed qualification state and absent unused live stores."""
+
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    work_ledger = _safe_project_path(
+        root, outputs.get("work_ledger"), "qualification ledger", file=True
+    )
+    sidecars = tuple(
+        Path(f"{work_ledger}{suffix}") for suffix in ("-wal", "-shm", "-journal")
+    )
+    if any(path.exists() or path.is_symlink() for path in sidecars):
+        raise BSimQueueCliError(
+            "qualification ledger is not checkpointed for read-only handoff"
+        )
+    runtime_root = _safe_project_path(root, outputs.get("runtime_root"), "runtime root")
+    unused = (
+        runtime_root / "objects",
+        runtime_root / "inputs",
+        runtime_root / "catalogue.sqlite3",
+        runtime_root / "catalogue.sqlite3-wal",
+        runtime_root / "catalogue.sqlite3-shm",
+        runtime_root / "catalogue.sqlite3-journal",
+    )
+    if any(path.exists() or path.is_symlink() for path in unused):
+        raise BSimQueueCliError(
+            "disabled live object/input/catalogue outputs must remain absent"
+        )
+    return {
+        "qualification_ledger": _relative_identity(work_ledger, root),
+        "checkpoint_sidecars_absent": [str(path) for path in sidecars],
+        "disabled_outputs_absent": [str(path) for path in unused],
+    }
+
+
+def _typed_production_absence(root: Path, plan: Mapping[str, Any]) -> dict[str, Any]:
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    state = _safe_project_path(
+        root, outputs.get("coordinator_database"), "production coordinator state"
+    )
+    production = _safe_project_path(
+        root, outputs.get("production_root"), "production output root"
+    )
+    if (
+        state.exists()
+        or state.is_symlink()
+        or production.exists()
+        or production.is_symlink()
+    ):
+        raise BSimQueueCliError(
+            "typed canary must not overlap initialized production state"
+        )
+    return {
+        "schema_version": "fidb-bsim-typed-canary-production-absence/v1",
+        "status": "absent",
+        "coordinator_state": state.relative_to(root).as_posix(),
+        "production_root": production.relative_to(root).as_posix(),
+    }
+
+
+def _typed_canary_authority(root: Path, config: QueueConfig) -> tuple[
+    tuple[Path, dict[str, Any], Path, dict[str, Any], Path],
+    dict[str, Any],
+    Path,
+    Path,
+]:
+    """Resolve the isolated typed-canary authority and every mutable root."""
+
+    assert_no_chain(config)
+    expected_operations = {
+        "schedule": {
+            "enabled": False,
+            "timezone": "Europe/Luxembourg",
+            "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            "start": "00:00",
+            "stop_claiming": "23:59",
+            "hard_cutoff": None,
+            "finish_started_batch": True,
+            "chain_batches": False,
+            "tail_fill": {
+                "enabled": False,
+                "max_active_blocks": 1,
+                "minimum_idle_slots": 1,
+                "conservative_block_minutes": 60,
+                "require_estimated_fit_before_cutoff": True,
+            },
+            "date_overrides": [],
+        },
+        "resources": {
+            "min_available_memory_gib": 0.0,
+            "min_free_disk_gib": 0.0,
+            "max_load_per_cpu": 0.0,
+            "max_temperature_c": 0.0,
+        },
+        "notifications": {
+            "events": [
+                "job-failed",
+                "job-requeued",
+                "queue-drained",
+                "resource-blocked",
+                "schedule-cutoff",
+            ],
+            "outbox": None,
+            "webhook_url_env": None,
+            "webhook_bearer_env": None,
+            "timeout_seconds": 10,
+        },
+        "watchdog": {
+            "enabled": False,
+            "cancel_grace_seconds": 30,
+            "stages": [],
+        },
+    }
+    if (
+        not config.armed
+        or config.max_workers != 1
+        or config.performance_profile is not None
+        or config.poll_seconds != 5
+        or config.lease_seconds != 7200
+        or config.max_attempts != 1
+        or config.retry_backoff_seconds != 60
+        or config.retry_backoff_max_seconds != 300
+        or config.authority_failure_threshold != 1
+        or config.operations.document() != expected_operations
+        or list(config.batch_order) != ["typed-canary-sqlite"]
+        or len(config.batches) != 1
+        or config.batches[0].executions != 1
+        or config.batches[0].matrices != ("c10-sqlite",)
+        or config.batches[0].name != "C10 fresh BSim · isolated SQLite typed canary"
+        or config.batches[0].queue_digest is None
+    ):
+        raise BSimQueueCliError(
+            "typed-canary queue is not the exact one-cell authority"
+        )
+    manifest_path = config.batches[0].plan.resolve()
+    manifest = load_bsim_manifest(manifest_path, root)
+    plan_reference = _mapping(manifest.get("plan"), "manifest plan")
+    plan_path = _safe_project_path(
+        root, plan_reference.get("path"), "generated plan", file=True
+    )
+    if sha256_file(plan_path) != _sha(
+        plan_reference.get("sha256"), "generated plan digest"
+    ):
+        raise BSimQueueCliError("generated plan changed")
+    plan = _load_plan(plan_path)
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    _campaign_id, campaign_root = validate_bsim_campaign_identity(
+        manifest, plan, root, queue_name=config.name
+    )
+    expected_manifest = _safe_project_path(
+        root,
+        outputs.get("materialized_manifest"),
+        "declared materialized manifest",
+        file=True,
+    )
+    expected_queue = _safe_project_path(
+        root,
+        outputs.get("typed_canary_queue_authority"),
+        "typed-canary queue authority",
+        file=True,
+    )
+    if manifest_path != expected_manifest or config.source_path != expected_queue:
+        raise BSimQueueCliError("typed-canary queue differs from generated authority")
+    descriptor = _mapping(manifest.get("typed_canary"), "typed canary")
+    typed_root = _safe_project_path(
+        root, outputs.get("typed_canary_root"), "typed canary root"
+    )
+    if typed_root != campaign_root / "typed-canary":
+        raise BSimQueueCliError(
+            "typed-canary root is not the exact isolated runtime path"
+        )
+    try:
+        typed_root.relative_to(campaign_root)
+    except ValueError as error:
+        raise BSimQueueCliError("typed-canary root escapes the campaign") from error
+    state = typed_root / "coordinator.sqlite3"
+    production_state = _safe_project_path(
+        root, outputs.get("coordinator_database"), "production coordinator state"
+    )
+    if state == production_state or production_state.is_relative_to(typed_root):
+        raise BSimQueueCliError("typed canary overlaps production coordinator state")
+    for key in (
+        "work_ledger",
+        "coordinator_database",
+        "materialized_manifest",
+        "canary_root",
+        "production_root",
+        "qualification_root",
+        "worker_resolution_root",
+        "object_root",
+        "input_object_root",
+        "receipt_root",
+        "evidence_catalogue",
+    ):
+        value = outputs.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        other = _safe_project_path(root, value, f"plan {key}")
+        if (
+            typed_root == other
+            or typed_root.is_relative_to(other)
+            or other.is_relative_to(typed_root)
+        ):
+            raise BSimQueueCliError(f"typed-canary root overlaps plan {key}")
+    production_root = _safe_project_path(
+        root, outputs.get("production_root"), "production output root"
+    )
+    if (
+        production_state.exists()
+        or production_state.is_symlink()
+        or production_root.exists()
+        or production_root.is_symlink()
+    ):
+        raise BSimQueueCliError(
+            "typed canary must run before production state or output exists"
+        )
+    return (
+        (manifest_path, manifest, plan_path, plan, typed_root),
+        descriptor,
+        typed_root,
+        state,
+    )
+
+
 def _preflight_ledger_paths(
     root: Path, plan: Mapping[str, Any]
 ) -> tuple[Path, Path, Path]:
@@ -688,10 +1851,61 @@ def _sync(arguments: argparse.Namespace) -> int:
             "armed BSim authority requires the guarded 'arm' command"
         )
     _config_authority(root, config, state=state)
+    if any(batch.executions is None for batch in config.batches):
+        raise BSimQueueCliError("BSim initialization requires exact batch job counts")
+    expected_jobs = sum(int(batch.executions or 0) for batch in config.batches)
+    if expected_jobs < 1:
+        raise BSimQueueCliError("BSim initialization selected no jobs")
+    config_sha256 = sha256_file(config.source_path)
     with Coordinator(state, root, expected_workload="bsim") as coordinator:
-        snapshot = coordinator.sync_queue(
-            config, actor="operator:bsim-sync", plan_resolver=resolve_bsim_plan
-        )
+        before = coordinator.status()
+        generation = before.get("sync_generation")
+        if generation == 0:
+            snapshot = coordinator.sync_queue(
+                config,
+                actor="operator:bsim-sync",
+                plan_resolver=resolve_bsim_plan,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_arm_authority_id=None,
+                new_config_sha256=config_sha256,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+        elif generation == 1:
+            _assert_synced(
+                before,
+                config,
+                expected_generation=1,
+                expected_jobs=expected_jobs,
+            )
+            counts = _mapping(before.get("counts"), "coordinator counts")
+            if (
+                before.get("armed") is not False
+                or before.get("paused") is not False
+                or before.get("arm_authority_id") is not None
+                or counts.get("queued") != expected_jobs
+                or any(
+                    counts.get(state_name) != 0
+                    for state_name in (
+                        "blocked",
+                        "leased",
+                        "running",
+                        "complete",
+                        "failed",
+                    )
+                )
+                or coordinator.execution_block().get("active") is not False
+            ):
+                raise BSimQueueCliError(
+                    "generation-1 BSim initialization is not an exact replay"
+                )
+            snapshot = before
+        else:
+            raise BSimQueueCliError(
+                "BSim sync is limited to virgin initialization and exact "
+                "generation-1 replay"
+            )
         _print_json(snapshot if arguments.full else coordinator.status())
     return 0
 
@@ -756,6 +1970,8 @@ def _bsim_disarm_for_recovery(arguments: argparse.Namespace) -> int:
             expected_sync_generation=arguments.expected_sync_generation,
             expected_active_jobs=arguments.expected_active_jobs,
             expected_live_jobs=arguments.expected_live_jobs,
+            expected_current_config_sha256=expected_queue,
+            new_config_sha256=expected_predecessor,
             reason=arguments.reason,
             actor="operator:bsim-recovery",
         )
@@ -803,6 +2019,8 @@ def _validate_arm_transition_receipt(
 
 def _arm(arguments: argparse.Namespace) -> int:
     _require_production_execution_enabled()
+    if arguments.expected_sync_generation != 1:
+        raise BSimQueueCliError("BSim arm requires exact source generation 1")
     root, state, queue_path = _paths(arguments, require_queue=True)
     assert queue_path is not None
     _existing_state(state)
@@ -840,6 +2058,7 @@ def _arm(arguments: argparse.Namespace) -> int:
     manifest_path, _manifest, plan_path, plan, runtime_root = _config_authority(
         root, config, state=state
     )
+    _require_production_read_only_handoff(root, plan)
     if sha256_file(manifest_path) != expected_manifest:
         raise BSimQueueCliError("materialized manifest digest changed")
     prearm_path = _inside_project(arguments.prearm_receipt, root, "prearm receipt")
@@ -916,8 +2135,9 @@ def _arm(arguments: argparse.Namespace) -> int:
         )
         intended_status = {
             "armed": True,
-            "sync_generation": arguments.expected_sync_generation + 1,
+            "sync_generation": 2,
             "counts": {"queued": arguments.expected_active_jobs},
+            "arm_authority_id": arm_receipt["arm_id"],
         }
         receipt_reused = arm_path.exists() or arm_path.is_symlink()
         ensure_arm_receipt(arm_path, arm_receipt)
@@ -940,7 +2160,11 @@ def _arm(arguments: argparse.Namespace) -> int:
             plan_resolver=resolve_bsim_plan,
             expected_current_sync_generation=arguments.expected_sync_generation,
             expected_current_config_path=predecessor.source_path,
+            expected_current_config_sha256=expected_predecessor,
             expected_current_armed=False,
+            expected_current_arm_authority_id=None,
+            new_config_sha256=expected_queue,
+            arm_authority_id=str(arm_receipt["arm_id"]),
         )
         _validate_arm_transition_receipt(
             root=root,
@@ -968,6 +2192,8 @@ def _arm(arguments: argparse.Namespace) -> int:
 
 def _start_block(arguments: argparse.Namespace) -> int:
     _require_production_execution_enabled()
+    if arguments.expected_sync_generation != 2:
+        raise BSimQueueCliError("BSim library admission requires exact generation 2")
     root, state, queue_path = _paths(arguments, require_queue=True)
     assert queue_path is not None
     _existing_state(state)
@@ -980,6 +2206,13 @@ def _start_block(arguments: argparse.Namespace) -> int:
     )
     predecessor_path = _disarmed_queue_for_plan(root, plan)
     arm_path = _inside_project(arguments.arm_receipt, root, "arm receipt")
+    arm_document = load_admission_json(arm_path, "arm receipt")
+    arm_id = arm_document.get("arm_id")
+    if not isinstance(arm_id, str) or not arm_id:
+        raise BSimQueueCliError("arm receipt lacks an identity")
+    expected_arm_path = runtime_root / "admissions" / f"{arm_id}.json"
+    if arm_path != expected_arm_path:
+        raise BSimQueueCliError(f"arm receipt must use {expected_arm_path}")
     chunk = _production_chunk_for_batch(manifest, arguments.batch)
     with Coordinator(state, root, expected_workload="bsim") as coordinator:
         status = coordinator.status()
@@ -1277,6 +2510,28 @@ def _production_chunk(manifest: Mapping[str, Any], chunk_id: str) -> dict[str, A
     return matches[0]
 
 
+def _typed_canary_chunk(manifest: Mapping[str, Any], chunk_id: str) -> dict[str, Any]:
+    descriptor = _mapping(manifest.get("typed_canary"), "typed canary")
+    chunks = _mapping(manifest.get("chunks"), "manifest chunks")
+    rows = chunks.get("canary_chunks")
+    if not isinstance(rows, list) or chunk_id != descriptor.get("chunk_id"):
+        raise BSimQueueCliError("typed worker does not select the sealed canary")
+    matches = [
+        dict(row)
+        for row in rows
+        if isinstance(row, dict) and row.get("chunk_id") == chunk_id
+    ]
+    if (
+        len(matches) != 1
+        or matches[0].get("kind") != "canary"
+        or matches[0].get("cell_count") != 1
+        or matches[0].get("source_cell_ids") != [descriptor.get("source_cell_id")]
+        or descriptor.get("production_admission_effect") != "none"
+    ):
+        raise BSimQueueCliError("typed-canary chunk differs from its descriptor")
+    return matches[0]
+
+
 def _validate_worker_allocation(
     *,
     root: Path,
@@ -1287,16 +2542,21 @@ def _validate_worker_allocation(
     receipt_path: Path,
     chunk_id: str,
     worker_ordinal: int,
+    typed_canary: bool = False,
 ) -> WorkerAllocation:
     """Validate the short-lived receipt immediately before the claim session."""
 
     if config.max_workers > MAX_BSIM_WORKERS:
         raise BSimQueueCliError("BSim queue exceeds the conservative ten-worker cap")
+    if typed_canary and config.max_workers != 1:
+        raise BSimQueueCliError("typed-canary queue must use exactly one worker")
     if worker_ordinal < 1:
         raise BSimQueueCliError("worker ordinal must be positive")
     if not block.get("active") or not isinstance(block.get("batch_id"), str):
         raise BSimQueueCliError("run requires one explicitly admitted library block")
     batch_id = str(block["batch_id"])
+    if typed_canary and batch_id != "typed-canary-sqlite":
+        raise BSimQueueCliError("typed canary admitted an unexpected batch")
     lookahead = block.get("lookahead")
     if isinstance(lookahead, dict) and lookahead.get("active"):
         raise BSimQueueCliError("BSim worker refuses a look-ahead admission")
@@ -1366,7 +2626,11 @@ def _validate_worker_allocation(
         plan_reference.get("sha256"), "generated BSim plan digest"
     ):
         raise BSimQueueCliError("generated BSim plan changed")
-    chunk = _production_chunk(manifest, chunk_id)
+    chunk = (
+        _typed_canary_chunk(manifest, chunk_id)
+        if typed_canary
+        else _production_chunk(manifest, chunk_id)
+    )
     source_ids = chunk.get("source_cell_ids")
     queued_ids = [str(cell.get("id")) for cell in queued_cells]
     if not isinstance(source_ids, list) or source_ids != queued_ids:
@@ -1384,10 +2648,14 @@ def _validate_worker_allocation(
         )
 
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    qualification_root = _safe_project_path(
-        root, outputs.get("qualification_root"), "qualification root"
-    )
-    qualification_path = qualification_root / f"{stratum_id}.json"
+    qualification_path: Path | None
+    if typed_canary:
+        qualification_path = None
+    else:
+        qualification_root = _safe_project_path(
+            root, outputs.get("qualification_root"), "qualification root"
+        )
+        qualification_path = qualification_root / f"{stratum_id}.json"
     receipt_path = _inside_project(receipt_path, root, "worker-allocation receipt")
     receipt = _load_json(receipt_path, "worker-allocation receipt")
     if (
@@ -1407,20 +2675,22 @@ def _validate_worker_allocation(
     )
     normalized_chunk = _mapping(validated.get("chunk"), "validated allocation chunk")
     if (
-        normalized_chunk.get("kind") != "production"
+        normalized_chunk.get("kind") != ("canary" if typed_canary else "production")
         or normalized_chunk.get("chunk_id") != chunk_id
         or normalized_chunk.get("library_id") != library_id
         or normalized_chunk.get("workload_stratum_id") != stratum_id
         or normalized_chunk.get("source_cell_ids") != source_ids
     ):
         raise BSimQueueCliError(
-            "worker allocation differs from the exact production chunk"
+            "worker allocation differs from the exact admitted chunk"
         )
     resolved_workers = _positive(
         validated.get("resolved_workers"), "resolved worker count"
     )
     if resolved_workers > MAX_BSIM_WORKERS or resolved_workers > config.max_workers:
         raise BSimQueueCliError("resolved workers exceed the BSim/queue ceiling")
+    if typed_canary and resolved_workers != 1:
+        raise BSimQueueCliError("typed-canary allocation must resolve one worker")
     if worker_ordinal > resolved_workers:
         raise BSimQueueCliError("worker ordinal exceeds the resolved allocation")
 
@@ -1451,18 +2721,33 @@ def _validate_worker_allocation(
     )
     if sha256_file(capture_driver) != capture_driver_sha:
         raise BSimQueueCliError("fresh capture driver differs from generated authority")
-    runtime_root = _safe_project_path(root, outputs.get("runtime_root"), "runtime root")
-    production_root = _safe_project_path(
-        root, outputs.get("production_root"), "production root"
+    campaign_root = _safe_project_path(
+        root, outputs.get("runtime_root"), "runtime root"
+    )
+    runtime_root = (
+        _safe_project_path(root, outputs.get("typed_canary_root"), "typed canary root")
+        if typed_canary
+        else campaign_root
+    )
+    production_root = (
+        runtime_root / "publication"
+        if typed_canary
+        else _safe_project_path(root, outputs.get("production_root"), "production root")
     )
     try:
         production_root.relative_to(runtime_root)
     except ValueError as error:
-        raise BSimQueueCliError("production output escapes the runtime root") from error
+        raise BSimQueueCliError(
+            "publication output escapes the runtime root"
+        ) from error
     retention = _mapping(plan.get("retention"), "plan retention")
     prune = retention.get("prune_disposable_copied_work_after_durable_pass_receipt")
     if not isinstance(prune, bool):
         raise BSimQueueCliError("plan lacks an exact capture retention decision")
+    try:
+        runtime_identity = validate_runtime_identity(root, plan)
+    except BSimRuntimeError as error:
+        raise BSimQueueCliError(str(error)) from error
 
     return WorkerAllocation(
         receipt_path=receipt_path,
@@ -1489,7 +2774,71 @@ def _validate_worker_allocation(
         runtime_root=runtime_root,
         production_root=production_root,
         prune_work_after_pass=prune,
+        runtime_identity=runtime_identity,
     )
+
+
+def _rehash_worker_execution_authority(
+    root: Path, allocation: WorkerAllocation
+) -> dict[str, object]:
+    """Revalidate mutable executor bytes immediately before each capture spawn."""
+
+    files = (
+        (allocation.queue_path, allocation.queue_sha256, "queue authority"),
+        (allocation.manifest_path, allocation.manifest_sha256, "materialized manifest"),
+        (allocation.plan_path, allocation.plan_sha256, "generated plan"),
+        (allocation.receipt_path, allocation.receipt_sha256, "worker allocation"),
+        (
+            allocation.capture_driver,
+            allocation.capture_driver_sha256,
+            "capture driver",
+        ),
+    )
+    identities: dict[str, dict[str, object]] = {}
+    for path, expected_sha256, label in files:
+        resolved = path.resolve()
+        try:
+            relative = resolved.relative_to(root.resolve()).as_posix()
+        except ValueError as error:
+            raise BSimQueueCliError(f"{label} escapes the project root") from error
+        if (
+            not resolved.is_file()
+            or resolved.is_symlink()
+            or sha256_file(resolved) != expected_sha256
+        ):
+            raise BSimQueueCliError(f"{label} changed after worker allocation")
+        identities[label] = {
+            "path": relative,
+            "bytes": resolved.stat().st_size,
+            "sha256": expected_sha256,
+        }
+
+    execution = _mapping(allocation.plan.get("execution"), "plan execution")
+    code_identity = _validate_executor_code_identity(root, execution)
+    if code_identity != allocation.executor_code_identity:
+        raise BSimQueueCliError("executor code changed after worker allocation")
+    profile = _mapping(allocation.plan.get("profile"), "plan profile")
+    try:
+        import_identity = validate_python_import_authority(profile, root)
+    except BSimRuntimeError as error:
+        raise BSimQueueCliError(str(error)) from error
+    recorded_runtime = allocation.runtime_identity
+    if not isinstance(recorded_runtime, Mapping):
+        raise BSimQueueCliError("worker lacks its allocated runtime identity")
+    sealed_runtime = _mapping(
+        recorded_runtime.get("sealed_runtime"), "allocated sealed runtime"
+    )
+    expected_import_identity = {
+        "python": sealed_runtime.get("python"),
+        "native_runtime_libraries": sealed_runtime.get("native_runtime_libraries"),
+    }
+    if import_identity != expected_import_identity:
+        raise BSimQueueCliError("Python import runtime changed after worker allocation")
+    return {
+        "files": identities,
+        "executor_code_identity": code_identity,
+        "python_import_identity": import_identity,
+    }
 
 
 def _bind_worker_admission(
@@ -1518,6 +2867,16 @@ def _bind_worker_admission(
     if not isinstance(arm_spelling, str) or not arm_spelling:
         raise BSimQueueCliError("library admission lacks an arm receipt path")
     arm_path = _safe_project_path(root, arm_spelling, "arm receipt", file=True)
+    arm_authority_id = status.get("arm_authority_id")
+    if not isinstance(arm_authority_id, str) or not arm_authority_id:
+        raise BSimQueueCliError("coordinator lacks a durable arm authority")
+    expected_arm_path = (
+        allocation.runtime_root / "admissions" / f"{arm_authority_id}.json"
+    )
+    if arm_path != expected_arm_path:
+        raise BSimQueueCliError(
+            "library admission does not use the durable canonical arm receipt"
+        )
     predecessor_path = _disarmed_queue_for_plan(root, allocation.plan)
     validate_arm_receipt(
         root=root,
@@ -1559,12 +2918,11 @@ def _bind_worker_admission(
 
 @contextmanager
 def _worker_slot_lock(root: Path, allocation: WorkerAllocation) -> Iterator[None]:
+    del root
     if not allocation.allocation_generation_id:
         raise BSimQueueCliError("worker lacks a global allocation generation")
     lock_root = (
-        root
-        / "var/fidb-bsim/coordinator-worker-slots"
-        / (allocation.allocation_generation_id)
+        allocation.runtime_root / "worker-slots" / (allocation.allocation_generation_id)
     )
     if lock_root.is_symlink():
         raise BSimQueueCliError("worker-slot lock root cannot be a symlink")
@@ -1714,14 +3072,18 @@ def _capture_command(
     lease: Mapping[str, Any],
     checked: Mapping[str, Any],
     capture_output: Path,
-    java_home: Path,
-    java_tool_options: str,
-    vm_arguments: Sequence[str],
 ) -> list[str]:
     inventory = _mapping(checked.get("object_inventory"), "sealed object inventory")
-    command = [
-        sys.executable,
-        str(allocation.capture_driver),
+    profile = _mapping(allocation.plan.get("profile", {}), "plan profile")
+    runtime_identity = allocation.runtime_identity
+    if not isinstance(runtime_identity, dict):
+        raise BSimQueueCliError("worker lacks the sealed runtime identity")
+    sealed_runtime = _mapping(
+        runtime_identity.get("sealed_runtime"), "sealed runtime identity"
+    )
+    command = isolated_python_command(
+        sealed_runtime,
+        allocation.capture_driver,
         str(checked["cell_seal"]),
         str(capture_output),
         "--plan",
@@ -1736,14 +3098,24 @@ def _capture_command(
         str(_positive(inventory.get("object_bytes"), "object bytes")),
         "--project-name",
         f"fresh_{str(lease['job_id'])[4:20]}_g{lease['lease_generation']}",
-        "--java-home",
-        str(java_home),
-        "--java-tool-options",
-        java_tool_options,
         "--h2-round-trip",
-    ]
-    for argument in vm_arguments:
-        command.append(f"--vm-arg={argument}")
+    )
+    if profile.get("require_worker_cgroup_evidence") is True:
+        evidence_path = allocation.worker_runtime_evidence_path
+        evidence_sha256 = _sha(
+            allocation.worker_runtime_evidence_sha256,
+            "worker runtime evidence digest",
+        )
+        if evidence_path is None:
+            raise BSimQueueCliError("worker lacks required cgroup evidence")
+        command.extend(
+            [
+                "--worker-runtime-evidence",
+                str(evidence_path),
+                "--expected-worker-runtime-sha256",
+                evidence_sha256,
+            ]
+        )
     # Deliberately retain capture work.  BSim publication is not the FID
     # retention gate, and cleanup belongs to the reviewed retention workflow.
     comparison = checked.get("comparison_project")
@@ -1790,6 +3162,7 @@ def _run_capture_process(
     command: Sequence[str],
     *,
     attempt_root: Path,
+    environment: Mapping[str, str],
     timeout_seconds: int,
     termination_grace_seconds: int,
 ) -> dict[str, object]:
@@ -1803,18 +3176,19 @@ def _run_capture_process(
             stdout=stdout,
             stderr=stderr,
             start_new_session=True,
+            env=dict(environment),
         )
         timed_out = False
         try:
             returncode = process.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             timed_out = True
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                returncode = process.wait(timeout=termination_grace_seconds)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                returncode = process.wait()
+            returncode = _terminate_capture_process_group(
+                process, termination_grace_seconds
+            )
+        except BaseException:
+            _terminate_capture_process_group(process, termination_grace_seconds)
+            raise
     result = {
         "returncode": returncode,
         "timed_out": timed_out,
@@ -1831,6 +3205,25 @@ def _run_capture_process(
             f"fresh BSim capture exited with status {returncode}"
         )
     return result
+
+
+def _terminate_capture_process_group(
+    process: subprocess.Popen[bytes], termination_grace_seconds: int
+) -> int:
+    """Boundedly terminate and reap one isolated capture process group."""
+
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return process.wait()
+    try:
+        return process.wait(timeout=termination_grace_seconds)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return process.wait()
 
 
 def _copy_verified(source: Path, staging: Path, relative: str) -> Path:
@@ -1859,6 +3252,85 @@ def _write_json_exclusive(path: Path, document: Mapping[str, Any]) -> None:
         stream.write(body)
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def _bind_worker_runtime_evidence(
+    *,
+    root: Path,
+    allocation: WorkerAllocation,
+    worker_id: str,
+    worker_ordinal: int,
+    expected_unit: str | None = None,
+    state: Path | None = None,
+) -> WorkerAllocation:
+    sandbox: dict[str, Any] = {}
+    if expected_unit is not None:
+        service_source, service_sha256 = _typed_service_authority(root, allocation.plan)
+        sandbox = {
+            "typed_sandbox_root": allocation.runtime_root,
+            "typed_service_source": service_source,
+            "typed_service_sha256": service_sha256,
+            "project_root": root,
+        }
+        unit = expected_unit
+    else:
+        unit = f"fidb-bsim-worker@{worker_ordinal}.service"
+        if state is None:
+            raise BSimQueueCliError(
+                "production worker runtime evidence lacks coordinator state"
+            )
+    document = {
+        **_worker_cgroup_document(
+            worker_id,
+            worker_ordinal,
+            expected_unit=unit,
+            **sandbox,
+        ),
+        "observed_at": datetime.now(UTC).isoformat(),
+    }
+    if expected_unit is None:
+        assert state is not None
+        service_source, service_sha256 = _production_service_authority(
+            root, allocation.plan
+        )
+        cgroup_path = str(document["cgroup_path"])
+        document["sandbox"] = _production_systemd_sandbox_document(
+            root=root,
+            runtime_root=allocation.runtime_root,
+            state=state.resolve(),
+            allocation=allocation,
+            worker_id=worker_id,
+            unit=unit,
+            cgroup_path=cgroup_path,
+            service_source=service_source,
+            service_sha256=service_sha256,
+        )
+    identity = _canonical_sha256(
+        {
+            "domain": "fidb-bsim-worker-runtime-evidence-v1",
+            "document": document,
+        }
+    )
+    path = allocation.runtime_root / "worker-runtime" / f"{identity}.json"
+    if path.exists() or path.is_symlink():
+        if (
+            not path.is_file()
+            or _load_json(path, "worker runtime evidence") != document
+        ):
+            raise BSimQueueCliError("worker runtime evidence identity conflict")
+    else:
+        try:
+            _write_json_exclusive(path, document)
+        except FileExistsError:
+            if _load_json(path, "worker runtime evidence") != document:
+                raise BSimQueueCliError("worker runtime evidence publication race")
+    evidence_sha256 = sha256_file(path)
+    return replace(
+        allocation,
+        worker_runtime_evidence_path=path,
+        worker_runtime_evidence_sha256=evidence_sha256,
+        worker_runtime_evidence=document,
+    )
 
 
 def _publish_cell(
@@ -2121,7 +3593,7 @@ def _publish_cell(
             final.parent,
             *(path.parent for path in staged_files.values()),
         ],
-        root,
+        allocation.runtime_root,
     )
     os.replace(staging, final)
     _fsync_directory_chains(
@@ -2131,7 +3603,7 @@ def _publish_cell(
             staging.parent,
             *(path.parent for path in final.rglob("*") if path.is_file()),
         ],
-        root,
+        allocation.runtime_root,
     )
     return final, seal
 
@@ -2231,6 +3703,7 @@ def _verify_published_cell(
         output=capture_output,
         capture=capture,
         plan=allocation.plan,
+        scratch_root=capture_output.parent / "verification-tmp",
     )
     retained_verification = _load_json(
         _referenced_file(
@@ -2332,6 +3805,50 @@ def _write_failure_evidence(
     )
 
 
+def _write_failure_evidence_best_effort(
+    attempt_root: Path | None, lease: Mapping[str, Any], error: BaseException
+) -> None:
+    """Retain auxiliary failure evidence without weakening the durable stop."""
+
+    try:
+        _write_failure_evidence(attempt_root, lease, error)
+    except Exception as evidence_error:  # pragma: no cover - reporting fallback
+        print(
+            f"warning: durable BSim stop recorded but failure evidence could not "
+            f"be written: {evidence_error}",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
+def _durably_stop_failed_claim(
+    *,
+    coordinator: Coordinator,
+    lease: Mapping[str, Any],
+    attempt_root: Path | None,
+    error: BaseException,
+    durable_message: str,
+    retryable: bool,
+    failure_class: str,
+    pause_reason: str,
+) -> None:
+    """Fence and pause the failed lease before best-effort file evidence."""
+
+    try:
+        coordinator.fail(
+            str(lease["job_id"]),
+            str(lease["lease_token"]),
+            int(lease["lease_generation"]),
+            durable_message,
+            retryable=retryable,
+            failure_class=failure_class,
+            pause_reason=pause_reason,
+        )
+    except LeaseConflictError:
+        pass
+    _write_failure_evidence_best_effort(attempt_root, lease, error)
+
+
 def _execute_claim(
     *,
     coordinator: Coordinator,
@@ -2341,9 +3858,6 @@ def _execute_claim(
     allocation: WorkerAllocation,
     preflight_authority: BSimPreflightAuthority,
     lease: dict[str, Any],
-    java_home: Path,
-    java_tool_options: str,
-    vm_arguments: Sequence[str],
 ) -> bool:
     token = str(lease["lease_token"])
     generation = int(lease["lease_generation"])
@@ -2373,6 +3887,9 @@ def _execute_claim(
                     "manifest_sha256": allocation.manifest_sha256,
                     "plan_sha256": allocation.plan_sha256,
                     "worker_allocation_sha256": allocation.receipt_sha256,
+                    "worker_runtime_evidence_sha256": (
+                        allocation.worker_runtime_evidence_sha256 or None
+                    ),
                 }
             )
 
@@ -2383,14 +3900,27 @@ def _execute_claim(
             lease=lease,
             checked=checked,
             capture_output=capture_output,
-            java_home=java_home,
-            java_tool_options=java_tool_options,
-            vm_arguments=vm_arguments,
         )
+        profile = _mapping(allocation.plan.get("profile"), "plan profile")
+        try:
+            environment = minimal_runtime_environment(
+                profile,
+                attempt_root / "capture-driver-home",
+                temp_root=attempt_root / "tmp",
+            )
+        except BSimRuntimeError as error:
+            raise BSimQueueCliError(str(error)) from error
         with _stage(coordinator, heartbeat, lease, "fresh-bsim-capture") as details:
+            # The worker is intentionally long-lived, while the checkout and
+            # system runtime remain host-visible. Rehash the full sealed
+            # executor immediately before every child spawn so post-start
+            # drift cannot reach the capture driver's top-level imports.
+            refreshed = _rehash_worker_execution_authority(root, allocation)
+            details["pre_exec_authority_sha256"] = _canonical_sha256(refreshed)
             run = _run_capture_process(
                 command,
                 attempt_root=attempt_root,
+                environment=environment,
                 timeout_seconds=allocation.outer_timeout_seconds,
                 termination_grace_seconds=allocation.termination_grace_seconds,
             )
@@ -2411,6 +3941,7 @@ def _execute_claim(
                 output=capture_output,
                 capture=capture,
                 plan=allocation.plan,
+                scratch_root=attempt_root / "verification-tmp",
             )
             if (
                 verification.get("schema_version") != INDEPENDENT_VERIFICATION_SCHEMA
@@ -2495,44 +4026,42 @@ def _execute_claim(
             "content_sha256": verification["content_sha256"],
             "semantic_sha256": verification["semantic_sha256"],
         }
+        if allocation.worker_runtime_evidence_path is not None:
+            result["worker_runtime_evidence"] = _relative_identity(
+                allocation.worker_runtime_evidence_path, root
+            )
         heartbeat.check()
         coordinator.complete(job_id, token, generation, result=result)
         print(f"{job_id}: complete: {result['cell_seal']['path']}", flush=True)
         return True
     except KeyboardInterrupt:
         error = BSimCaptureProcessError("worker interrupted")
-        _write_failure_evidence(attempt_root, lease, error)
-        try:
-            coordinator.fail(
-                job_id,
-                token,
-                generation,
-                str(error),
-                retryable=True,
-                failure_class="worker:interrupted",
-                pause_reason=f"BSim dispatch stopped on first failure: {job_id}",
-            )
-        except LeaseConflictError:
-            pass
+        _durably_stop_failed_claim(
+            coordinator=coordinator,
+            lease=lease,
+            attempt_root=attempt_root,
+            error=error,
+            durable_message=str(error),
+            retryable=True,
+            failure_class="worker:interrupted",
+            pause_reason=f"BSim dispatch stopped on first failure: {job_id}",
+        )
         raise
     except Exception as error:
-        _write_failure_evidence(attempt_root, lease, error)
         retryable = isinstance(error, (BSimCaptureProcessError, OSError))
-        try:
-            coordinator.fail(
-                job_id,
-                token,
-                generation,
-                f"{type(error).__name__}: {error}",
-                retryable=retryable,
-                failure_class=f"bsim:{type(error).__name__}",
-                pause_reason=(
-                    f"BSim dispatch stopped on first failure: {job_id}: "
-                    f"{type(error).__name__}"
-                ),
-            )
-        except LeaseConflictError:
-            pass
+        _durably_stop_failed_claim(
+            coordinator=coordinator,
+            lease=lease,
+            attempt_root=attempt_root,
+            error=error,
+            durable_message=f"{type(error).__name__}: {error}",
+            retryable=retryable,
+            failure_class=f"bsim:{type(error).__name__}",
+            pause_reason=(
+                f"BSim dispatch stopped on first failure: {job_id}: "
+                f"{type(error).__name__}"
+            ),
+        )
         print(f"error: {job_id}: {error}", file=sys.stderr, flush=True)
         return False
     finally:
@@ -2551,10 +4080,6 @@ def _run_worker(arguments: argparse.Namespace) -> int:
     if not config.armed:
         raise BSimQueueCliError("BSim worker refuses a disarmed queue authority")
     config_authority = _config_authority(root, config, state=state)
-    java_home = arguments.java_home.expanduser().resolve()
-    if not (java_home / "bin/java").is_file():
-        raise BSimQueueCliError(f"JAVA_HOME lacks bin/java: {java_home}")
-
     with Coordinator(
         state,
         root,
@@ -2567,6 +4092,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
             if (
                 status.get("config_name") != config.name
                 or Path(str(status.get("config_path"))).resolve() != config.source_path
+                or status.get("config_sha256") != sha256_file(config.source_path)
                 or not status.get("armed")
             ):
                 raise BSimQueueCliError(
@@ -2595,6 +4121,15 @@ def _run_worker(arguments: argparse.Namespace) -> int:
             block=block,
             allocation=allocation,
         )
+        profile = _mapping(allocation.plan.get("profile", {}), "plan profile")
+        if profile.get("require_worker_cgroup_evidence") is True:
+            allocation = _bind_worker_runtime_evidence(
+                root=root,
+                allocation=allocation,
+                worker_id=arguments.worker_id,
+                worker_ordinal=arguments.worker_ordinal,
+                state=state,
+            )
         # The short-lived allocation is validated before the one-time manifest
         # resolution. Each later claim rehashes only its own sealed objects.
         preflight_authority = prepare_bsim_preflight_authority(
@@ -2614,9 +4149,11 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                         }
                     )
                     return 0
-                if current.get("batch_id") != allocation.batch_id or current.get(
-                    "claim_batch_ids"
-                ) != [allocation.batch_id]:
+                if (
+                    current.get("batch_id") != allocation.batch_id
+                    or current.get("admission_id") != allocation.admission_id
+                    or current.get("claim_batch_ids") != [allocation.batch_id]
+                ):
                     raise BSimQueueCliError(
                         "explicit BSim library admission changed; worker will not chain"
                     )
@@ -2625,6 +4162,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                     pool=EXECUTOR,
                     workload="bsim",
                     batch_id=allocation.batch_id,
+                    expected_admission_id=allocation.admission_id,
                 )
                 if lease is None:
                     if coordinator.finish_active_block_if_drained(
@@ -2669,9 +4207,6 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                     allocation=allocation,
                     preflight_authority=preflight_authority,
                     lease=lease,
-                    java_home=java_home,
-                    java_tool_options=arguments.java_tool_options,
-                    vm_arguments=tuple(arguments.vm_arg),
                 )
                 if not succeeded:
                     return 1
@@ -2691,6 +4226,492 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                     return 0
                 if arguments.once:
                     return 0
+
+
+def _validate_typed_canary_result(
+    *,
+    root: Path,
+    result_path: Path,
+    authority: tuple[Path, dict[str, Any], Path, dict[str, Any], Path],
+    descriptor: Mapping[str, Any],
+    typed_root: Path,
+    state: Path,
+    queue_path: Path,
+) -> dict[str, Any]:
+    result = _load_json(result_path, "typed-canary result")
+    result_id = result.get("result_id")
+    core = {key: value for key, value in result.items() if key != "result_id"}
+    if (
+        result.get("schema_version") != TYPED_CANARY_RESULT_SCHEMA
+        or result.get("status") != "pass"
+        or result.get("production_admission_effect") != "none"
+        or result.get("counts_toward_stratum_qualification") is not False
+        or result.get("typed_canary") != dict(descriptor)
+        or result_id
+        != _canonical_sha256(
+            {"domain": "fidb-bsim-c10-typed-canary-result-v1", "result": core}
+        )
+    ):
+        raise BSimQueueCliError("typed-canary result is not an exact pass")
+    manifest_path, _manifest, plan_path, plan, _ = authority
+    for key, expected in (
+        ("queue", queue_path),
+        ("plan", plan_path),
+        ("manifest", manifest_path),
+    ):
+        _referenced_file(
+            result.get(key), root, f"typed-canary {key}", expected=expected
+        )
+    for key in (
+        "admission",
+        "worker_allocation",
+        "allocation_generation",
+        "worker_runtime_evidence",
+        "cell_seal",
+    ):
+        path = _referenced_file(result.get(key), root, f"typed-canary {key}")
+        try:
+            path.relative_to(typed_root)
+        except ValueError as error:
+            raise BSimQueueCliError(
+                f"typed-canary {key} escapes its isolated root"
+            ) from error
+    if result.get("coordinator_state") != state.relative_to(root).as_posix():
+        raise BSimQueueCliError("typed-canary result binds a different coordinator")
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    expected_absence = {
+        "schema_version": "fidb-bsim-typed-canary-production-absence/v1",
+        "status": "absent",
+        "coordinator_state": str(outputs.get("coordinator_database")),
+        "production_root": str(outputs.get("production_root")),
+    }
+    invariant = _mapping(
+        result.get("production_state_invariant"),
+        "typed-canary production-state invariant",
+    )
+    if (
+        invariant.get("before") != expected_absence
+        or invariant.get("after") != expected_absence
+    ):
+        raise BSimQueueCliError(
+            "typed-canary result does not prove production stayed absent"
+        )
+    status = _mapping(result.get("queue_status"), "typed-canary queue status")
+    counts = _mapping(status.get("counts"), "typed-canary counts")
+    block = _mapping(result.get("execution_block"), "typed-canary execution block")
+    if (
+        status.get("sync_generation") != 1
+        or status.get("armed") is not True
+        or status.get("paused") is not False
+        or status.get("config_sha256") != sha256_file(queue_path)
+        or counts.get("complete") != 1
+        or any(
+            counts.get(name) != 0
+            for name in ("blocked", "queued", "leased", "running", "failed")
+        )
+        or block.get("active") is not False
+    ):
+        raise BSimQueueCliError("typed-canary result lacks one drained passing job")
+    return result
+
+
+def _typed_canary_environment(typed_root: Path) -> None:
+    expected = {
+        "TMPDIR": typed_root / "tmp",
+        "TMP": typed_root / "tmp",
+        "TEMP": typed_root / "tmp",
+        "HOME": typed_root / "home",
+        "XDG_CACHE_HOME": typed_root / "xdg-cache",
+        "XDG_CONFIG_HOME": typed_root / "xdg-config",
+        "XDG_DATA_HOME": typed_root / "xdg-data",
+    }
+    if (
+        sys.flags.isolated != 1
+        or sys.flags.no_site != 1
+        or sys.flags.ignore_environment != 1
+        or sys.flags.dont_write_bytecode != 1
+        or sys.pycache_prefix != PYTHON_PYCACHE_PREFIX
+    ):
+        raise BSimQueueCliError(
+            "typed canary requires pinned Python with -I -S -B and sealed pycache"
+        )
+    for name, path in expected.items():
+        value = os.environ.get(name)
+        if not value or Path(value).expanduser().resolve() != path.resolve():
+            raise BSimQueueCliError(f"typed canary requires exact {name}={path}")
+
+
+def _typed_canary_bootstrap_state(typed_root: Path) -> str:
+    """Accept only the empty 0700 mount target or its reviewed empty skeleton."""
+
+    if not typed_root.exists() and not typed_root.is_symlink():
+        return "absent"
+    if typed_root.is_symlink() or not typed_root.is_dir():
+        raise BSimQueueCliError("typed-canary bootstrap root is unavailable or unsafe")
+    root_stat = typed_root.stat()
+    if root_stat.st_uid != os.getuid() or root_stat.st_mode & 0o777 != 0o700:
+        raise BSimQueueCliError(
+            "typed-canary bootstrap root must be operator-owned mode 0700"
+        )
+    expected = {"tmp", "home", "xdg-cache", "xdg-config", "xdg-data"}
+    children = {path.name: path for path in typed_root.iterdir()}
+    if not set(children).issubset(expected):
+        raise BSimQueueCliError(
+            "typed-canary root contains retained non-pass evidence; a reviewed "
+            "successor or recovery is required"
+        )
+    for name, path in children.items():
+        if path.is_symlink() or not path.is_dir() or any(path.iterdir()):
+            raise BSimQueueCliError(
+                f"typed-canary bootstrap directory is not empty and safe: {name}"
+            )
+        metadata = path.stat()
+        if metadata.st_uid != os.getuid() or metadata.st_mode & 0o777 != 0o700:
+            raise BSimQueueCliError(
+                f"typed-canary bootstrap directory must be mode 0700: {name}"
+            )
+    return "skeleton" if children else "empty"
+
+
+def _require_typed_canary_bootstrap_skeleton(typed_root: Path) -> None:
+    if _typed_canary_bootstrap_state(typed_root) not in {"empty", "skeleton"}:
+        raise BSimQueueCliError(
+            "typed-canary execute requires a precreated empty mode-0700 sandbox root"
+        )
+    for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data"):
+        path = typed_root / name
+        path.mkdir(mode=0o700, exist_ok=True)
+        path.chmod(0o700)
+    if _typed_canary_bootstrap_state(typed_root) != "skeleton":
+        raise BSimQueueCliError("typed-canary sandbox skeleton could not be sealed")
+
+
+def _typed_canary(arguments: argparse.Namespace) -> int:
+    """Run one isolated coordinator-to-publication canary before production arm."""
+
+    root = _project_root(arguments.project_root)
+    queue_path = _inside_project(arguments.queue, root, "typed-canary queue")
+    if not queue_path.is_file() or queue_path.is_symlink():
+        raise BSimQueueCliError("typed-canary queue authority is unavailable")
+    config = QueueConfig.load(queue_path, root)
+    authority, descriptor, typed_root, state = _typed_canary_authority(root, config)
+    manifest_path, manifest, plan_path, plan, _ = authority
+    production_before = _typed_production_absence(root, plan)
+    resolved = resolve_bsim_typed_canary_plan(manifest_path, root)
+    if config.batches[0].queue_digest != resolved.get("queue_digest"):
+        raise BSimQueueCliError("typed-canary queue digest differs from resolution")
+    try:
+        validate_runtime_identity(root, plan)
+    except BSimRuntimeError as error:
+        raise BSimQueueCliError(str(error)) from error
+    _validate_executor_code_identity(
+        root, _mapping(plan.get("execution"), "plan execution")
+    )
+    cells = tuple(
+        _mapping(row, "typed-canary resolved cell") for row in resolved.get("cells", [])
+    )
+    if len(cells) != 1:
+        raise BSimQueueCliError("typed-canary resolver did not return one cell")
+    preflight_authority = prepare_bsim_preflight_authority(cells, root)
+    preflight_bsim_cell(cells[0], root, authority=preflight_authority)
+    allocation_receipt = resolve_from_files(
+        project_root=root,
+        plan_path=plan_path,
+        manifest_path=manifest_path,
+        chunk_id=str(descriptor["chunk_id"]),
+        qualification_path=None,
+    )
+    if (
+        allocation_receipt.get("status") != "pass"
+        or allocation_receipt.get("blockers") != []
+        or allocation_receipt.get("resolved_workers") != 1
+    ):
+        raise BSimQueueCliError(
+            "typed-canary live worker resolution is blocked: "
+            + ", ".join(str(value) for value in allocation_receipt.get("blockers", []))
+        )
+    admission = build_typed_canary_admission(
+        root=root,
+        state=state,
+        queue=queue_path,
+        plan=plan_path,
+        manifest=manifest_path,
+        config=config,
+        descriptor=descriptor,
+    )
+    result_path = typed_root / "typed-canary-result.json"
+    if result_path.is_file() and not result_path.is_symlink():
+        result = _validate_typed_canary_result(
+            root=root,
+            result_path=result_path,
+            authority=authority,
+            descriptor=descriptor,
+            typed_root=typed_root,
+            state=state,
+            queue_path=queue_path,
+        )
+        _print_json(result)
+        return 0
+    bootstrap_state = _typed_canary_bootstrap_state(typed_root)
+    if arguments.check:
+        _print_json(
+            {
+                "schema_version": "fidb-bsim-c10-typed-canary-readiness/v1",
+                "status": "ready",
+                "queue": _relative_identity(queue_path, root),
+                "plan": _relative_identity(plan_path, root),
+                "manifest": _relative_identity(manifest_path, root),
+                "typed_canary": descriptor,
+                "resolved_workers": 1,
+                "execution_required": True,
+                "bootstrap_root": typed_root.relative_to(root).as_posix(),
+                "bootstrap_state": bootstrap_state,
+                "bootstrap_required_before_execute": bootstrap_state == "absent",
+                "production_admission_effect": "none",
+            }
+        )
+        return 0
+
+    _typed_canary_environment(typed_root)
+    service_source, service_sha256 = _typed_service_authority(root, plan)
+    _worker_cgroup_document(
+        "typed-canary-v12",
+        1,
+        expected_unit=str(descriptor["systemd_unit"]),
+        typed_sandbox_root=typed_root,
+        typed_service_source=service_source,
+        typed_service_sha256=service_sha256,
+        project_root=root,
+    )
+    _require_typed_canary_bootstrap_skeleton(typed_root)
+    admission_path = typed_root / "admissions" / f"{admission['admission_id']}.json"
+    ensure_typed_canary_admission(admission_path, admission)
+    allocation_id = _canonical_sha256(
+        {
+            "domain": "fidb-bsim-c10-typed-canary-worker-allocation-v1",
+            "receipt": allocation_receipt,
+        }
+    )
+    allocation_path = typed_root / "allocations" / f"{allocation_id}.json"
+    write_receipt_exclusive(allocation_path, allocation_receipt)
+    with Coordinator(state, root, expected_workload="bsim") as coordinator:
+        snapshot = coordinator.sync_queue(
+            config,
+            actor="operator:bsim-typed-canary",
+            plan_resolver=resolve_bsim_typed_canary_plan,
+            expected_current_sync_generation=0,
+            expected_current_armed=False,
+            expected_current_config_sha256=None,
+            expected_current_arm_authority_id=None,
+            new_config_sha256=sha256_file(queue_path),
+            arm_authority_id=str(admission["admission_id"]),
+            require_virgin_state=True,
+        )
+        block = coordinator.start_next_block(
+            str(admission["admission_id"]),
+            scheduled=False,
+            expected_batch_id="typed-canary-sqlite",
+            actor="operator:bsim-typed-canary",
+        )
+        if block is None:
+            raise BSimQueueCliError("typed-canary block was not admitted")
+        validate_typed_canary_admission(
+            root=root,
+            receipt_path=admission_path,
+            state=state,
+            queue=queue_path,
+            plan=plan_path,
+            manifest=manifest_path,
+            config=config,
+            descriptor=descriptor,
+            status=snapshot,
+            block=block,
+        )
+        allocation = _validate_worker_allocation(
+            root=root,
+            config=config,
+            config_authority=authority,
+            coordinator=coordinator,
+            block=block,
+            receipt_path=allocation_path,
+            chunk_id=str(descriptor["chunk_id"]),
+            worker_ordinal=1,
+            typed_canary=True,
+        )
+        generation_id, generation_path = ensure_allocation_generation(
+            root=root,
+            runtime_root=typed_root,
+            admission=admission,
+            queue_sha256=allocation.queue_sha256,
+            plan_sha256=allocation.plan_sha256,
+            manifest_sha256=allocation.manifest_sha256,
+            resolved_workers=1,
+        )
+        allocation = replace(
+            allocation,
+            admission_id=str(admission["admission_id"]),
+            admission_receipt_path=admission_path,
+            allocation_generation_id=generation_id,
+            allocation_generation_path=generation_path,
+        )
+        allocation = _bind_worker_runtime_evidence(
+            root=root,
+            allocation=allocation,
+            worker_id="typed-canary-v12",
+            worker_ordinal=1,
+            expected_unit=str(descriptor["systemd_unit"]),
+        )
+        with _worker_slot_lock(root, allocation):
+            lease = coordinator.claim(
+                "typed-canary-v12",
+                pool=EXECUTOR,
+                workload="bsim",
+                batch_id="typed-canary-sqlite",
+                expected_admission_id=str(admission["admission_id"]),
+            )
+            if lease is None:
+                raise BSimQueueCliError("typed-canary coordinator returned no claim")
+            if not _execute_claim(
+                coordinator=coordinator,
+                state=state,
+                root=root,
+                config=config,
+                allocation=allocation,
+                preflight_authority=preflight_authority,
+                lease=lease,
+            ):
+                return 1
+        if not coordinator.finish_active_block_if_drained(
+            actor="operator:bsim-typed-canary", expected_complete=1
+        ):
+            raise BSimQueueCliError("typed-canary block did not drain exactly once")
+        final = _publication_final(allocation, lease)
+        queue_status = coordinator.status()
+        execution_block = coordinator.execution_block()
+    assert allocation.allocation_generation_path is not None
+    assert allocation.worker_runtime_evidence_path is not None
+    production_after = _typed_production_absence(root, plan)
+    result_core = {
+        "schema_version": TYPED_CANARY_RESULT_SCHEMA,
+        "status": "pass",
+        "completed_at": datetime.now(UTC).isoformat(),
+        "queue": _relative_identity(queue_path, root),
+        "plan": _relative_identity(plan_path, root),
+        "manifest": _relative_identity(manifest_path, root),
+        "typed_canary": descriptor,
+        "coordinator_state": state.relative_to(root).as_posix(),
+        "queue_status": queue_status,
+        "execution_block": execution_block,
+        "admission": _relative_identity(admission_path, root),
+        "worker_allocation": _relative_identity(allocation_path, root),
+        "allocation_generation": _relative_identity(
+            allocation.allocation_generation_path, root
+        ),
+        "worker_runtime_evidence": _relative_identity(
+            allocation.worker_runtime_evidence_path, root
+        ),
+        "cell_seal": _relative_identity(final / "cell-seal.json", root),
+        "production_state_invariant": {
+            "before": production_before,
+            "after": production_after,
+        },
+        "production_admission_effect": "none",
+        "counts_toward_stratum_qualification": False,
+    }
+    result = {
+        **result_core,
+        "result_id": _canonical_sha256(
+            {
+                "domain": "fidb-bsim-c10-typed-canary-result-v1",
+                "result": result_core,
+            }
+        ),
+    }
+    _write_json_exclusive(result_path, result)
+    validated = _validate_typed_canary_result(
+        root=root,
+        result_path=result_path,
+        authority=authority,
+        descriptor=descriptor,
+        typed_root=typed_root,
+        state=state,
+        queue_path=queue_path,
+    )
+    _print_json(validated)
+    return 0
+
+
+def _register_isolated_entry(project_root: Path, launcher: Path) -> None:
+    """Record the already-authenticated stdlib-only outer launcher."""
+
+    global _SEALED_ENTRY
+    root = project_root.resolve()
+    expected = (root / "scripts/bsim_isolated_cli.py").resolve()
+    if launcher.resolve() != expected:
+        raise BSimQueueCliError("isolated BSim launcher path is not supported")
+    _SEALED_ENTRY = (root, expected)
+
+
+def _same_authority_path(candidate: Path, expected: Path) -> bool:
+    """Match an authority by spelling or by its existing filesystem identity."""
+
+    if candidate.resolve() == expected.resolve():
+        return True
+    try:
+        return candidate.samefile(expected)
+    except OSError:
+        return False
+
+
+def _targets_v12_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    queue = getattr(arguments, "queue", None)
+    if isinstance(queue, Path):
+        candidate = queue if queue.is_absolute() else root / queue
+        supported = (
+            root / DEFAULT_QUEUE,
+            root / DEFAULT_ARMED_QUEUE,
+            root / DEFAULT_TYPED_CANARY_QUEUE,
+        )
+        if any(_same_authority_path(candidate, expected) for expected in supported):
+            return True
+    state = getattr(arguments, "state", None)
+    if isinstance(state, Path):
+        candidate = state if state.is_absolute() else root / state
+        if _same_authority_path(candidate, root / DEFAULT_STATE):
+            return True
+    return False
+
+
+def _require_v12_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Reject ambient-console access before any v12 coordinator/state access."""
+
+    if arguments.command in _V12_DISABLED_DB_RECOVERY_COMMANDS:
+        raise BSimQueueCliError(
+            "v12 database recovery mutations are disabled; stop worker units with "
+            "/usr/bin/systemctl --user stop and obtain a reviewed recovery authority"
+        )
+    root = _project_root(arguments.project_root)
+    if not _targets_v12_authority(arguments, root):
+        return
+    if arguments.command not in _V12_SEALED_ENTRY_COMMANDS:
+        return
+    launcher = (root / "scripts/bsim_isolated_cli.py").resolve()
+    main_module = sys.modules.get("__main__")
+    main_file = getattr(main_module, "__file__", None)
+    flags = sys.flags
+    if (
+        _SEALED_ENTRY != (root, launcher)
+        or not isinstance(main_file, str)
+        or Path(main_file).resolve() != launcher
+        or flags.isolated != 1
+        or flags.no_site != 1
+        or flags.ignore_environment != 1
+        or flags.dont_write_bytecode != 1
+        or sys.pycache_prefix != PYTHON_PYCACHE_PREFIX
+    ):
+        raise BSimQueueCliError(
+            "v12 control/admission commands require the reviewed isolated BSim launcher"
+        )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2714,8 +4735,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "doctor": _bsim_doctor,
         "start-block": _start_block,
         "run": _run_worker,
+        "typed-canary": _typed_canary,
     }
     try:
+        _require_v12_sealed_entry(arguments)
         if arguments.command in _PRODUCTION_FORWARD_COMMANDS:
             _require_recovery_mutations_enabled()
         return handlers[arguments.command](arguments)

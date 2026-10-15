@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
+from dataclasses import replace
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace
 import tempfile
 import unittest
@@ -22,17 +25,27 @@ from fidb_poc.bsim_queue_cli import (
     _capture_command,
     _capture_work_retention,
     _config_authority,
+    _durably_stop_failed_claim,
     _portable_catalogue_entry,
+    _queue_contract,
+    _rehash_worker_execution_authority,
+    _run_capture_process,
     _run_worker,
     _start_block,
     _sync,
     _validate_executor_code_identity,
+    _worker_cgroup_document,
     parser,
 )
 from fidb_poc.bsim_evidence import sha256_file
 from fidb_poc.bsim_evidence import project_tree_snapshot
+from fidb_poc.bsim_runtime import (
+    OUTER_UNSET_ENVIRONMENT,
+    isolated_bsim_cli_command,
+)
 from fidb_poc.coordinator import Coordinator, CoordinatorError
 from fidb_poc.coordinator_config import QueueConfig
+from fidb_poc.plan_request import queue_identity_digest
 
 
 class BSimQueueCliTests(unittest.TestCase):
@@ -45,6 +58,7 @@ class BSimQueueCliTests(unittest.TestCase):
         (self.root / "toolchains").mkdir()
         (self.root / "java/bin").mkdir(parents=True)
         (self.root / "java/bin/java").write_text("", encoding="utf-8")
+        (self.root / "python").write_text("", encoding="utf-8")
         for relative in (
             "pyproject.toml",
             "worker.toml",
@@ -101,7 +115,116 @@ class BSimQueueCliTests(unittest.TestCase):
             runtime_root=self.root / "var/runtime",
             production_root=self.root / "var/runtime/production",
             prune_work_after_pass=True,
+            runtime_identity={
+                "sealed_runtime": {"python": {"executable": str(self.root / "python")}}
+            },
+            admission_id="a" * 64,
         )
+
+    def test_per_claim_rehash_rejects_post_allocation_runtime_drift(self) -> None:
+        source = self.root / "src/fidb_poc/bsim_runtime.py"
+        source.parent.mkdir(parents=True)
+        source.write_text("sealed = True\n", encoding="utf-8")
+        allocation = self.allocation()
+        allocation = replace(
+            allocation,
+            receipt_sha256=sha256_file(allocation.receipt_path),
+            queue_sha256=sha256_file(allocation.queue_path),
+            manifest_sha256=sha256_file(allocation.manifest_path),
+            plan_sha256=sha256_file(allocation.plan_path),
+            capture_driver_sha256=sha256_file(allocation.capture_driver),
+            plan={"execution": {}, "profile": {}},
+        )
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli._validate_executor_code_identity",
+                return_value=allocation.executor_code_identity,
+            ),
+            patch(
+                "fidb_poc.bsim_queue_cli.validate_python_import_authority",
+                return_value={
+                    "python": allocation.runtime_identity["sealed_runtime"]["python"],
+                    "native_runtime_libraries": None,
+                },
+            ) as runtime,
+        ):
+            _rehash_worker_execution_authority(self.root, allocation)
+            source.write_text("sealed = False\n", encoding="utf-8")
+            runtime.side_effect = bsim_queue_cli.BSimRuntimeError(
+                "Python project source tree changed"
+            )
+            with self.assertRaisesRegex(
+                BSimQueueCliError, "project source tree changed"
+            ):
+                _rehash_worker_execution_authority(self.root, allocation)
+
+    def test_v12_forward_route_rejects_ambient_console_before_handler(self) -> None:
+        with (
+            patch("fidb_poc.bsim_queue_cli._sync") as handler,
+            patch("sys.stderr", io.StringIO()) as stderr,
+        ):
+            result = bsim_queue_cli.main(
+                [
+                    "sync",
+                    "--project-root",
+                    str(self.root),
+                    "--queue",
+                    str(self.root / bsim_queue_cli.DEFAULT_QUEUE),
+                ]
+            )
+        self.assertEqual(1, result)
+        handler.assert_not_called()
+        self.assertIn("reviewed isolated BSim launcher", stderr.getvalue())
+
+    def test_v12_database_recovery_route_is_disabled_before_handler(self) -> None:
+        with (
+            patch("fidb_poc.bsim_queue_cli._pause") as handler,
+            patch("sys.stderr", io.StringIO()) as stderr,
+        ):
+            result = bsim_queue_cli.main(
+                [
+                    "pause",
+                    "--project-root",
+                    str(self.root),
+                    "--state",
+                    str(self.root / bsim_queue_cli.DEFAULT_STATE),
+                ]
+            )
+        self.assertEqual(1, result)
+        handler.assert_not_called()
+        self.assertIn("database recovery mutations are disabled", stderr.getvalue())
+
+    def test_every_disabled_recovery_route_is_rejected_without_path_access(
+        self,
+    ) -> None:
+        for command in sorted(bsim_queue_cli._V12_DISABLED_DB_RECOVERY_COMMANDS):
+            with (
+                self.subTest(command=command),
+                self.assertRaisesRegex(
+                    BSimQueueCliError, "database recovery mutations are disabled"
+                ),
+            ):
+                bsim_queue_cli._require_v12_sealed_entry(
+                    argparse.Namespace(command=command)
+                )
+
+    def test_v12_state_hardlink_targets_sealed_authority(self) -> None:
+        canonical = self.root / bsim_queue_cli.DEFAULT_STATE
+        canonical.parent.mkdir(parents=True, exist_ok=True)
+        canonical.write_bytes(b"sealed-state")
+        alias = self.root / "state-hardlink.sqlite3"
+        os.link(canonical, alias)
+        arguments = argparse.Namespace(state=alias, queue=None)
+        self.assertTrue(bsim_queue_cli._targets_v12_authority(arguments, self.root))
+
+    def test_v12_queue_hardlink_targets_sealed_authority(self) -> None:
+        canonical = self.root / bsim_queue_cli.DEFAULT_QUEUE
+        canonical.parent.mkdir(parents=True, exist_ok=True)
+        canonical.write_bytes(b"sealed-queue")
+        alias = self.root / "queue-hardlink.toml"
+        os.link(canonical, alias)
+        arguments = argparse.Namespace(state=None, queue=alias)
+        self.assertTrue(bsim_queue_cli._targets_v12_authority(arguments, self.root))
 
     @staticmethod
     def resolved_bsim_plan() -> dict[str, object]:
@@ -321,6 +444,491 @@ class BSimQueueCliTests(unittest.TestCase):
         selected = armed_queue if armed else disarmed_queue
         return QueueConfig.load(selected, self.root), state
 
+    def write_typed_canary_authority(self) -> dict[str, object]:
+        campaign_root = self.root / "var/fidb-bsim/c10-typed-test-v12"
+        campaign_root.mkdir(parents=True, exist_ok=True)
+        typed_root = campaign_root / "typed-canary"
+        production_root = campaign_root / "production"
+        production_state = campaign_root / "coordinator.sqlite3"
+        manifest_path = campaign_root / "materialized-plan.json"
+        plan_path = self.root / "plan.toml"
+        typed_service = self.root / "operations/fidb-bsim-typed-canary-v12.service"
+        typed_service.parent.mkdir(parents=True, exist_ok=True)
+        typed_service.write_text("[Service]\nProtectSystem=strict\n", encoding="utf-8")
+        source_cell_id = "sealed-cell-sqlite"
+        descriptor = {
+            "schema_version": "fidb-bsim-c10-typed-canary/v1",
+            "mode": "isolated-one-cell-prearm",
+            "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+            "chunk_id": "canary-02-sqlite",
+            "chunk_sha256": "c" * 64,
+            "library_id": "sqlite",
+            "workload_stratum_id": "c10-sqlite",
+            "source_cell_id": source_cell_id,
+            "expected_cells": 1,
+            "expected_programs": 1,
+            "max_workers": 1,
+            "require_h2_round_trip": True,
+            "required_before_production_arm": True,
+            "counts_toward_stratum_qualification": False,
+            "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+            "production_admission_effect": "none",
+        }
+        manifest = {
+            "schema_version": "fidb-bsim-c10-materialized-work-plan/v1",
+            "state": "materialized-disarmed",
+            "campaign_id": "c10-typed-test-v12",
+            "typed_canary": descriptor,
+        }
+        manifest_path.write_text(
+            json.dumps(manifest, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        queue_row = {
+            "position": 1,
+            "base_cell": source_cell_id,
+            "factor_variants": [],
+            "state": "planned",
+            "blockers": [],
+        }
+        queue_digest = queue_identity_digest([queue_row])
+        queue_path = self.root / "typed.queue.toml"
+        queue_path.write_text(
+            "\n".join(
+                (
+                    'schema_version = "fidb-queue/v1"',
+                    'name = "c10-typed-test-v12"',
+                    "",
+                    "[queue]",
+                    "armed = true",
+                    "max_workers = 1",
+                    'batch_order = ["typed-canary-sqlite"]',
+                    "poll_seconds = 5",
+                    "lease_seconds = 7200",
+                    "max_attempts = 1",
+                    "retry_backoff_seconds = 60",
+                    "retry_backoff_max_seconds = 300",
+                    "authority_failure_threshold = 1",
+                    "",
+                    "[schedule]",
+                    "enabled = false",
+                    'timezone = "Europe/Luxembourg"',
+                    'days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]',
+                    'start = "00:00"',
+                    'stop_claiming = "23:59"',
+                    "finish_started_batch = true",
+                    "chain_batches = false",
+                    "",
+                    "[schedule.tail_fill]",
+                    "enabled = false",
+                    "max_active_blocks = 1",
+                    "minimum_idle_slots = 1",
+                    "conservative_block_minutes = 60",
+                    "require_estimated_fit_before_cutoff = true",
+                    "",
+                    "[[batch]]",
+                    'id = "typed-canary-sqlite"',
+                    'name = "C10 fresh BSim · isolated SQLite typed canary"',
+                    f'plan = "{manifest_path.relative_to(self.root).as_posix()}"',
+                    f'plan_sha256 = "{sha256_file(manifest_path)}"',
+                    'matrices = ["c10-sqlite"]',
+                    f'queue_digest = "{queue_digest}"',
+                    "executions = 1",
+                )
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        config = QueueConfig.load(queue_path, self.root)
+        cell = {
+            "id": source_cell_id,
+            "matrix": "c10-sqlite",
+            "kind": "bsim-sealed",
+            "status": "planned",
+            "routing": {
+                "executor": "bsim-local",
+                "worker_pool": "bsim-local",
+            },
+            "library": {
+                "id": "sqlite",
+                "workload_stratum_id": "c10-sqlite",
+            },
+        }
+        resolved = {
+            "schema_version": "fidb-resolved-plan/v1",
+            "name": "c10-typed-test-v12-typed-canary",
+            "plan_digest": "d" * 64,
+            "matrices": [
+                {
+                    "id": "c10-sqlite",
+                    "kind": "bsim-sealed",
+                    "library_id": "sqlite",
+                    "position": 1,
+                }
+            ],
+            "cells": [cell],
+            "queue_preview": [queue_row],
+            "queue_digest": queue_digest,
+        }
+        plan = {
+            "execution": {
+                "typed_canary_service_template": typed_service.relative_to(
+                    self.root
+                ).as_posix(),
+                "typed_canary_service_template_sha256": sha256_file(typed_service),
+            },
+            "outputs": {
+                "coordinator_database": production_state.relative_to(
+                    self.root
+                ).as_posix(),
+                "production_root": production_root.relative_to(self.root).as_posix(),
+            },
+            "profile": {},
+        }
+        authority = (manifest_path, manifest, plan_path, plan, typed_root)
+        return {
+            "config": config,
+            "queue": queue_path,
+            "plan": plan_path,
+            "plan_document": plan,
+            "manifest": manifest_path,
+            "authority": authority,
+            "descriptor": descriptor,
+            "resolved": resolved,
+            "cell": cell,
+            "typed_root": typed_root,
+            "state": typed_root / "coordinator.sqlite3",
+            "production_root": production_root,
+            "production_state": production_state,
+        }
+
+    def typed_canary_allocation(
+        self,
+        fixture: dict[str, object],
+        receipt_path: Path,
+    ) -> WorkerAllocation:
+        typed_root = fixture["typed_root"]
+        queue_path = fixture["queue"]
+        manifest_path = fixture["manifest"]
+        plan_path = fixture["plan"]
+        assert isinstance(typed_root, Path)
+        assert isinstance(queue_path, Path)
+        assert isinstance(manifest_path, Path)
+        assert isinstance(plan_path, Path)
+        return replace(
+            self.allocation(),
+            receipt_path=receipt_path,
+            receipt_sha256=sha256_file(receipt_path),
+            receipt=json.loads(receipt_path.read_text(encoding="utf-8")),
+            resolved_workers=1,
+            worker_ordinal=1,
+            chunk={
+                "chunk_id": "canary-02-sqlite",
+                "kind": "canary",
+                "library_id": "sqlite",
+                "workload_stratum_id": "c10-sqlite",
+                "cell_count": 1,
+                "source_cell_ids": ["sealed-cell-sqlite"],
+            },
+            batch_id="typed-canary-sqlite",
+            queue_path=queue_path,
+            queue_sha256=sha256_file(queue_path),
+            manifest_path=manifest_path,
+            manifest_sha256=sha256_file(manifest_path),
+            plan_path=plan_path,
+            plan_sha256=sha256_file(plan_path),
+            plan=fixture["plan_document"],
+            queued_cells=(fixture["cell"],),
+            runtime_root=typed_root,
+            production_root=typed_root / "publication",
+            prune_work_after_pass=False,
+        )
+
+    def enter_typed_canary_prerequisites(
+        self,
+        stack: ExitStack,
+        fixture: dict[str, object],
+    ) -> dict[str, object]:
+        checked = {
+            "library_id": "sqlite",
+            "workload_stratum_id": "c10-sqlite",
+            "cell_seal": self.root / "seal.json",
+            "object_inventory": {
+                "inventory_sha256": "e" * 64,
+                "object_count": 1,
+                "object_bytes": 1,
+            },
+            "comparison_project": {"available": False},
+        }
+        stack.enter_context(
+            patch(
+                "fidb_poc.bsim_queue_cli._typed_canary_authority",
+                return_value=(
+                    fixture["authority"],
+                    fixture["descriptor"],
+                    fixture["typed_root"],
+                    fixture["state"],
+                ),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "fidb_poc.bsim_queue_cli.resolve_bsim_typed_canary_plan",
+                return_value=fixture["resolved"],
+            )
+        )
+        stack.enter_context(patch("fidb_poc.bsim_queue_cli.validate_runtime_identity"))
+        stack.enter_context(
+            patch("fidb_poc.bsim_queue_cli._validate_executor_code_identity")
+        )
+        stack.enter_context(
+            patch(
+                "fidb_poc.bsim_queue_cli.prepare_bsim_preflight_authority",
+                return_value=object(),
+            )
+        )
+        stack.enter_context(
+            patch(
+                "fidb_poc.bsim_queue_cli.preflight_bsim_cell",
+                return_value=checked,
+            )
+        )
+        stack.enter_context(
+            patch(
+                "fidb_poc.bsim_queue_cli.resolve_from_files",
+                return_value={
+                    "schema_version": "fidb-bsim-c10-worker-resolution/v2",
+                    "status": "pass",
+                    "blockers": [],
+                    "resolved_workers": 1,
+                },
+            )
+        )
+        return checked
+
+    def typed_runtime_document(self, fixture: dict[str, object]) -> dict[str, object]:
+        typed_root = fixture["typed_root"]
+        assert isinstance(typed_root, Path)
+        service = self.root / "operations/fidb-bsim-typed-canary-v12.service"
+        service_identity = {
+            "path": str(service),
+            "bytes": service.stat().st_size,
+            "sha256": sha256_file(service),
+        }
+        return {
+            "schema_version": "fidb-bsim-worker-runtime/v1",
+            "status": "pass",
+            "worker_id": "typed-canary-v12",
+            "worker_ordinal": 1,
+            "unit": "fidb-bsim-typed-canary-v12.service",
+            "cgroup_path": ("/user.slice/app.slice/fidb-bsim-typed-canary-v12.service"),
+            "limits": {
+                "cpu_max": "400000 100000",
+                "cpu_quota_ratio": 4,
+                "memory_high": 6 * 1024**3,
+                "memory_max": 8 * 1024**3,
+                "pids_max": 2048,
+            },
+            "sandbox": {
+                "schema_version": "fidb-bsim-typed-canary-systemd-sandbox/v1",
+                "status": "pass",
+                "unit": "fidb-bsim-typed-canary-v12.service",
+                "fragment": service_identity,
+                "reviewed_fragment": {
+                    "path": "operations/fidb-bsim-typed-canary-v12.service",
+                    "bytes": service_identity["bytes"],
+                    "sha256": service_identity["sha256"],
+                },
+                "properties": {
+                    "ProtectSystem": "strict",
+                    "ReadWritePaths": str(typed_root),
+                },
+                "mount_namespace": {
+                    "schema_version": ("fidb-bsim-typed-canary-mount-sandbox/v1"),
+                    "status": "pass",
+                    "targets": {},
+                    "only_typed_root_writable_below_project": True,
+                },
+            },
+        }
+
+    def run_typed_canary_execution(
+        self,
+        fixture: dict[str, object],
+        *,
+        capture_error: BaseException | None = None,
+    ) -> tuple[int, object]:
+        typed_root = fixture["typed_root"]
+        assert isinstance(typed_root, Path)
+        typed_root.mkdir(mode=0o700)
+        typed_root.chmod(0o700)
+        arguments = parser().parse_args(
+            [
+                "typed-canary",
+                "--project-root",
+                str(self.root),
+                "--queue",
+                str(fixture["queue"]),
+                "--execute",
+            ]
+        )
+        verification = {
+            "schema_version": "fidb-bsim-independent-capture-verification/v1",
+            "status": "pass",
+            "semantic_sha256": "1" * 64,
+            "content_sha256": "2" * 64,
+            "signature_count": 1,
+            "unique_vector_count": 1,
+        }
+
+        def run_capture(
+            _command,
+            *,
+            attempt_root,
+            environment,
+            timeout_seconds,
+            termination_grace_seconds,
+        ):
+            del environment, timeout_seconds, termination_grace_seconds
+            if capture_error is not None:
+                raise capture_error
+            output = attempt_root / "capture"
+            output.mkdir()
+            vector = output / "vector-index.bin"
+            vector.write_bytes(b"vector")
+            capture = {
+                "schema_version": "fidb-bsim-project-capture-result/v1",
+                "capture_method": "fresh-sealed-object-import/v1",
+                "status": "pass",
+                "vector_index": {
+                    "path": vector.relative_to(self.root).as_posix(),
+                    "bytes": vector.stat().st_size,
+                    "sha256": sha256_file(vector),
+                    "record_count": 1,
+                },
+            }
+            (output / "capture-result.json").write_text(
+                json.dumps(capture, sort_keys=True) + "\n", encoding="utf-8"
+            )
+            return {
+                "returncode": 0,
+                "timed_out": False,
+                "duration_ns": 1,
+                "stdout": str(attempt_root / "capture-driver.stdout.log"),
+                "stderr": str(attempt_root / "capture-driver.stderr.log"),
+            }
+
+        seal = {
+            "outputs": {
+                "bundle": {"path": "bundle", "bytes": 1, "sha256": "3" * 64},
+                "provenance_receipt": {
+                    "path": "provenance",
+                    "bytes": 1,
+                    "sha256": "4" * 64,
+                },
+                "independent_verification": {
+                    "path": "verification",
+                    "bytes": 1,
+                    "sha256": "5" * 64,
+                },
+            }
+        }
+
+        def publish(*, allocation, lease, staging, **_kwargs):
+            final = bsim_queue_cli._publication_final(allocation, lease)
+            final.parent.mkdir(parents=True, exist_ok=True)
+            (staging / "cell-seal.json").write_text("{}\n", encoding="utf-8")
+            staging.rename(final)
+            return final, seal
+
+        class CollisionIndex:
+            def __init__(self, *_args, **_kwargs) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_error):
+                return None
+
+            def admit(
+                self, *, vector_index, expected_sha256, expected_count, **_kwargs
+            ):
+                self.asserted_vector = vector_index
+                return {
+                    "admission_id": "6" * 64,
+                    "vector_index": {
+                        "sha256": expected_sha256,
+                        "record_count": expected_count,
+                    },
+                }
+
+        with ExitStack() as stack:
+            self.enter_typed_canary_prerequisites(stack, fixture)
+            stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli._typed_canary_environment")
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._worker_cgroup_document",
+                    return_value=self.typed_runtime_document(fixture),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._validate_worker_allocation",
+                    side_effect=lambda **keywords: self.typed_canary_allocation(
+                        fixture, keywords["receipt_path"]
+                    ),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._capture_command",
+                    return_value=["sealed-capture"],
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._rehash_worker_execution_authority",
+                    return_value={},
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli.minimal_runtime_environment",
+                    return_value={"PATH": "/usr/bin"},
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._run_capture_process",
+                    side_effect=run_capture,
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli.verify_capture_output",
+                    return_value=verification,
+                )
+            )
+            stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli.BSimCollisionIndex", CollisionIndex)
+            )
+            stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli._publish_cell", side_effect=publish)
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._verify_published_cell",
+                    return_value=(seal, verification),
+                )
+            )
+            emitted = stack.enter_context(patch("fidb_poc.bsim_queue_cli._print_json"))
+            stack.enter_context(patch("sys.stdout", io.StringIO()))
+            stack.enter_context(patch("sys.stderr", io.StringIO()))
+            result = bsim_queue_cli._typed_canary(arguments)
+        return result, emitted
+
     def test_config_authority_closes_campaign_queue_runtime_and_state(self) -> None:
         config, state = self.write_closed_config_authority()
         _manifest, document, _plan_path, plan, runtime = _config_authority(
@@ -416,8 +1024,19 @@ class BSimQueueCliTests(unittest.TestCase):
         with (
             patch("fidb_poc.bsim_queue_cli.resolve_bsim_plan", return_value=resolver),
             patch("fidb_poc.bsim_queue_cli._print_json"),
+            patch("fidb_poc.bsim_queue_cli._require_production_read_only_handoff"),
         ):
             self.assertEqual(_sync(sync_arguments), 0)
+            self.assertEqual(_sync(sync_arguments), 0)
+            with Coordinator(state, self.root, expected_workload="bsim") as coordinator:
+                self.assertEqual(1, coordinator.status()["sync_generation"])
+                self.assertEqual(
+                    1,
+                    sum(
+                        event["event_type"] == "queue.synced"
+                        for event in coordinator.events()
+                    ),
+                )
             with (
                 patch(
                     "fidb_poc.bsim_queue_cli._preflight_ledger_paths",
@@ -453,6 +1072,9 @@ class BSimQueueCliTests(unittest.TestCase):
                 self.assertEqual(_arm(arm_arguments), 0)
             preflight.assert_not_called()
 
+            with self.assertRaisesRegex(BSimQueueCliError, "limited to virgin"):
+                _sync(sync_arguments)
+
             with Coordinator(state, self.root, expected_workload="bsim") as coordinator:
                 with self.assertRaisesRegex(CoordinatorError, "generation changed"):
                     coordinator.sync_queue(
@@ -483,6 +1105,17 @@ class BSimQueueCliTests(unittest.TestCase):
                 arm_receipt=arm_path.relative_to(self.root),
                 admission_receipt=None,
             )
+            copied_arm = self.root / "other" / arm_path.name
+            copied_arm.parent.mkdir()
+            copied_arm.write_bytes(arm_path.read_bytes())
+            copied_start = argparse.Namespace(
+                **{
+                    **vars(start_arguments),
+                    "arm_receipt": copied_arm.relative_to(self.root),
+                }
+            )
+            with self.assertRaisesRegex(BSimQueueCliError, "arm receipt must use"):
+                _start_block(copied_start)
             self.assertEqual(_start_block(start_arguments), 0)
             self.assertEqual(_start_block(start_arguments), 0)
 
@@ -525,6 +1158,281 @@ class BSimQueueCliTests(unittest.TestCase):
         self.assertIn("--worker-allocation", errors.getvalue())
         self.assertIn("--chunk-id", errors.getvalue())
 
+    def test_run_parser_rejects_operator_java_overrides(self) -> None:
+        with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+            parser().parse_args(
+                [
+                    "run",
+                    "--worker-id",
+                    "worker-1",
+                    "--worker-ordinal",
+                    "1",
+                    "--worker-allocation",
+                    "allocation.json",
+                    "--chunk-id",
+                    "production-01-openssl",
+                    "--java-home",
+                    "/tmp/unsealed-java",
+                ]
+            )
+
+    def test_typed_canary_parser_exposes_only_closed_check_and_execute_modes(
+        self,
+    ) -> None:
+        checked = parser().parse_args(["typed-canary", "--check"])
+        executed = parser().parse_args(["typed-canary", "--execute"])
+        self.assertTrue(checked.check)
+        self.assertFalse(checked.execute)
+        self.assertFalse(executed.check)
+        self.assertTrue(executed.execute)
+        for forbidden in (
+            "state",
+            "output",
+            "java_home",
+            "java_tool_options",
+            "vm_arg",
+        ):
+            self.assertFalse(hasattr(checked, forbidden))
+        for arguments in (
+            ["typed-canary"],
+            ["typed-canary", "--check", "--execute"],
+            ["typed-canary", "--check", "--state", "state.sqlite3"],
+            ["typed-canary", "--check", "--output", "result.json"],
+            ["typed-canary", "--check", "--java-home", "/tmp/java"],
+            ["typed-canary", "--check", "--java-tool-options=-Xmx1g"],
+            ["typed-canary", "--check", "--vm-arg=-Dunsafe=true"],
+        ):
+            with self.subTest(arguments=arguments):
+                with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+                    parser().parse_args(arguments)
+
+    def test_typed_canary_check_never_opens_or_creates_a_coordinator(self) -> None:
+        fixture = self.write_typed_canary_authority()
+        arguments = parser().parse_args(
+            [
+                "typed-canary",
+                "--project-root",
+                str(self.root),
+                "--queue",
+                str(fixture["queue"]),
+                "--check",
+            ]
+        )
+        with ExitStack() as stack:
+            self.enter_typed_canary_prerequisites(stack, fixture)
+            coordinator = stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli.Coordinator")
+            )
+            emitted = stack.enter_context(patch("fidb_poc.bsim_queue_cli._print_json"))
+            self.assertEqual(0, bsim_queue_cli._typed_canary(arguments))
+        coordinator.assert_not_called()
+        emitted.assert_called_once()
+        document = emitted.call_args.args[0]
+        self.assertEqual("ready", document["status"])
+        self.assertEqual("absent", document["bootstrap_state"])
+        self.assertTrue(document["bootstrap_required_before_execute"])
+        self.assertFalse(fixture["typed_root"].exists())
+        self.assertFalse(fixture["production_root"].exists())
+        self.assertFalse(fixture["production_state"].exists())
+
+    def test_typed_canary_environment_and_cgroup_fail_before_root_creation(
+        self,
+    ) -> None:
+        for boundary in ("environment", "cgroup"):
+            with self.subTest(boundary=boundary):
+                fixture = self.write_typed_canary_authority()
+                arguments = parser().parse_args(
+                    [
+                        "typed-canary",
+                        "--project-root",
+                        str(self.root),
+                        "--queue",
+                        str(fixture["queue"]),
+                        "--execute",
+                    ]
+                )
+                with ExitStack() as stack:
+                    self.enter_typed_canary_prerequisites(stack, fixture)
+                    coordinator = stack.enter_context(
+                        patch("fidb_poc.bsim_queue_cli.Coordinator")
+                    )
+                    if boundary == "environment":
+                        stack.enter_context(
+                            patch(
+                                "fidb_poc.bsim_queue_cli._typed_canary_environment",
+                                side_effect=BSimQueueCliError("unsafe environment"),
+                            )
+                        )
+                        cgroup = stack.enter_context(
+                            patch("fidb_poc.bsim_queue_cli._worker_cgroup_document")
+                        )
+                    else:
+                        stack.enter_context(
+                            patch("fidb_poc.bsim_queue_cli._typed_canary_environment")
+                        )
+                        cgroup = stack.enter_context(
+                            patch(
+                                "fidb_poc.bsim_queue_cli._worker_cgroup_document",
+                                side_effect=BSimQueueCliError("unsafe cgroup"),
+                            )
+                        )
+                    with self.assertRaisesRegex(BSimQueueCliError, "unsafe"):
+                        bsim_queue_cli._typed_canary(arguments)
+                coordinator.assert_not_called()
+                if boundary == "environment":
+                    cgroup.assert_not_called()
+                else:
+                    cgroup.assert_called_once()
+                self.assertFalse(fixture["typed_root"].exists())
+                self.assertFalse(fixture["production_root"].exists())
+                self.assertFalse(fixture["production_state"].exists())
+
+    def test_typed_canary_execute_requires_precreated_empty_bootstrap_root(
+        self,
+    ) -> None:
+        fixture = self.write_typed_canary_authority()
+        arguments = parser().parse_args(
+            [
+                "typed-canary",
+                "--project-root",
+                str(self.root),
+                "--queue",
+                str(fixture["queue"]),
+                "--execute",
+            ]
+        )
+        with ExitStack() as stack:
+            self.enter_typed_canary_prerequisites(stack, fixture)
+            stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli._typed_canary_environment")
+            )
+            stack.enter_context(
+                patch(
+                    "fidb_poc.bsim_queue_cli._worker_cgroup_document",
+                    return_value=self.typed_runtime_document(fixture),
+                )
+            )
+            coordinator = stack.enter_context(
+                patch("fidb_poc.bsim_queue_cli.Coordinator")
+            )
+            with self.assertRaisesRegex(BSimQueueCliError, "precreated empty"):
+                bsim_queue_cli._typed_canary(arguments)
+        coordinator.assert_not_called()
+        self.assertFalse(fixture["typed_root"].exists())
+
+    def test_typed_canary_rejects_mutated_reviewed_queue_fields(self) -> None:
+        fixture = self.write_typed_canary_authority()
+        config = fixture["config"]
+        assert isinstance(config, QueueConfig)
+        mutations = {
+            "disarmed": replace(config, armed=False),
+            "workers": replace(config, max_workers=2),
+            "poll": replace(config, poll_seconds=4),
+            "lease": replace(config, lease_seconds=7199),
+            "attempts": replace(config, max_attempts=2),
+            "backoff": replace(config, retry_backoff_seconds=59),
+            "batch-order": replace(config, batch_order=("c10-sqlite",)),
+            "batch-name": replace(
+                config,
+                batches=(replace(config.batches[0], name="mutated"),),
+            ),
+            "matrix": replace(
+                config,
+                batches=(replace(config.batches[0], matrices=("c10-openssl",)),),
+            ),
+            "queue-digest": replace(
+                config,
+                batches=(replace(config.batches[0], queue_digest=None),),
+            ),
+        }
+        for field, changed in mutations.items():
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(BSimQueueCliError, "exact one-cell authority"),
+            ):
+                bsim_queue_cli._typed_canary_authority(self.root, changed)
+
+    def test_typed_canary_executes_one_real_coordinator_job_in_isolated_root(
+        self,
+    ) -> None:
+        fixture = self.write_typed_canary_authority()
+        return_code, emitted = self.run_typed_canary_execution(fixture)
+        self.assertEqual(0, return_code)
+        emitted.assert_called_once()
+        result = emitted.call_args.args[0]
+        self.assertEqual("pass", result["status"])
+        self.assertEqual(1, result["queue_status"]["counts"]["complete"])
+        self.assertFalse(result["execution_block"]["active"])
+        typed_root = fixture["typed_root"]
+        state = fixture["state"]
+        assert isinstance(typed_root, Path)
+        assert isinstance(state, Path)
+        with Coordinator(
+            state,
+            self.root,
+            initialize_schema=False,
+            expected_workload="bsim",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            status = coordinator.status()
+            block = coordinator.execution_block()
+        self.assertEqual(1, status["counts"]["complete"])
+        self.assertEqual(0, status["counts"]["failed"])
+        self.assertFalse(status["paused"])
+        self.assertFalse(block["active"])
+        for key in (
+            "admission",
+            "worker_allocation",
+            "allocation_generation",
+            "worker_runtime_evidence",
+            "cell_seal",
+        ):
+            path = self.root / result[key]["path"]
+            self.assertTrue(path.is_file(), key)
+            self.assertTrue(path.resolve().is_relative_to(typed_root), key)
+        self.assertFalse(fixture["production_root"].exists())
+        self.assertFalse(fixture["production_state"].exists())
+
+    def test_typed_canary_failure_pauses_and_retains_isolated_evidence(self) -> None:
+        fixture = self.write_typed_canary_authority()
+        return_code, emitted = self.run_typed_canary_execution(
+            fixture,
+            capture_error=OSError("synthetic capture failure"),
+        )
+        self.assertEqual(1, return_code)
+        emitted.assert_not_called()
+        typed_root = fixture["typed_root"]
+        state = fixture["state"]
+        assert isinstance(typed_root, Path)
+        assert isinstance(state, Path)
+        self.assertTrue(typed_root.is_dir())
+        self.assertFalse((typed_root / "typed-canary-result.json").exists())
+        retained_failures = tuple(
+            typed_root.glob("coordinator-evidence/job-*/attempt-*/worker-failure.json")
+        )
+        retained_staging = tuple(
+            typed_root.glob("coordinator-publication-staging/job-*-g1-*")
+        )
+        self.assertEqual(1, len(retained_failures))
+        self.assertEqual(1, len(retained_staging))
+        for path in (*retained_failures, *retained_staging):
+            self.assertTrue(path.resolve().is_relative_to(typed_root))
+        with Coordinator(
+            state,
+            self.root,
+            initialize_schema=False,
+            expected_workload="bsim",
+            require_durable_workload_identity=True,
+        ) as coordinator:
+            status = coordinator.status()
+            block = coordinator.execution_block()
+        self.assertTrue(status["paused"])
+        self.assertEqual(1, status["counts"]["failed"])
+        self.assertEqual(0, status["counts"]["complete"])
+        self.assertTrue(block["active"])
+        self.assertFalse(fixture["production_root"].exists())
+        self.assertFalse(fixture["production_state"].exists())
+
     def test_start_block_uses_content_addressed_admission_path_by_default(self) -> None:
         arguments = parser().parse_args(
             [
@@ -563,6 +1471,12 @@ class BSimQueueCliTests(unittest.TestCase):
         )
         self.assertIsNone(arguments.arm_receipt)
 
+    def test_arm_and_start_require_exact_generations(self) -> None:
+        with self.assertRaisesRegex(BSimQueueCliError, "source generation 1"):
+            _arm(argparse.Namespace(expected_sync_generation=2))
+        with self.assertRaisesRegex(BSimQueueCliError, "exact generation 2"):
+            _start_block(argparse.Namespace(expected_sync_generation=3))
+
     def test_capture_command_always_uses_h2_and_never_prunes_attempt_work(self) -> None:
         command = _capture_command(
             root=self.root,
@@ -578,17 +1492,612 @@ class BSimQueueCliTests(unittest.TestCase):
                 "comparison_project": {"available": False},
             },
             capture_output=self.root / "var/capture",
-            java_home=self.root / "java",
-            java_tool_options="-Xmx4g",
-            vm_arguments=("-Dexample=true",),
         )
         self.assertIn("--h2-round-trip", command)
         self.assertNotIn("--prune-work-after-pass", command)
-        self.assertEqual(command[1], str(self.root / "scripts/capture_bsim_objects.py"))
-        self.assertIn("--vm-arg=-Dexample=true", command)
+        self.assertEqual(
+            command[:7],
+            [
+                str(self.root / "python"),
+                "-I",
+                "-S",
+                "-B",
+                "-X",
+                "pycache_prefix=/proc/fidb-bsim-disabled-pycache",
+                str(self.root / "scripts/capture_bsim_objects.py"),
+            ],
+        )
+        self.assertFalse(any(value.startswith("--vm-arg") for value in command))
         project_name = command[command.index("--project-name") + 1]
         self.assertEqual(project_name, "fresh_1111111111111111_g1")
         self.assertNotIn("-", project_name)
+
+    def test_capture_interrupt_terminates_kills_and_reaps_process_group(self) -> None:
+        attempt = self.root / "var/attempt"
+        attempt.mkdir(parents=True)
+
+        class Process:
+            pid = 123
+
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def wait(self, timeout=None):
+                self.calls += 1
+                if self.calls == 1:
+                    raise KeyboardInterrupt
+                if self.calls == 2:
+                    raise subprocess.TimeoutExpired("capture", timeout)
+                return -9
+
+        process = Process()
+        with (
+            patch("fidb_poc.bsim_queue_cli.subprocess.Popen", return_value=process),
+            patch("fidb_poc.bsim_queue_cli.os.killpg") as killpg,
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            _run_capture_process(
+                ["capture"],
+                attempt_root=attempt,
+                environment={"PATH": "/usr/bin"},
+                timeout_seconds=60,
+                termination_grace_seconds=5,
+            )
+        self.assertEqual(
+            [signal for (_pid, signal), _kwargs in killpg.call_args_list],
+            [bsim_queue_cli.signal.SIGTERM, bsim_queue_cli.signal.SIGKILL],
+        )
+        self.assertEqual(3, process.calls)
+
+    def test_failure_evidence_error_cannot_precede_or_mask_durable_stop(self) -> None:
+        order: list[str] = []
+
+        class FakeCoordinator:
+            def fail(self, *_args, **_kwargs):
+                order.append("durable-stop")
+
+        lease = {
+            "job_id": "job-" + "1" * 64,
+            "lease_token": "token",
+            "lease_generation": 1,
+        }
+
+        def evidence(*_args, **_kwargs):
+            order.append("file-evidence")
+            raise OSError("disk full")
+
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli._write_failure_evidence",
+                side_effect=evidence,
+            ),
+            patch("sys.stderr", io.StringIO()),
+        ):
+            _durably_stop_failed_claim(
+                coordinator=FakeCoordinator(),
+                lease=lease,
+                attempt_root=self.root,
+                error=OSError("capture failed"),
+                durable_message="OSError: capture failed",
+                retryable=True,
+                failure_class="bsim:OSError",
+                pause_reason="stop",
+            )
+        self.assertEqual(["durable-stop", "file-evidence"], order)
+
+    def test_worker_requires_exact_systemd_cgroup_limits(self) -> None:
+        proc = self.root / "proc-cgroup"
+        proc.write_text(
+            "0::/user.slice/app.slice/fidb-bsim-worker@3.service\n",
+            encoding="ascii",
+        )
+        cgroup = self.root / "cgroup/user.slice/app.slice/fidb-bsim-worker@3.service"
+        cgroup.mkdir(parents=True)
+        for name, value in (
+            ("cpu.max", "400000 100000\n"),
+            ("memory.high", f"{6 * 1024**3}\n"),
+            ("memory.max", f"{8 * 1024**3}\n"),
+            ("pids.max", "2048\n"),
+        ):
+            (cgroup / name).write_text(value, encoding="ascii")
+        document = _worker_cgroup_document(
+            "worker-3",
+            3,
+            proc_cgroup=proc,
+            cgroup_root=self.root / "cgroup",
+        )
+        self.assertEqual("fidb-bsim-worker@3.service", document["unit"])
+        self.assertEqual(4, document["limits"]["cpu_quota_ratio"])
+
+        (cgroup / "memory.max").write_text("max\n", encoding="ascii")
+        with self.assertRaisesRegex(BSimQueueCliError, "exact integers"):
+            _worker_cgroup_document(
+                "worker-3",
+                3,
+                proc_cgroup=proc,
+                cgroup_root=self.root / "cgroup",
+            )
+
+    def test_typed_systemd_sandbox_binds_effective_unit_and_rejects_drift(
+        self,
+    ) -> None:
+        fixture = self.write_typed_canary_authority()
+        typed_root = fixture["typed_root"]
+        assert isinstance(typed_root, Path)
+        service = self.root / "operations/fidb-bsim-typed-canary-v12.service"
+        service_sha256 = sha256_file(service)
+        unit = "fidb-bsim-typed-canary-v12.service"
+        cgroup_path = f"/user.slice/app.slice/{unit}"
+        expected_command = " ".join(
+            isolated_bsim_cli_command(
+                self.root,
+                "bsim-queue",
+                "typed-canary",
+                "--project-root",
+                self.root,
+                "--queue",
+                self.root / "bsim/backfill-c10-fresh-v12.typed-canary.queue.toml",
+                "--execute",
+            )
+        )
+        pre_commands = [
+            f"/usr/bin/install -d -m 0700 {typed_root / name}"
+            for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
+        ]
+        properties = {
+            "FragmentPath": str(service),
+            "DropInPaths": "",
+            "ExecStartPre": " ".join(
+                f"{{ argv[]={command} ; ignore_errors=no ; }}"
+                for command in pre_commands
+            ),
+            "ExecStart": f"{{ argv[]={expected_command} ; ignore_errors=no ; }}",
+            "ExecStartPost": "",
+            "Environment": " ".join(
+                f"{name}={value}"
+                for name, value in {
+                    "PATH": "/usr/bin:/bin",
+                    "LANG": "C",
+                    "LC_ALL": "C",
+                    "TZ": "UTC",
+                    "TMPDIR": str(typed_root / "tmp"),
+                    "TMP": str(typed_root / "tmp"),
+                    "TEMP": str(typed_root / "tmp"),
+                    "HOME": str(typed_root / "home"),
+                    "XDG_CACHE_HOME": str(typed_root / "xdg-cache"),
+                    "XDG_CONFIG_HOME": str(typed_root / "xdg-config"),
+                    "XDG_DATA_HOME": str(typed_root / "xdg-data"),
+                }.items()
+            ),
+            "UnsetEnvironment": " ".join(OUTER_UNSET_ENVIRONMENT),
+            "ControlGroup": cgroup_path,
+            "MainPID": str(os.getpid()),
+            "ProtectSystem": "strict",
+            "ProtectHome": "read-only",
+            "ReadWritePaths": str(typed_root),
+            "ReadOnlyPaths": "/tmp /var/tmp /dev/shm /sys/fs/cgroup",
+            "PrivateTmp": "no",
+            "PrivateDevices": "yes",
+            "PrivateUsers": "yes",
+            "ProtectKernelTunables": "yes",
+            "NoNewPrivileges": "yes",
+            "SystemCallFilter": "~@mount",
+            "RestrictNamespaces": "yes",
+            "LimitCORE": "0",
+        }
+
+        def result(overrides=None):
+            observed = {**properties, **(overrides or {})}
+            return SimpleNamespace(
+                returncode=0,
+                stdout="\n".join(f"{key}={value}" for key, value in observed.items())
+                + "\n",
+            )
+
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli.subprocess.run",
+                return_value=result(),
+            ) as systemctl,
+            patch(
+                "fidb_poc.bsim_queue_cli._typed_mount_sandbox_document",
+                return_value={
+                    "schema_version": ("fidb-bsim-typed-canary-mount-sandbox/v1"),
+                    "status": "pass",
+                    "targets": {},
+                    "only_typed_root_writable_below_project": True,
+                },
+            ),
+        ):
+            document = bsim_queue_cli._typed_systemd_sandbox_document(
+                root=self.root,
+                typed_root=typed_root,
+                unit=unit,
+                cgroup_path=cgroup_path,
+                service_source=service,
+                service_sha256=service_sha256,
+            )
+        self.assertEqual("pass", document["status"])
+        self.assertEqual(str(os.getpid()), document["properties"]["MainPID"])
+        self.assertEqual(cgroup_path, document["properties"]["ControlGroup"])
+        self.assertEqual(service_sha256, document["fragment"]["sha256"])
+        self.assertIn("--property=DropInPaths", systemctl.call_args.args[0])
+        self.assertEqual("/usr/bin/systemctl", systemctl.call_args.args[0][0])
+
+        drifts = (
+            ({"DropInPaths": "/tmp/unreviewed.conf"}, service_sha256),
+            ({"ProtectSystem": "full"}, service_sha256),
+            ({"MainPID": str(os.getpid() + 1)}, service_sha256),
+            ({"ControlGroup": "/wrong.slice/unit.service"}, service_sha256),
+            ({}, "f" * 64),
+        )
+        for overrides, digest in drifts:
+            with (
+                self.subTest(overrides=overrides, digest=digest),
+                patch(
+                    "fidb_poc.bsim_queue_cli.subprocess.run",
+                    return_value=result(overrides),
+                ),
+                patch("fidb_poc.bsim_queue_cli._typed_mount_sandbox_document"),
+                self.assertRaisesRegex(BSimQueueCliError, "differ"),
+            ):
+                bsim_queue_cli._typed_systemd_sandbox_document(
+                    root=self.root,
+                    typed_root=typed_root,
+                    unit=unit,
+                    cgroup_path=cgroup_path,
+                    service_source=service,
+                    service_sha256=digest,
+                )
+
+    def test_systemctl_probe_ignores_environment_file_bus_overrides(self) -> None:
+        hostile = {
+            "XDG_RUNTIME_DIR": "/tmp/spoofed-runtime",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/spoofed-bus",
+        }
+        with (
+            patch.dict(os.environ, hostile, clear=True),
+            patch("fidb_poc.bsim_queue_cli.os.getuid", return_value=4242),
+        ):
+            environment = bsim_queue_cli._systemctl_probe_environment()
+        self.assertEqual(environment["XDG_RUNTIME_DIR"], "/run/user/4242")
+        self.assertEqual(
+            environment["DBUS_SESSION_BUS_ADDRESS"],
+            "unix:path=/run/user/4242/bus",
+        )
+
+    def test_production_systemd_sandbox_binds_fragment_exec_and_paths(self) -> None:
+        allocation = self.allocation()
+        runtime = allocation.runtime_root
+        immutable = (
+            runtime / "materialized-plan.json",
+            runtime / "qualification-ledger.sqlite3",
+            runtime / "qualifications",
+            runtime / "canaries",
+            runtime / "receipts",
+            runtime / "worker-resolutions",
+            runtime / "admissions",
+            runtime / "typed-canary",
+            runtime / ".c10-supervisor.lock",
+        )
+        for path in immutable:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix or path.name.startswith("."):
+                path.write_text("sealed\n", encoding="utf-8")
+            else:
+                path.mkdir(exist_ok=True)
+        service = self.root / "operations/fidb-bsim-worker@.service"
+        service.parent.mkdir()
+        service.write_text("sealed service\n", encoding="utf-8")
+        service_sha256 = sha256_file(service)
+        unit = "fidb-bsim-worker@1.service"
+        cgroup_path = f"/user.slice/app.slice/{unit}"
+        state = self.root / bsim_queue_cli.DEFAULT_STATE
+        worker_id = "fidb-bsim-production-01-openssl-1"
+        environment_root = runtime / "worker-runtime/worker-1"
+        fixed_environment = {
+            "PATH": "/usr/bin:/bin",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TZ": "UTC",
+            "TMPDIR": str(environment_root / "tmp"),
+            "TMP": str(environment_root / "tmp"),
+            "TEMP": str(environment_root / "tmp"),
+            "HOME": str(environment_root / "home"),
+            "XDG_CACHE_HOME": str(environment_root / "xdg-cache"),
+            "XDG_CONFIG_HOME": str(environment_root / "xdg-config"),
+            "XDG_DATA_HOME": str(environment_root / "xdg-data"),
+        }
+        dynamic_environment = {
+            "FIDB_BSIM_QUEUE": str(allocation.queue_path),
+            "FIDB_BSIM_STATE": str(state),
+            "FIDB_BSIM_WORKER_ALLOCATION": str(allocation.receipt_path),
+            "FIDB_BSIM_CHUNK_ID": str(allocation.chunk["chunk_id"]),
+        }
+        allocation = replace(
+            allocation,
+            plan={
+                "outputs": {
+                    "runtime_root": runtime.relative_to(self.root).as_posix(),
+                    "work_ledger": (runtime / "qualification-ledger.sqlite3")
+                    .relative_to(self.root)
+                    .as_posix(),
+                }
+            },
+        )
+        expected_process_command = isolated_bsim_cli_command(
+            self.root,
+            "bsim-queue",
+            "run",
+            "--project-root",
+            self.root,
+            "--queue",
+            dynamic_environment["FIDB_BSIM_QUEUE"],
+            "--state",
+            dynamic_environment["FIDB_BSIM_STATE"],
+            "--worker-id",
+            worker_id,
+            "--worker-ordinal",
+            1,
+            "--worker-allocation",
+            dynamic_environment["FIDB_BSIM_WORKER_ALLOCATION"],
+            "--chunk-id",
+            dynamic_environment["FIDB_BSIM_CHUNK_ID"],
+            "--use-synced-queue",
+        )
+        expected_template_command = " ".join(
+            isolated_bsim_cli_command(
+                self.root,
+                "bsim-queue",
+                "run",
+                "--project-root",
+                self.root,
+                "--queue",
+                "${FIDB_BSIM_QUEUE}",
+                "--state",
+                "${FIDB_BSIM_STATE}",
+                "--worker-id",
+                "fidb-bsim-${FIDB_BSIM_CHUNK_ID}-1",
+                "--worker-ordinal",
+                1,
+                "--worker-allocation",
+                "${FIDB_BSIM_WORKER_ALLOCATION}",
+                "--chunk-id",
+                "${FIDB_BSIM_CHUNK_ID}",
+                "--use-synced-queue",
+            )
+        )
+        pre_commands = [
+            f"/usr/bin/install -d -m 0700 {environment_root / name}"
+            for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
+        ]
+        properties = {
+            "FragmentPath": str(service),
+            "DropInPaths": "",
+            "EnvironmentFiles": "/home/grayadmin/.config/fidb-factory/bsim-worker.env (ignore_errors=no)",
+            "ExecStartPre": " ".join(
+                f"{{ argv[]={command} ; ignore_errors=no ; }}"
+                for command in pre_commands
+            ),
+            "ExecStart": (
+                f"{{ argv[]={expected_template_command} ; ignore_errors=no ; }}"
+            ),
+            "ExecStartPost": "",
+            "Environment": " ".join(
+                f"{name}={value}" for name, value in fixed_environment.items()
+            ),
+            "UnsetEnvironment": " ".join(OUTER_UNSET_ENVIRONMENT),
+            "ControlGroup": cgroup_path,
+            "MainPID": str(os.getpid()),
+            "ProtectSystem": "strict",
+            "ProtectHome": "read-only",
+            "ReadWritePaths": str(runtime),
+            "ReadOnlyPaths": " ".join(
+                [
+                    *(str(path) for path in immutable),
+                    "/tmp",
+                    "/var/tmp",
+                    "/dev/shm",
+                    "/sys/fs/cgroup",
+                ]
+            ),
+            "PrivateTmp": "no",
+            "PrivateDevices": "yes",
+            "PrivateUsers": "yes",
+            "ProtectKernelTunables": "yes",
+            "NoNewPrivileges": "yes",
+            "SystemCallFilter": "~@mount",
+            "RestrictNamespaces": "yes",
+            "LimitCORE": "0",
+        }
+
+        def result(overrides=None):
+            observed = {**properties, **(overrides or {})}
+            return SimpleNamespace(
+                returncode=0,
+                stdout="\n".join(f"{key}={value}" for key, value in observed.items())
+                + "\n",
+            )
+
+        proc_cmdline = self.root / "proc-cmdline"
+        proc_cmdline.write_bytes(
+            b"\0".join(value.encode("utf-8") for value in expected_process_command)
+            + b"\0"
+        )
+
+        with (
+            patch("fidb_poc.bsim_queue_cli.subprocess.run", return_value=result()),
+            patch.dict(
+                os.environ,
+                {**fixed_environment, **dynamic_environment},
+                clear=False,
+            ),
+            patch(
+                "fidb_poc.bsim_queue_cli._production_mount_sandbox_document",
+                return_value={"status": "pass"},
+            ),
+        ):
+            document = bsim_queue_cli._production_systemd_sandbox_document(
+                root=self.root,
+                runtime_root=runtime,
+                state=state,
+                allocation=allocation,
+                worker_id=worker_id,
+                unit=unit,
+                cgroup_path=cgroup_path,
+                service_source=service,
+                service_sha256=service_sha256,
+                proc_cmdline=proc_cmdline,
+            )
+        self.assertEqual("pass", document["status"])
+        self.assertEqual([], document["properties"]["DropInPaths"].split())
+
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli.subprocess.run",
+                return_value=result({"DropInPaths": "/tmp/unreviewed.conf"}),
+            ),
+            patch.dict(
+                os.environ,
+                {**fixed_environment, **dynamic_environment},
+                clear=False,
+            ),
+            patch("fidb_poc.bsim_queue_cli._production_mount_sandbox_document"),
+            self.assertRaisesRegex(BSimQueueCliError, "differ"),
+        ):
+            bsim_queue_cli._production_systemd_sandbox_document(
+                root=self.root,
+                runtime_root=runtime,
+                state=state,
+                allocation=allocation,
+                worker_id=worker_id,
+                unit=unit,
+                cgroup_path=cgroup_path,
+                service_source=service,
+                service_sha256=service_sha256,
+                proc_cmdline=proc_cmdline,
+            )
+
+    def test_typed_mount_sandbox_allows_only_typed_root_writes(self) -> None:
+        fixture = self.write_typed_canary_authority()
+        typed_root = fixture["typed_root"]
+        assert isinstance(typed_root, Path)
+
+        def row(mount_id, mount_point, options):
+            return (
+                f"{mount_id} 0 0:{mount_id} / {mount_point} {options} "
+                f"- tmpfs sandbox-{mount_id} {options}"
+            )
+
+        base_rows = [
+            row(1, "/", "ro,nosuid"),
+            row(2, "/home/grayadmin", "ro,nosuid"),
+            row(3, "/tmp", "ro,nosuid"),
+            row(4, "/var/tmp", "ro,nosuid"),
+            row(5, "/dev/shm", "ro,nosuid"),
+            row(6, "/sys/fs/cgroup", "ro,nosuid"),
+            row(7, self.root, "ro,nosuid"),
+            row(8, typed_root, "rw,nosuid"),
+        ]
+
+        def write_mountinfo(name, rows):
+            path = self.root / name
+            path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+            return path
+
+        document = bsim_queue_cli._typed_mount_sandbox_document(
+            root=self.root,
+            typed_root=typed_root,
+            mountinfo=write_mountinfo("mountinfo-pass", base_rows),
+        )
+        self.assertTrue(document["only_typed_root_writable_below_project"])
+        self.assertTrue(document["targets"]["typed_root"]["writable"])
+        for name in ("project_root", "home", "tmp", "var_tmp", "dev_shm", "cgroup"):
+            self.assertFalse(document["targets"][name]["writable"], name)
+
+        rejected = {
+            "typed-root-read-only": [*base_rows[:-1], row(8, typed_root, "ro")],
+            "home-writable": [
+                base_rows[0],
+                row(2, "/home/grayadmin", "rw"),
+                *base_rows[2:],
+            ],
+            "another-project-write": [
+                *base_rows,
+                row(9, self.root / "unreviewed", "rw"),
+            ],
+        }
+        for name, rows in rejected.items():
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(BSimQueueCliError, "typed-canary"),
+            ):
+                bsim_queue_cli._typed_mount_sandbox_document(
+                    root=self.root,
+                    typed_root=typed_root,
+                    mountinfo=write_mountinfo(f"mountinfo-{name}", rows),
+                )
+
+    def test_production_mount_sandbox_requires_exact_read_only_overlays(self) -> None:
+        runtime = self.root / "var/runtime"
+        immutable = (runtime / "materialized-plan.json", runtime / "admissions")
+        for path in immutable:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix:
+                path.write_text("sealed\n", encoding="utf-8")
+            else:
+                path.mkdir()
+
+        def row(mount_id, mount_point, options):
+            return (
+                f"{mount_id} 0 0:{mount_id} / {mount_point} {options} "
+                f"- tmpfs sandbox-{mount_id} {options}"
+            )
+
+        rows = [
+            row(1, "/", "ro,nosuid"),
+            row(2, "/home/grayadmin", "ro,nosuid"),
+            row(3, "/tmp", "ro,nosuid"),
+            row(4, "/var/tmp", "ro,nosuid"),
+            row(5, "/dev/shm", "ro,nosuid"),
+            row(6, "/sys/fs/cgroup", "ro,nosuid"),
+            row(7, self.root, "ro,nosuid"),
+            row(8, runtime, "rw,nosuid"),
+            row(9, immutable[0], "ro,nosuid"),
+            row(10, immutable[1], "ro,nosuid"),
+        ]
+        mountinfo = self.root / "production-mountinfo"
+        mountinfo.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        document = bsim_queue_cli._production_mount_sandbox_document(
+            root=self.root,
+            runtime_root=runtime,
+            immutable=immutable,
+            mountinfo=mountinfo,
+        )
+        self.assertTrue(document["only_runtime_root_writable_below_project"])
+        self.assertTrue(document["targets"]["runtime_root"]["writable"])
+
+        mountinfo.write_text(
+            "\n".join([*rows[:-1], row(10, immutable[1], "rw,nosuid")]) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(BSimQueueCliError, "not an exact read-only"):
+            bsim_queue_cli._production_mount_sandbox_document(
+                root=self.root,
+                runtime_root=runtime,
+                immutable=immutable,
+                mountinfo=mountinfo,
+            )
+
+    def test_queue_contract_includes_the_resolved_performance_profile(self) -> None:
+        config, _state = self.write_closed_config_authority()
+        profile = SimpleNamespace(document=lambda: {"id": "sealed-profile"})
+        changed = replace(config, performance_profile=profile)
+        self.assertIsNone(_queue_contract(config)["performance_profile"])
+        self.assertEqual(
+            {"id": "sealed-profile"},
+            _queue_contract(changed)["performance_profile"],
+        )
 
     def test_publication_retention_gate_rejects_pruned_or_legacy_work(self) -> None:
         capture_output = self.root / "var/capture"
@@ -647,9 +2156,6 @@ class BSimQueueCliTests(unittest.TestCase):
             lease={"job_id": "job-" + "1" * 64, "lease_generation": 1},
             checked=checked,
             capture_output=self.root / "var/capture",
-            java_home=self.root / "java",
-            java_tool_options="-Xmx4g",
-            vm_arguments=(),
         )
         command = _capture_command(**arguments)
         self.assertIn(snapshot["sha256"], command)
@@ -676,7 +2182,14 @@ class BSimQueueCliTests(unittest.TestCase):
             "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
             "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
             "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
+            "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
+            "worker_service_template": "operations/fidb-bsim-worker@.service",
+            "typed_canary_service_template": (
+                "operations/fidb-bsim-typed-canary-v12.service"
+            ),
+            "capture_support_driver": "scripts/capture_bsim_project.py",
             "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
+            "runtime_module": "src/fidb_poc/bsim_runtime.py",
             "queue_service_module": "src/fidb_poc/queue_cli.py",
             "operations_policy_module": "src/fidb_poc/operations_policy.py",
             "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -740,7 +2253,11 @@ class BSimQueueCliTests(unittest.TestCase):
         service = (
             Path(__file__).resolve().parents[1] / "operations/fidb-bsim-worker@.service"
         ).read_text(encoding="utf-8")
-        self.assertIn("fidb-poc bsim-queue run", service)
+        self.assertIn("scripts/bsim_isolated_cli.py", service)
+        self.assertIn(".venv/bin/python -I -S -B", service)
+        self.assertIn("-- bsim-queue run", service)
+        self.assertIn("Environment=PATH=/usr/bin:/bin", service)
+        self.assertIn("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH", service)
         for argument in (
             "--worker-ordinal %i",
             "--worker-allocation ${FIDB_BSIM_WORKER_ALLOCATION}",
@@ -750,6 +2267,9 @@ class BSimQueueCliTests(unittest.TestCase):
             self.assertIn(argument, service)
         self.assertNotIn("fidb-poc queue run", service)
         self.assertNotIn("--prune-work-after-pass", service)
+        self.assertNotIn("--java-home", service)
+        self.assertNotIn("--java-tool-options", service)
+        self.assertIn("backfill-c10-fresh-v12", service)
 
     def test_doctor_services_fail_closed_before_generic_fid_inspection(self) -> None:
         arguments = argparse.Namespace(services=True)
@@ -834,6 +2354,7 @@ class BSimQueueCliTests(unittest.TestCase):
         block = {
             "active": True,
             "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
             "claim_batch_ids": ["c10-openssl"],
         }
 
@@ -851,17 +2372,27 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": config.name,
                     "config_path": str(config.source_path),
+                    "config_sha256": sha256_file(config.source_path),
                     "armed": True,
                 }
 
             def execution_block(self):
                 return block
 
-            def claim(self, worker_id, *, pool, workload, batch_id):
+            def claim(
+                self,
+                worker_id,
+                *,
+                pool,
+                workload,
+                batch_id,
+                expected_admission_id,
+            ):
                 self.claims += 1
                 self.pool = pool
                 self.workload = workload
                 self.batch_id = batch_id
+                self.admission_id = expected_admission_id
                 return {"job_id": "job-" + "1" * 64}
 
             def finish_active_block_if_drained(self, *, actor, expected_complete=None):
@@ -925,11 +2456,13 @@ class BSimQueueCliTests(unittest.TestCase):
         self.assertEqual(fake.pool, "bsim-local")
         self.assertEqual(fake.workload, "bsim")
         self.assertEqual(fake.batch_id, "c10-openssl")
+        self.assertEqual(fake.admission_id, "a" * 64)
 
     def test_worker_exits_cleanly_when_peer_closes_drained_admission(self) -> None:
         active = {
             "active": True,
             "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
             "claim_batch_ids": ["c10-openssl"],
         }
         inactive = {
@@ -953,6 +2486,7 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": self.config.name,
                     "config_path": str(self.config.source_path),
+                    "config_sha256": sha256_file(self.config.source_path),
                     "armed": True,
                     "paused": False,
                 }
@@ -972,6 +2506,7 @@ class BSimQueueCliTests(unittest.TestCase):
         block = {
             "active": True,
             "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
             "claim_batch_ids": ["c10-openssl"],
         }
 
@@ -988,6 +2523,7 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": self.config.name,
                     "config_path": str(self.config.source_path),
+                    "config_sha256": sha256_file(self.config.source_path),
                     "armed": True,
                     "paused": True,
                 }
@@ -1012,11 +2548,13 @@ class BSimQueueCliTests(unittest.TestCase):
         initial = {
             "active": True,
             "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
             "claim_batch_ids": ["c10-openssl"],
         }
         changed = {
             "active": True,
             "batch_id": "c10-sqlite",
+            "admission_id": "b" * 64,
             "claim_batch_ids": ["c10-sqlite"],
         }
 
@@ -1034,6 +2572,41 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": self.config.name,
                     "config_path": str(self.config.source_path),
+                    "config_sha256": sha256_file(self.config.source_path),
+                    "armed": True,
+                    "paused": False,
+                }
+
+            def execution_block(self):
+                return next(self.blocks)
+
+        with self.assertRaisesRegex(BSimQueueCliError, "admission changed"):
+            self.run_worker_with_fake(FakeCoordinator())
+
+    def test_worker_rejects_same_batch_with_a_different_admission_id(self) -> None:
+        initial = {
+            "active": True,
+            "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
+            "claim_batch_ids": ["c10-openssl"],
+        }
+        changed = {**initial, "admission_id": "b" * 64}
+
+        class FakeCoordinator:
+            def __init__(self) -> None:
+                self.blocks = iter((initial, changed))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_error):
+                return None
+
+            def status(self):
+                return {
+                    "config_name": self.config.name,
+                    "config_path": str(self.config.source_path),
+                    "config_sha256": sha256_file(self.config.source_path),
                     "armed": True,
                     "paused": False,
                 }
@@ -1048,6 +2621,7 @@ class BSimQueueCliTests(unittest.TestCase):
         active = {
             "active": True,
             "batch_id": "c10-openssl",
+            "admission_id": "a" * 64,
             "claim_batch_ids": ["c10-openssl"],
         }
         inactive = {
@@ -1072,6 +2646,7 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": self.config.name,
                     "config_path": str(self.config.source_path),
+                    "config_sha256": sha256_file(self.config.source_path),
                     "armed": True,
                     "paused": False,
                 }
@@ -1162,6 +2737,7 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "config_name": config.name,
                     "config_path": str(config.source_path),
+                    "config_sha256": sha256_file(config.source_path),
                     "armed": True,
                 }
 
@@ -1169,6 +2745,7 @@ class BSimQueueCliTests(unittest.TestCase):
                 return {
                     "active": True,
                     "batch_id": "c10-openssl",
+                    "admission_id": "a" * 64,
                     "claim_batch_ids": ["c10-openssl"],
                 }
 
@@ -1276,12 +2853,18 @@ class BSimQueueCliTests(unittest.TestCase):
                     self.assertEqual(bsim_queue_cli.main(command), 1)
                 coordinator.assert_not_called()
                 state.assert_not_called()
-                self.assertIn("recovery mutations require", errors.getvalue())
+                self.assertIn(
+                    "database recovery mutations are disabled", errors.getvalue()
+                )
 
-    def test_disabled_production_keeps_pause_and_disarm_available(self) -> None:
-        with patch("fidb_poc.bsim_queue_cli._pause", return_value=17) as pause:
-            self.assertEqual(bsim_queue_cli.main(("pause",)), 17)
-        pause.assert_called_once()
+    def test_v12_pause_and_disarm_require_a_successor_recovery_authority(self) -> None:
+        with (
+            patch("fidb_poc.bsim_queue_cli._pause", return_value=17) as pause,
+            patch("sys.stderr", io.StringIO()) as errors,
+        ):
+            self.assertEqual(bsim_queue_cli.main(("pause",)), 1)
+        pause.assert_not_called()
+        self.assertIn("/usr/bin/systemctl --user stop", errors.getvalue())
 
         arguments = (
             "disarm-for-recovery",
@@ -1300,11 +2883,14 @@ class BSimQueueCliTests(unittest.TestCase):
             "--reason",
             "safe stop",
         )
-        with patch(
-            "fidb_poc.bsim_queue_cli._bsim_disarm_for_recovery", return_value=19
-        ) as disarm:
-            self.assertEqual(bsim_queue_cli.main(arguments), 19)
-        disarm.assert_called_once()
+        with (
+            patch(
+                "fidb_poc.bsim_queue_cli._bsim_disarm_for_recovery", return_value=19
+            ) as disarm,
+            patch("sys.stderr", io.StringIO()),
+        ):
+            self.assertEqual(bsim_queue_cli.main(arguments), 1)
+        disarm.assert_not_called()
 
 
 if __name__ == "__main__":

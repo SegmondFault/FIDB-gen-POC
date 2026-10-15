@@ -382,6 +382,136 @@ def resolve_bsim_plan(
     }
 
 
+def resolve_bsim_typed_canary_plan(
+    request_path: str | Path,
+    project_root: str | Path,
+    *,
+    _toolchain_catalog: dict[str, object] | None = None,
+    _qualification_validation_cache: set[str] | None = None,
+) -> dict[str, object]:
+    """Resolve the sealed one-cell typed-path canary without weakening closure.
+
+    The complete 2,220-cell manifest is resolved first.  Only then is the
+    manifest-bound, unique minimum-Program p95 canary projected into an
+    isolated coordinator plan.
+    """
+
+    del _toolchain_catalog, _qualification_validation_cache
+    root = Path(project_root).expanduser().resolve()
+    manifest_path = Path(request_path)
+    if not manifest_path.is_absolute():
+        manifest_path = root / manifest_path
+    manifest_path = manifest_path.resolve()
+    full = resolve_bsim_plan(manifest_path, root)
+    manifest = load_bsim_manifest(manifest_path, root)
+    typed = _mapping(manifest.get("typed_canary"), "typed canary")
+    expected = {
+        "schema_version": "fidb-bsim-c10-typed-canary/v1",
+        "mode": "isolated-one-cell-prearm",
+        "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+        "chunk_id": "canary-02-sqlite",
+        "library_id": "sqlite",
+        "workload_stratum_id": "c10-sqlite",
+        "expected_cells": 1,
+        "expected_programs": 1,
+        "max_workers": 1,
+        "require_h2_round_trip": True,
+        "required_before_production_arm": True,
+        "counts_toward_stratum_qualification": False,
+        "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+        "production_admission_effect": "none",
+    }
+    for key, value in expected.items():
+        if typed.get(key) != value:
+            raise BSimQueueError(f"typed canary {key} differs from authority")
+    chunks = _mapping(manifest.get("chunks"), "manifest chunks")
+    canaries = [
+        _mapping(row, "canary chunk")
+        for row in _list(chunks.get("canary_chunks"), "canary chunks")
+    ]
+    candidates = [row for row in canaries if row.get("chunk_id") == typed["chunk_id"]]
+    if len(candidates) != 1:
+        raise BSimQueueError("typed canary chunk is not unique")
+    chunk = candidates[0]
+    chunk_bytes = _canonical(chunk)
+    digest = hashlib.sha256()
+    digest.update(b"fidb-bsim-c10-typed-canary-chunk\x00v1\x00")
+    digest.update(len(chunk_bytes).to_bytes(8, "big"))
+    digest.update(chunk_bytes)
+    if typed.get("chunk_sha256") != digest.hexdigest():
+        raise BSimQueueError("typed canary chunk digest changed")
+    program_counts = [int(row.get("program_count_min", -1)) for row in canaries]
+    if (
+        program_counts.count(min(program_counts)) != 1
+        or chunk.get("program_count_min") != min(program_counts)
+        or chunk.get("program_count_max") != min(program_counts)
+        or chunk.get("cell_count") != 1
+        or chunk.get("requires_h2_round_trip") is not True
+        or chunk.get("source_cell_ids") != [typed.get("source_cell_id")]
+    ):
+        raise BSimQueueError("typed canary is not the unique one-cell minimum")
+    cells = [
+        _mapping(row, "resolved BSim cell")
+        for row in _list(full.get("cells"), "resolved BSim cells")
+        if isinstance(row, dict) and row.get("id") == typed.get("source_cell_id")
+    ]
+    if len(cells) != 1:
+        raise BSimQueueError("typed canary source cell is not uniquely resolved")
+    cell = cells[0]
+    if cell.get("matrix") != typed.get("workload_stratum_id"):
+        raise BSimQueueError("typed canary cell differs from its workload stratum")
+    queue_preview = [
+        {
+            "position": 1,
+            "base_cell": cell["id"],
+            "factor_variants": [],
+            "state": "planned",
+            "blockers": [],
+        }
+    ]
+    matrix = {
+        "id": typed["workload_stratum_id"],
+        "kind": CELL_KIND,
+        "library_id": typed["library_id"],
+        "position": 1,
+    }
+    relative_manifest = manifest_path.relative_to(root)
+    manifest_sha = _sha256(manifest_path)
+    digest_core = {
+        "schema_version": RESOLVED_SCHEMA,
+        "authority": {
+            "manifest_path": relative_manifest.as_posix(),
+            "manifest_sha256": manifest_sha,
+            "campaign_id": manifest.get("campaign_id"),
+            "typed_canary": typed,
+        },
+        "matrices": [matrix],
+        "cells": [cell],
+        "queue_preview": queue_preview,
+    }
+    return {
+        **digest_core,
+        "name": f"{manifest.get('campaign_id')}-typed-canary",
+        "plan_digest": hashlib.sha256(
+            b"fidb-bsim-typed-canary-coordinator-plan\x00v1\x00"
+            + _canonical(digest_core)
+        ).hexdigest(),
+        "summary": {
+            "matrices": 1,
+            "base_cells": 1,
+            "desired_cells": 1,
+            "planned_cells": 1,
+            "blocked_cells": 0,
+        },
+        "queue_digest": queue_identity_digest(queue_preview),
+        "inventory": {
+            "manifest_path": relative_manifest.as_posix(),
+            "manifest_sha256": manifest_sha,
+            "typed_canary_chunk_sha256": typed["chunk_sha256"],
+        },
+    }
+
+
 def prepare_bsim_preflight_authority(
     cells: list[Mapping[str, Any]] | tuple[Mapping[str, Any], ...],
     project_root: str | Path,

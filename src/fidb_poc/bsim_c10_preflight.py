@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import sqlite3
 import stat
 import subprocess
@@ -21,6 +22,11 @@ import tomllib
 from types import ModuleType
 from typing import Any, Callable, Mapping
 
+from fidb_poc.bsim_admission import (
+    BSimAdmissionError,
+    canonical_sha256 as admission_canonical_sha256,
+    validate_typed_canary_admission,
+)
 from fidb_poc.bsim_c10_resources import (
     resolve_from_files,
     validate_resolution_receipt,
@@ -28,7 +34,17 @@ from fidb_poc.bsim_c10_resources import (
 )
 from fidb_poc.bsim_c10_work import ledger_status as c10_ledger_status
 from fidb_poc.bsim_evidence import materialize_runtime_manifest
+from fidb_poc.bsim_queue import resolve_bsim_typed_canary_plan
+from fidb_poc.bsim_runtime import (
+    BSimRuntimeError,
+    HOST_OS_TCB_RESIDUAL,
+    OUTER_UNSET_ENVIRONMENT,
+    PYTHON_STDLIB_REQUIRED_ABSENT_PATHS,
+    isolated_bsim_cli_command,
+    validate_sealed_runtime_profile,
+)
 from fidb_poc.coordinator import CoordinatorError, inspect_coordinator_workload
+from fidb_poc.coordinator_config import QueueConfig
 from fidb_poc.source_packs import source_pack_status
 
 SCHEMA_VERSION = "fidb-bsim-c10-preflight/v1"
@@ -47,6 +63,7 @@ REQUIRED_PREFLIGHT_GATES = frozenset(
         "plan-pinned-files",
         "full-runtime-rehash",
         "source-cache-10-of-10",
+        "typed-coordinator-canary-pass",
         "c10-ledger-post-canary-state",
         "historical-c53-ledger-idle",
         "main-fid-queue-idle",
@@ -64,6 +81,7 @@ REQUIRED_PREFLIGHT_BINDINGS = frozenset(
         "plan_pins",
         "runtime_tree",
         "source_cache",
+        "typed_canary",
         "c10_ledger",
         "historical_c53_ledger",
         "fid_queue",
@@ -279,6 +297,15 @@ def _recompute_plan(project_root: Path, intent: Path, plan: Mapping[str, Any]) -
         project_root, plan
     )
     try:
+        profile = _mapping(plan.get("profile"), "plan profile")
+        if "source_git_commit" in profile or "source_git_tree" in profile:
+            return build_authority(
+                intent,
+                source_revision={
+                    "source_git_commit": profile.get("source_git_commit"),
+                    "source_git_tree": profile.get("source_git_tree"),
+                },
+            )
         return build_authority(intent)
     except Exception as error:
         raise C10PreflightError("could not recompute generated C10 plan") from error
@@ -295,6 +322,30 @@ def _recompute_manifest(
     except Exception as error:
         raise C10PreflightError(
             "could not recompute materialized C10 manifest"
+        ) from error
+
+
+def _recompute_typed_canary_queue(
+    project_root: Path,
+    plan: Mapping[str, Any],
+    manifest_path: Path,
+    manifest: Mapping[str, Any],
+) -> str:
+    """Render the typed queue with the exact digest-pinned planner module."""
+
+    _build_authority, _build_manifest, render_manifest = _repository_builders(
+        project_root, plan
+    )
+    renderer = render_manifest.__globals__.get("render_typed_canary_queue")
+    if not callable(renderer):
+        raise C10PreflightError(
+            "C10 work-plan materializer lacks the typed-canary renderer"
+        )
+    try:
+        return renderer(project_root, manifest_path, manifest)
+    except Exception as error:
+        raise C10PreflightError(
+            "could not recompute typed-canary queue authority"
         ) from error
 
 
@@ -463,6 +514,91 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "historical_c53_expected_source_population_digest",
     ):
         _digest(execution.get(key), f"execution.{key}")
+    profile = _mapping(plan.get("profile"), "plan profile")
+    native_libraries = profile.get("native_runtime_libraries")
+    native_paths = (
+        ("libpython", "/usr/lib/libpython3.14.so.1.0"),
+        ("libsqlite3", "/usr/lib/libsqlite3.so.3.53.4"),
+        ("libcrypto", "/usr/lib/libcrypto.so.3"),
+        ("libzstd", "/usr/lib/libzstd.so.1.5.7"),
+    )
+    native_runtime_valid = isinstance(native_libraries, list) and len(
+        native_libraries
+    ) == len(native_paths)
+    if native_runtime_valid:
+        for row, (role, path) in zip(native_libraries, native_paths, strict=True):
+            if (
+                not isinstance(row, Mapping)
+                or set(row) != {"role", "path", "sha256"}
+                or row["role"] != role
+                or row["path"] != path
+                or not isinstance(row["sha256"], str)
+                or _HEX64.fullmatch(row["sha256"]) is None
+            ):
+                native_runtime_valid = False
+                break
+    source_revision_valid = all(
+        isinstance(profile.get(key), str)
+        and len(profile[key]) in {40, 64}
+        and all(character in "0123456789abcdef" for character in profile[key])
+        for key in ("source_git_commit", "source_git_tree")
+    )
+    tool_authority_valid = all(
+        profile.get(f"{role}_executable") == path
+        and isinstance(profile.get(f"{role}_executable_sha256"), str)
+        and _HEX64.fullmatch(profile[f"{role}_executable_sha256"]) is not None
+        for role, path in (
+            ("source_revision", "/usr/bin/git"),
+            ("hardware_sensors", "/usr/bin/sensors"),
+            ("systemctl", "/usr/bin/systemctl"),
+        )
+    )
+    if "ghidra_execution_root" in profile and (
+        profile.get("ghidra_execution_root") != "/opt/ghidra"
+        or profile.get("ghidra_execution_manifest_symlink_policy")
+        != "reject-all-symlinks-and-special-files"
+        or profile.get("java_home") != "/usr/lib/jvm/java-21-openjdk"
+        or profile.get("java_executable") != "/usr/lib/jvm/java-21-openjdk/bin/java"
+        or profile.get("java_tool_options")
+        != "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+        or profile.get("java_vm_args") != []
+        or profile.get("java_active_processor_count") != 4
+        or profile.get("python_executable") != ".venv/bin/python"
+        or profile.get("python_resolved_executable") != "/usr/bin/python3.14"
+        or profile.get("python_stdlib_root") != "/usr/lib/python3.14"
+        or profile.get("python_stdlib_required_absent_paths")
+        != list(PYTHON_STDLIB_REQUIRED_ABSENT_PATHS)
+        or profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages"
+        or profile.get("python_project_source") != "src"
+        or profile.get("python_pycache_prefix") != "/proc/fidb-bsim-disabled-pycache"
+        or not native_runtime_valid
+        or profile.get("zstd_executable") != "/usr/bin/zstd"
+        or profile.get("zstd_shared_library_soname") != "/usr/lib/libzstd.so.1"
+        or profile.get("host_os_tcb_residual") != list(HOST_OS_TCB_RESIDUAL)
+        or profile.get("require_worker_cgroup_evidence") is not True
+        or not source_revision_valid
+        or not tool_authority_valid
+    ):
+        raise C10PreflightError("generated plan weakens the sealed runtime boundary")
+    raw_typed = plan.get("typed_canary")
+    if raw_typed is None:
+        if "ghidra_execution_root" in profile:
+            raise C10PreflightError("runtime-sealed plan lacks a typed-canary boundary")
+    elif _mapping(raw_typed, "plan typed canary") != {
+        "mode": "isolated-one-cell-prearm",
+        "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+        "chunk_id": "canary-02-sqlite",
+        "library_id": "sqlite",
+        "workload_stratum_id": "c10-sqlite",
+        "expected_cells": 1,
+        "expected_programs": 1,
+        "max_workers": 1,
+        "require_h2_round_trip": True,
+        "required_before_production_arm": True,
+        "counts_toward_stratum_qualification": False,
+        "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+    }:
+        raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
     if (
         catalogue.get("live_backend") != "disabled-portable-signatures-only"
@@ -536,6 +672,63 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
         ("bsim_launcher", "bsim_launcher_sha256"),
     ):
         add("profile", path_key, digest_key)
+    profile = _mapping(plan.get("profile"), "plan profile")
+    if "ghidra_execution_manifest_sha256" in profile:
+        for path_key, digest_key in (
+            (
+                "ghidra_execution_manifest_object_key",
+                "ghidra_execution_manifest_sha256",
+            ),
+            ("java_executable", "java_executable_sha256"),
+            ("python_venv_config", "python_venv_config_sha256"),
+            (
+                "java_home_manifest_object_key",
+                "java_home_manifest_sha256",
+            ),
+            (
+                "python_stdlib_manifest_object_key",
+                "python_stdlib_manifest_sha256",
+            ),
+            (
+                "python_site_packages_manifest_object_key",
+                "python_site_packages_manifest_sha256",
+            ),
+            (
+                "python_project_source_manifest_object_key",
+                "python_project_source_manifest_sha256",
+            ),
+            ("zstd_executable", "zstd_executable_sha256"),
+        ):
+            add("profile", path_key, digest_key)
+        add(
+            "profile",
+            "python_resolved_executable",
+            "python_executable_sha256",
+        )
+        native_libraries = _list(
+            profile.get("native_runtime_libraries"),
+            "profile native_runtime_libraries",
+        )
+        for ordinal, raw_library in enumerate(native_libraries):
+            if not isinstance(raw_library, Mapping) or set(raw_library) != {
+                "role",
+                "path",
+                "sha256",
+            }:
+                raise C10PreflightError(
+                    f"native runtime library {ordinal} is malformed"
+                )
+            spelling = raw_library["path"]
+            raw_sha256 = raw_library["sha256"]
+            expected = _digest(raw_sha256, f"native runtime library {ordinal} digest")
+            path = _resolve_pin(
+                project_root,
+                spelling,
+                f"native runtime library {ordinal}",
+            )
+            pins.append(
+                (f"profile.native_runtime_libraries[{ordinal}]", path, expected)
+            )
 
     execution = _mapping(plan.get("execution"), "plan execution")
     profile_aliases = {
@@ -594,7 +787,6 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
         "database_generation_schema",
         "database_generation_schema_sha256",
     )
-    profile = _mapping(plan.get("profile"), "plan profile")
     if isinstance(plan.get("database_index"), dict):
         add(
             "database_index",
@@ -661,24 +853,44 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
 
 
 def verify_runtime_tree(project_root: Path, plan: Mapping[str, Any]) -> dict[str, Any]:
-    """Recompute the full Ghidra runtime manifest, not merely its CAS object hash."""
+    """Recompute every sealed runtime tree, not merely its CAS object hash."""
 
     profile = _mapping(plan.get("profile"), "plan profile")
-    runtime_value = profile.get("ghidra_runtime_root")
+    if "ghidra_execution_root" in profile:
+        try:
+            runtime = validate_sealed_runtime_profile(
+                profile,
+                project_root,
+                require_current_python=False,
+                require_isolated_python=False,
+            )
+        except BSimRuntimeError as error:
+            raise C10PreflightError(str(error)) from error
+        if runtime is None:
+            raise C10PreflightError("sealed runtime identity is unavailable")
+        return runtime
+    execution_root = "ghidra_execution_root" in profile
+    runtime_value = profile.get(
+        "ghidra_execution_root" if execution_root else "ghidra_runtime_root"
+    )
     if not isinstance(runtime_value, str) or not runtime_value:
         raise C10PreflightError("profile has no Ghidra runtime root")
     runtime_root = Path(runtime_value).resolve()
-    expected = _digest(
-        profile.get("ghidra_runtime_manifest_sha256"),
-        "profile Ghidra runtime-manifest digest",
+    digest_key = (
+        "ghidra_execution_manifest_sha256"
+        if execution_root
+        else "ghidra_runtime_manifest_sha256"
     )
+    expected = _digest(profile.get(digest_key), f"profile {digest_key}")
     with tempfile.TemporaryDirectory(prefix="fidb-bsim-c10-preflight-") as temporary:
         result = materialize_runtime_manifest(
-            runtime_root, Path(temporary) / "ghidra-runtime.manifest"
+            runtime_root, Path(temporary) / "ghidra-execution.manifest"
         )
     manifest = _mapping(result.get("manifest"), "runtime manifest result")
     if manifest.get("sha256") != expected:
-        raise C10PreflightError("live Ghidra runtime differs from the generated plan")
+        raise C10PreflightError(
+            "live Ghidra execution root differs from the generated plan"
+        )
     return {
         "root": str(runtime_root),
         "schema_version": result.get("schema_version"),
@@ -1104,7 +1316,7 @@ def verify_runtime_paths(
     output: Path,
 ) -> dict[str, Any]:
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    keys = (
+    keys = [
         "runtime_root",
         "work_ledger",
         "coordinator_database",
@@ -1118,7 +1330,9 @@ def verify_runtime_paths(
         "input_object_root",
         "receipt_root",
         "evidence_catalogue",
-    )
+    ]
+    if plan.get("typed_canary") is not None:
+        keys.append("typed_canary_root")
     paths = {
         key: _runtime_path(project_root, outputs.get(key), f"outputs.{key}")
         for key in keys
@@ -1136,6 +1350,1010 @@ def verify_runtime_paths(
     require_git_ignored(project_root, list(paths.values()) + [output])
     return {
         key: value.relative_to(project_root).as_posix() for key, value in paths.items()
+    }
+
+
+def _typed_status_from_connection(connection: sqlite3.Connection) -> dict[str, Any]:
+    try:
+        workload = inspect_coordinator_workload(connection)
+    except CoordinatorError as error:
+        raise C10PreflightError(
+            "typed-canary coordinator lacks a workload identity"
+        ) from error
+    if workload != "bsim":
+        raise C10PreflightError("typed-canary coordinator workload is not BSim")
+    rows = connection.execute("""
+        SELECT armed, paused, sync_generation, config_path, config_sha256,
+               arm_authority_id, active_batch_id, active_admission_id,
+               lookahead_batch_id, lookahead_admission_id
+        FROM coordinator_state WHERE singleton=1
+        """).fetchmany(2)
+    if len(rows) != 1:
+        raise C10PreflightError("typed-canary coordinator state is not unique")
+    counts = {str(row["state"]): int(row["count"]) for row in connection.execute("""
+            SELECT jobs.state,count(*) AS count
+            FROM jobs JOIN batches ON batches.batch_id=jobs.batch_id
+            WHERE jobs.active=1 AND batches.active=1
+            GROUP BY jobs.state
+            """)}
+    job_rows = connection.execute("""
+        SELECT jobs.job_id, jobs.batch_id, jobs.plan_digest,
+               jobs.base_cell_id, jobs.state, jobs.attempt_count,
+               jobs.lease_generation, jobs.result_json, jobs.error,
+               jobs.failure_class, jobs.queue_row_json
+        FROM jobs JOIN batches ON batches.batch_id=jobs.batch_id
+        WHERE jobs.active=1 AND batches.active=1
+        ORDER BY jobs.position,jobs.job_id
+        """).fetchmany(2)
+    if len(job_rows) != 1:
+        raise C10PreflightError(
+            "typed-canary coordinator does not contain exactly one active job"
+        )
+    job_row = job_rows[0]
+    attempt_rows = connection.execute(
+        """
+        SELECT attempt_number, lease_generation, worker_id, state,
+               started_at, ended_at, error
+        FROM attempts WHERE job_id=? ORDER BY attempt_number
+        """,
+        (job_row["job_id"],),
+    ).fetchmany(2)
+    if len(attempt_rows) != 1:
+        raise C10PreflightError(
+            "typed-canary coordinator does not contain exactly one attempt"
+        )
+    attempt_row = attempt_rows[0]
+    try:
+        result = (
+            json.loads(str(job_row["result_json"]))
+            if job_row["result_json"] is not None
+            else None
+        )
+        queue_row = json.loads(str(job_row["queue_row_json"]))
+    except json.JSONDecodeError as error:
+        raise C10PreflightError(
+            "typed-canary coordinator contains malformed job evidence"
+        ) from error
+    state = rows[0]
+    return {
+        "armed": bool(state["armed"]),
+        "paused": bool(state["paused"]),
+        "sync_generation": int(state["sync_generation"]),
+        "config_path": state["config_path"],
+        "config_sha256": state["config_sha256"],
+        "arm_authority_id": state["arm_authority_id"],
+        "active_batch_id": state["active_batch_id"],
+        "active_admission_id": state["active_admission_id"],
+        "lookahead_batch_id": state["lookahead_batch_id"],
+        "lookahead_admission_id": state["lookahead_admission_id"],
+        "counts": {
+            name: counts.get(name, 0)
+            for name in ("blocked", "queued", "leased", "running", "complete", "failed")
+        },
+        "job": {
+            "job_id": str(job_row["job_id"]),
+            "batch_id": str(job_row["batch_id"]),
+            "plan_digest": str(job_row["plan_digest"]),
+            "base_cell": str(job_row["base_cell_id"]),
+            "state": str(job_row["state"]),
+            "attempt_count": int(job_row["attempt_count"]),
+            "lease_generation": int(job_row["lease_generation"]),
+            "result": result,
+            "error": job_row["error"],
+            "failure_class": job_row["failure_class"],
+            "queue_row": queue_row,
+            "attempt": {
+                "attempt_number": int(attempt_row["attempt_number"]),
+                "lease_generation": int(attempt_row["lease_generation"]),
+                "worker_id": str(attempt_row["worker_id"]),
+                "state": str(attempt_row["state"]),
+                "started_at": str(attempt_row["started_at"]),
+                "ended_at": attempt_row["ended_at"],
+                "error": attempt_row["error"],
+            },
+        },
+    }
+
+
+def _typed_reference(
+    project_root: Path,
+    reference: object,
+    label: str,
+    *,
+    expected: Path | None = None,
+    within: Path | None = None,
+) -> Path:
+    value = dict(_mapping(reference, label))
+    if set(value) != {"path", "bytes", "sha256"}:
+        raise C10PreflightError(f"{label} has unexpected reference fields")
+    spelling = value.get("path")
+    if not isinstance(spelling, str) or not spelling:
+        raise C10PreflightError(f"{label} has no path")
+    path = _inside(project_root, spelling, label)
+    _regular_file(path, label)
+    if value != _file_reference(path, project_root):
+        raise C10PreflightError(f"{label} identity changed")
+    if expected is not None and path != expected.resolve():
+        raise C10PreflightError(f"{label} path changed")
+    if within is not None:
+        try:
+            path.relative_to(within.resolve())
+        except ValueError as error:
+            raise C10PreflightError(f"{label} escapes the isolated root") from error
+    return path
+
+
+def _typed_queue_authority(
+    project_root: Path,
+    plan: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    manifest_path: Path,
+    queue_path: Path,
+) -> tuple[QueueConfig, dict[str, Any]]:
+    try:
+        observed = queue_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise C10PreflightError("typed-canary queue is unreadable") from error
+    expected = _recompute_typed_canary_queue(
+        project_root, plan, manifest_path, manifest
+    )
+    if observed != expected:
+        raise C10PreflightError(
+            "typed-canary queue differs from the digest-pinned renderer"
+        )
+    try:
+        config = QueueConfig.load(queue_path, project_root)
+        resolved = resolve_bsim_typed_canary_plan(manifest_path, project_root)
+    except Exception as error:
+        raise C10PreflightError(
+            "typed-canary queue does not resolve against the full manifest"
+        ) from error
+    if (
+        len(config.batches) != 1
+        or config.batches[0].queue_digest != resolved.get("queue_digest")
+        or len(_list(resolved.get("cells"), "typed-canary resolved cells")) != 1
+        or len(_list(resolved.get("queue_preview"), "typed-canary queue preview")) != 1
+    ):
+        raise C10PreflightError("typed-canary queue is not the exact one-cell plan")
+    return config, dict(resolved)
+
+
+def _validate_typed_allocation_generation(
+    *,
+    project_root: Path,
+    typed_root: Path,
+    path: Path,
+    admission: Mapping[str, Any],
+    queue_path: Path,
+    plan_path: Path,
+    manifest_path: Path,
+) -> dict[str, Any]:
+    document = _load_json(path, "typed-canary allocation generation")
+    core = {
+        "schema_version": "fidb-bsim-c10-allocation-generation/v1",
+        "admission_id": admission.get("admission_id"),
+        "batch_id": admission.get("batch_id"),
+        "chunk_id": admission.get("chunk_id"),
+        "sync_generation": admission.get("sync_generation"),
+        "queue_sha256": sha256_file(queue_path),
+        "plan_sha256": sha256_file(plan_path),
+        "manifest_sha256": sha256_file(manifest_path),
+        "resolved_workers": 1,
+        "hard_max_workers": 10,
+    }
+    identity = {
+        key: value
+        for key, value in core.items()
+        if key not in {"resolved_workers", "hard_max_workers"}
+    }
+    generation_id = admission_canonical_sha256(
+        "fidb-bsim-c10-allocation-generation-v1", identity
+    )
+    expected = {**core, "generation_id": generation_id}
+    expected_path = typed_root / "allocation-generations" / f"{generation_id}.json"
+    if document != expected or path.resolve() != expected_path.resolve():
+        raise C10PreflightError(
+            "typed-canary allocation generation differs from admission"
+        )
+    return document
+
+
+def _validate_typed_runtime_evidence(
+    *,
+    project_root: Path,
+    typed_root: Path,
+    path: Path,
+    descriptor: Mapping[str, Any],
+    plan: Mapping[str, Any],
+) -> dict[str, Any]:
+    document = _load_json(path, "typed-canary runtime evidence")
+    limits = _mapping(document.get("limits"), "typed-canary runtime limits")
+    cpu_max = str(limits.get("cpu_max", "")).split()
+    try:
+        cpu_ratio_is_exact = (
+            len(cpu_max) == 2
+            and cpu_max[0] != "max"
+            and cpu_max[1] != "max"
+            and int(cpu_max[0]) == 4 * int(cpu_max[1])
+            and int(cpu_max[1]) > 0
+        )
+    except ValueError:
+        cpu_ratio_is_exact = False
+    unit = descriptor.get("systemd_unit")
+    cgroup_path = document.get("cgroup_path")
+    if (
+        document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
+        or document.get("status") != "pass"
+        or document.get("worker_id") != "typed-canary-v12"
+        or document.get("worker_ordinal") != 1
+        or document.get("unit") != unit
+        or not isinstance(cgroup_path, str)
+        or not cgroup_path.startswith("/")
+        or Path(cgroup_path).name != unit
+        or not cpu_ratio_is_exact
+        or limits.get("cpu_quota_ratio") != 4
+        or limits.get("memory_high") != 6 * 1024**3
+        or limits.get("memory_max") != 8 * 1024**3
+        or limits.get("pids_max") != 2048
+    ):
+        raise C10PreflightError(
+            "typed-canary runtime evidence differs from the exact resource envelope"
+        )
+    observed_at = document.get("observed_at")
+    try:
+        timestamp = datetime.fromisoformat(str(observed_at))
+    except ValueError as error:
+        raise C10PreflightError(
+            "typed-canary runtime evidence has an invalid timestamp"
+        ) from error
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise C10PreflightError(
+            "typed-canary runtime evidence timestamp is not timezone-aware"
+        )
+    identity = canonical_sha256(
+        {
+            "domain": "fidb-bsim-worker-runtime-evidence-v1",
+            "document": document,
+        }
+    )
+    expected_path = typed_root / "worker-runtime" / f"{identity}.json"
+    if path.resolve() != expected_path.resolve():
+        raise C10PreflightError(
+            "typed-canary runtime evidence path differs from its identity"
+        )
+    sandbox = _mapping(document.get("sandbox"), "typed-canary systemd sandbox evidence")
+    execution = _mapping(plan.get("execution"), "plan execution")
+    service_spelling = execution.get("typed_canary_service_template")
+    if not isinstance(service_spelling, str) or not service_spelling:
+        raise C10PreflightError("plan lacks the typed-canary service authority")
+    service_source = _inside(
+        project_root, service_spelling, "typed-canary service authority"
+    )
+    _regular_file(service_source, "typed-canary service authority")
+    service_sha256 = _digest(
+        execution.get("typed_canary_service_template_sha256"),
+        "typed-canary service authority digest",
+    )
+    fragment = _mapping(sandbox.get("fragment"), "typed-canary installed fragment")
+    fragment_path = Path(str(fragment.get("path"))).resolve()
+    _regular_file(fragment_path, "typed-canary installed fragment")
+    properties = _mapping(
+        sandbox.get("properties"), "typed-canary effective systemd properties"
+    )
+    expected_command = " ".join(
+        isolated_bsim_cli_command(
+            project_root,
+            "bsim-queue",
+            "typed-canary",
+            "--project-root",
+            project_root,
+            "--queue",
+            project_root / "bsim/backfill-c10-fresh-v12.typed-canary.queue.toml",
+            "--execute",
+        )
+    )
+
+    def command_argv(value: object) -> list[str]:
+        return [
+            fragment.split(" ;", 1)[0] for fragment in str(value).split("argv[]=")[1:]
+        ]
+
+    expected_pre = [
+        f"/usr/bin/install -d -m 0700 {typed_root / name}"
+        for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
+    ]
+    expected_properties = {
+        "DropInPaths": "",
+        "ProtectSystem": "strict",
+        "ProtectHome": "read-only",
+        "ReadWritePaths": str(typed_root.resolve()),
+        "ReadOnlyPaths": "/tmp /var/tmp /dev/shm /sys/fs/cgroup",
+        "PrivateTmp": "no",
+        "PrivateDevices": "yes",
+        "PrivateUsers": "yes",
+        "ProtectKernelTunables": "yes",
+        "NoNewPrivileges": "yes",
+        "RestrictNamespaces": "yes",
+        "LimitCORE": "0",
+    }
+    expected_environment = {
+        "PATH": "/usr/bin:/bin",
+        "LANG": "C",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "TMPDIR": str(typed_root / "tmp"),
+        "TMP": str(typed_root / "tmp"),
+        "TEMP": str(typed_root / "tmp"),
+        "HOME": str(typed_root / "home"),
+        "XDG_CACHE_HOME": str(typed_root / "xdg-cache"),
+        "XDG_CONFIG_HOME": str(typed_root / "xdg-config"),
+        "XDG_DATA_HOME": str(typed_root / "xdg-data"),
+    }
+    try:
+        effective_environment = dict(
+            value.split("=", 1)
+            for value in shlex.split(str(properties.get("Environment")))
+        )
+        unset_environment = set(shlex.split(str(properties.get("UnsetEnvironment"))))
+    except ValueError:
+        effective_environment = {}
+        unset_environment = set()
+    try:
+        main_pid = int(str(properties.get("MainPID")))
+    except ValueError:
+        main_pid = 0
+    if (
+        sandbox.get("schema_version") != "fidb-bsim-typed-canary-systemd-sandbox/v1"
+        or sandbox.get("status") != "pass"
+        or sandbox.get("unit") != descriptor.get("systemd_unit")
+        or sandbox.get("reviewed_fragment")
+        != _file_reference(service_source, project_root)
+        or sha256_file(service_source) != service_sha256
+        or fragment.get("sha256") != service_sha256
+        or fragment.get("bytes") != fragment_path.stat().st_size
+        or sha256_file(fragment_path) != service_sha256
+        or properties.get("FragmentPath") != str(fragment_path)
+        or properties.get("ControlGroup") != cgroup_path
+        or main_pid < 1
+        or any(
+            properties.get(key) != value for key, value in expected_properties.items()
+        )
+        or effective_environment != expected_environment
+        or unset_environment != set(OUTER_UNSET_ENVIRONMENT)
+        or command_argv(properties.get("ExecStartPre")) != expected_pre
+        or command_argv(properties.get("ExecStart")) != [expected_command]
+        or command_argv(properties.get("ExecStartPost"))
+        or "mount" not in str(properties.get("SystemCallFilter", ""))
+    ):
+        raise C10PreflightError(
+            "typed-canary effective systemd sandbox differs from authority"
+        )
+    namespace = _mapping(sandbox.get("mount_namespace"), "typed-canary mount namespace")
+    targets = _mapping(namespace.get("targets"), "typed-canary sandbox mounts")
+    expected_targets = {
+        "typed_root": typed_root.resolve(),
+        "project_root": project_root.resolve(),
+        "home": Path("/home/grayadmin"),
+        "tmp": Path("/tmp"),
+        "var_tmp": Path("/var/tmp"),
+        "dev_shm": Path("/dev/shm"),
+        "cgroup": Path("/sys/fs/cgroup"),
+    }
+    if (
+        namespace.get("schema_version") != "fidb-bsim-typed-canary-mount-sandbox/v1"
+        or namespace.get("status") != "pass"
+        or namespace.get("only_typed_root_writable_below_project") is not True
+        or set(targets) != set(expected_targets)
+    ):
+        raise C10PreflightError("typed-canary mount namespace evidence is invalid")
+    for name, expected_target in expected_targets.items():
+        target = _mapping(targets.get(name), f"typed-canary {name} mount")
+        if (
+            target.get("path") != str(expected_target.resolve())
+            or not isinstance(target.get("mount_id"), str)
+            or not target.get("mount_id")
+            or not isinstance(target.get("options"), list)
+            or not isinstance(target.get("filesystem"), str)
+            or not isinstance(target.get("source"), str)
+            or target.get("writable") is not (name == "typed_root")
+            or (
+                name == "typed_root"
+                and target.get("mount_point") != str(typed_root.resolve())
+            )
+        ):
+            raise C10PreflightError(
+                f"typed-canary {name} mount evidence differs from isolation"
+            )
+    return document
+
+
+def _expected_worker_code_identity(
+    project_root: Path, plan: Mapping[str, Any]
+) -> dict[str, dict[str, object]]:
+    execution = _mapping(plan.get("execution"), "plan execution")
+    keys = (
+        "coordinator_module",
+        "coordinator_config_module",
+        "plan_request_module",
+        "bsim_queue_module",
+        "bsim_queue_cli_module",
+        "bsim_admission_module",
+        "bsim_preflight_module",
+        "evidence_module",
+        "capture_contract_module",
+        "collision_index_module",
+        "hardware_worker_module",
+        "isolated_cli_launcher",
+        "worker_service_template",
+        "typed_canary_service_template",
+        "capture_support_driver",
+        "capture_verifier",
+        "runtime_module",
+        "queue_service_module",
+        "operations_policy_module",
+        "pipeline_module",
+        "validation_analysis_module",
+    )
+    identities: dict[str, dict[str, object]] = {}
+    for key in keys:
+        spelling = execution.get(key)
+        if not isinstance(spelling, str) or not spelling:
+            raise C10PreflightError(f"plan execution.{key} has no path")
+        path = _inside(project_root, spelling, f"execution.{key}")
+        _regular_file(path, f"execution.{key}")
+        digest = _digest(execution.get(f"{key}_sha256"), f"execution.{key}_sha256")
+        if sha256_file(path) != digest:
+            raise C10PreflightError(f"execution.{key} changed")
+        identities[key] = _file_reference(path, project_root)
+    return identities
+
+
+def _validate_typed_cell_seal(
+    *,
+    project_root: Path,
+    typed_root: Path,
+    descriptor: Mapping[str, Any],
+    plan: Mapping[str, Any],
+    plan_path: Path,
+    manifest_path: Path,
+    queue_path: Path,
+    admission_path: Path,
+    allocation_path: Path,
+    allocation_generation_path: Path,
+    runtime_path: Path,
+    seal_path: Path,
+    job: Mapping[str, Any],
+) -> dict[str, Any]:
+    seal = _load_json(seal_path, "typed-canary cell seal")
+    if set(seal) != {
+        "schema_version",
+        "status",
+        "created_at",
+        "job",
+        "authority",
+        "capture",
+        "publication",
+        "outputs",
+        "relationships",
+    } or (
+        seal.get("schema_version") != "fidb-bsim-cell-seal/v1"
+        or seal.get("status") != "pass"
+    ):
+        raise C10PreflightError("typed-canary cell seal is not an exact pass")
+    seal_job = _mapping(seal.get("job"), "typed-canary cell-seal job")
+    if (
+        seal_job.get("job_id") != job.get("job_id")
+        or seal_job.get("batch_id") != "typed-canary-sqlite"
+        or seal_job.get("base_cell") != descriptor.get("source_cell_id")
+        or seal_job.get("attempt_number") != 1
+        or seal_job.get("lease_generation") != job.get("lease_generation")
+        or seal_job.get("plan_digest") != job.get("plan_digest")
+    ):
+        raise C10PreflightError("typed-canary cell seal differs from coordinator job")
+    authority = _mapping(seal.get("authority"), "typed-canary cell-seal authority")
+    for name, expected in (
+        ("queue", queue_path),
+        ("materialized_manifest", manifest_path),
+        ("generated_plan", plan_path),
+        ("library_admission", admission_path),
+        ("allocation_generation", allocation_generation_path),
+    ):
+        _typed_reference(
+            project_root,
+            authority.get(name),
+            f"typed-canary cell-seal {name}",
+            expected=expected,
+        )
+    allocation_reference = _mapping(
+        authority.get("worker_allocation"),
+        "typed-canary cell-seal worker allocation",
+    )
+    allocation_identity = _file_reference(allocation_path, project_root)
+    if (
+        any(
+            allocation_reference.get(key) != value
+            for key, value in allocation_identity.items()
+        )
+        or allocation_reference.get("worker_ordinal") != 1
+        or allocation_reference.get("chunk_id") != descriptor.get("chunk_id")
+        or allocation_reference.get("library_id") != descriptor.get("library_id")
+        or allocation_reference.get("workload_stratum_id")
+        != descriptor.get("workload_stratum_id")
+    ):
+        raise C10PreflightError(
+            "typed-canary cell seal does not bind the worker allocation"
+        )
+    if authority.get("worker_execution_code") != _expected_worker_code_identity(
+        project_root, plan
+    ):
+        raise C10PreflightError(
+            "typed-canary cell seal does not bind the current worker code"
+        )
+    source_seal = _typed_reference(
+        project_root,
+        authority.get("source_cell_seal"),
+        "typed-canary source cell seal",
+    )
+    del source_seal
+
+    publication_root = (typed_root / "publication").resolve()
+    final = seal_path.parent.resolve()
+    try:
+        final.relative_to(publication_root)
+    except ValueError as error:
+        raise C10PreflightError(
+            "typed-canary publication escapes its isolated root"
+        ) from error
+    outputs = _mapping(seal.get("outputs"), "typed-canary cell-seal outputs")
+    required_outputs = {
+        "bundle",
+        "provenance_receipt",
+        "capture_result",
+        "content_manifest",
+        "semantic_summary",
+        "vector_index",
+        "reconciliation",
+        "program_mapping",
+        "fresh_import_receipt",
+        "program_inventory",
+        "sealed_object_inventory",
+        "staged_object_inventory",
+        "logs_manifest",
+        "independent_verification",
+        "vector_corpus_admission",
+        "catalogue_entry",
+    }
+    if set(outputs) != required_outputs:
+        raise C10PreflightError("typed-canary cell seal is relationship-incomplete")
+    output_paths = {
+        name: _typed_reference(
+            project_root,
+            reference,
+            f"typed-canary published {name}",
+            within=final,
+        )
+        for name, reference in outputs.items()
+    }
+    publication = _mapping(
+        seal.get("publication"), "typed-canary cell-seal publication"
+    )
+    if (
+        publication.get("state") != "atomically-published"
+        or publication.get("method") != "same-filesystem-directory-rename"
+        or publication.get("final_directory")
+        != final.relative_to(project_root).as_posix()
+        or publication.get("outputs_sha256") != canonical_sha256(outputs)
+        or publication.get("capture_attempt_work") != "retained"
+        or publication.get("capture_work_pruned") is not False
+    ):
+        raise C10PreflightError("typed-canary publication evidence is invalid")
+
+    capture = _mapping(seal.get("capture"), "typed-canary cell-seal capture")
+    capture_output = _inside(
+        project_root, str(capture.get("output")), "typed-canary capture output"
+    )
+    try:
+        capture_output.relative_to(typed_root)
+    except ValueError as error:
+        raise C10PreflightError(
+            "typed-canary capture output escapes its isolated root"
+        ) from error
+    capture_result_path = capture_output / "capture-result.json"
+    _regular_file(capture_result_path, "typed-canary retained capture result")
+    capture_result = _load_json(
+        capture_result_path, "typed-canary retained capture result"
+    )
+    capture_source = _mapping(
+        capture_result.get("source_cell"), "typed-canary capture source"
+    )
+    normalized = _mapping(
+        capture_result.get("normalized"), "typed-canary normalized capture"
+    )
+    h2 = _mapping(capture_result.get("h2_round_trip"), "typed-canary H2 result")
+    if (
+        capture.get("method") != "fresh-sealed-object-import/v1"
+        or capture.get("source_cell_id") != descriptor.get("source_cell_id")
+        or capture.get("exact_identity") != descriptor.get("exact_identity")
+        or capture.get("capture_result_sha256") != sha256_file(capture_result_path)
+        or capture_result.get("schema_version") != "fidb-bsim-project-capture-result/v1"
+        or capture_result.get("capture_method") != "fresh-sealed-object-import/v1"
+        or capture_result.get("status") != "pass"
+        or capture_source.get("source_cell_id") != descriptor.get("source_cell_id")
+        or capture_source.get("exact_identity") != descriptor.get("exact_identity")
+        or normalized.get("program_count") != descriptor.get("expected_programs")
+        or normalized.get("vector_hash_collision_count") != 0
+        or h2.get("status") != "pass"
+    ):
+        raise C10PreflightError("typed-canary retained capture is not an exact pass")
+    if sha256_file(output_paths["capture_result"]) != sha256_file(capture_result_path):
+        raise C10PreflightError(
+            "typed-canary published capture result differs from retained capture"
+        )
+
+    verification = _load_json(
+        output_paths["independent_verification"],
+        "typed-canary independent verification",
+    )
+    relationships = _mapping(
+        seal.get("relationships"), "typed-canary cell-seal relationships"
+    )
+    if (
+        verification.get("schema_version")
+        != "fidb-bsim-independent-capture-verification/v1"
+        or verification.get("status") != "pass"
+        or verification.get("program_count") != descriptor.get("expected_programs")
+        or verification.get("vector_hash_collision_count") != 0
+        or relationships.get("independent_verification_sha256")
+        != canonical_sha256(verification)
+        or relationships.get("program_count") != descriptor.get("expected_programs")
+        or relationships.get("vector_hash_collision_count") != 0
+        or relationships.get("h2_round_trip_status") != "pass"
+        or relationships.get("h2_round_trip_sha256") != canonical_sha256(h2)
+    ):
+        raise C10PreflightError(
+            "typed-canary independent verification relationships are invalid"
+        )
+    job_result = _mapping(job.get("result"), "typed-canary coordinator result")
+    if (
+        job_result.get("schema_version") != "fidb-bsim-coordinator-job-result/v1"
+        or job_result.get("status") != "pass"
+        or job_result.get("cell_seal") != _file_reference(seal_path, project_root)
+        or job_result.get("worker_allocation_sha256") != sha256_file(allocation_path)
+        or job_result.get("worker_runtime_evidence")
+        != _file_reference(runtime_path, project_root)
+        or job_result.get("independent_verification")
+        != dict(outputs["independent_verification"])
+        or job_result.get("content_sha256") != verification.get("content_sha256")
+        or job_result.get("semantic_sha256") != verification.get("semantic_sha256")
+    ):
+        raise C10PreflightError(
+            "typed-canary coordinator result differs from published evidence"
+        )
+    return seal
+
+
+def verify_typed_canary(
+    project_root: Path,
+    plan: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    plan_path: Path,
+    manifest_path: Path,
+) -> dict[str, Any]:
+    """Revalidate the isolated typed coordinator canary without mutating it."""
+
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    typed_root = _runtime_path(
+        project_root, outputs.get("typed_canary_root"), "typed-canary root"
+    )
+    result_path = typed_root / "typed-canary-result.json"
+    state_path = typed_root / "coordinator.sqlite3"
+    queue_path = _inside(
+        project_root,
+        str(outputs.get("typed_canary_queue_authority")),
+        "typed-canary queue",
+    )
+    for path, label in (
+        (result_path, "typed-canary result"),
+        (state_path, "typed-canary coordinator"),
+        (queue_path, "typed-canary queue"),
+    ):
+        _regular_file(path, label)
+    descriptor = dict(_mapping(manifest.get("typed_canary"), "typed canary"))
+    expected_descriptor = dict(
+        _mapping(plan.get("typed_canary"), "plan typed canary")
+    ) | {
+        "schema_version": "fidb-bsim-c10-typed-canary/v1",
+        "source_cell_id": descriptor.get("source_cell_id"),
+        "exact_identity": descriptor.get("exact_identity"),
+        "sealed_object_inventory_sha256": descriptor.get(
+            "sealed_object_inventory_sha256"
+        ),
+        "chunk_sha256": descriptor.get("chunk_sha256"),
+        "production_admission_effect": "none",
+    }
+    if (
+        descriptor != expected_descriptor
+        or not isinstance(descriptor.get("source_cell_id"), str)
+        or not descriptor.get("source_cell_id")
+        or not isinstance(descriptor.get("exact_identity"), dict)
+        or _HEX64.fullmatch(str(descriptor.get("sealed_object_inventory_sha256")))
+        is None
+        or _HEX64.fullmatch(str(descriptor.get("chunk_sha256"))) is None
+    ):
+        raise C10PreflightError("typed-canary descriptor differs from generated plan")
+    config, resolved = _typed_queue_authority(
+        project_root, plan, manifest, manifest_path, queue_path
+    )
+    resolved_cell = _mapping(
+        _list(resolved.get("cells"), "typed-canary resolved cells")[0],
+        "typed-canary resolved cell",
+    )
+    resolved_bsim = _mapping(
+        resolved_cell.get("bsim"),
+        "typed-canary resolved BSim cell",
+    )
+    if (
+        resolved_cell.get("id") != descriptor.get("source_cell_id")
+        or resolved_bsim.get("source_cell_id") != descriptor.get("source_cell_id")
+        or resolved_bsim.get("exact_identity") != descriptor.get("exact_identity")
+        or _mapping(
+            resolved_bsim.get("sealed_object_inventory"),
+            "typed-canary resolved object inventory",
+        ).get("inventory_sha256")
+        != descriptor.get("sealed_object_inventory_sha256")
+    ):
+        raise C10PreflightError("typed-canary queue resolves a different source cell")
+    result = _load_json(result_path, "typed-canary result")
+    core = {key: value for key, value in result.items() if key != "result_id"}
+    if (
+        result.get("schema_version") != "fidb-bsim-c10-typed-canary-result/v1"
+        or result.get("status") != "pass"
+        or result.get("typed_canary") != descriptor
+        or result.get("production_admission_effect") != "none"
+        or result.get("counts_toward_stratum_qualification") is not False
+        or result.get("result_id")
+        != canonical_sha256(
+            {"domain": "fidb-bsim-c10-typed-canary-result-v1", "result": core}
+        )
+    ):
+        raise C10PreflightError("typed-canary result is not an exact pass")
+    production_invariant = _mapping(
+        result.get("production_state_invariant"),
+        "typed-canary production-state invariant",
+    )
+    expected_absence = {
+        "schema_version": "fidb-bsim-typed-canary-production-absence/v1",
+        "status": "absent",
+        "coordinator_state": str(outputs.get("coordinator_database")),
+        "production_root": str(outputs.get("production_root")),
+    }
+    if (
+        production_invariant.get("before") != expected_absence
+        or production_invariant.get("after") != expected_absence
+    ):
+        raise C10PreflightError(
+            "typed-canary result does not prove production stayed absent"
+        )
+
+    _typed_reference(
+        project_root, result.get("plan"), "typed-canary plan", expected=plan_path
+    )
+    _typed_reference(
+        project_root,
+        result.get("manifest"),
+        "typed-canary manifest",
+        expected=manifest_path,
+    )
+    _typed_reference(
+        project_root,
+        result.get("queue"),
+        "typed-canary queue",
+        expected=queue_path,
+    )
+    retained: dict[str, Path] = {}
+    for name in (
+        "admission",
+        "worker_allocation",
+        "allocation_generation",
+        "worker_runtime_evidence",
+        "cell_seal",
+    ):
+        retained[name] = _typed_reference(
+            project_root,
+            result.get(name),
+            f"typed-canary {name}",
+            within=typed_root,
+        )
+    if (
+        result.get("coordinator_state")
+        != state_path.relative_to(project_root).as_posix()
+    ):
+        raise C10PreflightError("typed-canary result binds a different coordinator")
+    status, sqlite_files = _stable_sqlite_status(
+        state_path, _typed_status_from_connection, "typed-canary coordinator"
+    )
+    counts = _mapping(status.get("counts"), "typed-canary counts")
+    job = _mapping(status.get("job"), "typed-canary coordinator job")
+    attempt = _mapping(job.get("attempt"), "typed-canary coordinator attempt")
+    queue_preview = _list(
+        resolved.get("queue_preview"), "typed-canary resolved queue preview"
+    )
+    if (
+        status.get("armed") is not True
+        or status.get("paused") is not False
+        or status.get("sync_generation") != 1
+        or Path(str(status.get("config_path"))).resolve() != queue_path
+        or status.get("config_sha256") != sha256_file(queue_path)
+        or any(
+            status.get(name) is not None
+            for name in (
+                "active_batch_id",
+                "active_admission_id",
+                "lookahead_batch_id",
+                "lookahead_admission_id",
+            )
+        )
+        or counts.get("complete") != 1
+        or any(
+            counts.get(name) != 0
+            for name in ("blocked", "queued", "leased", "running", "failed")
+        )
+        or job.get("batch_id") != "typed-canary-sqlite"
+        or job.get("base_cell") != descriptor.get("source_cell_id")
+        or job.get("state") != "complete"
+        or job.get("attempt_count") != 1
+        or job.get("lease_generation") != 1
+        or job.get("plan_digest") != resolved.get("plan_digest")
+        or job.get("queue_row") != queue_preview[0]
+        or job.get("error") is not None
+        or job.get("failure_class") is not None
+        or attempt.get("attempt_number") != 1
+        or attempt.get("lease_generation") != 1
+        or attempt.get("worker_id") != "typed-canary-v12"
+        or attempt.get("state") != "complete"
+        or not isinstance(attempt.get("started_at"), str)
+        or not attempt.get("started_at")
+        or not isinstance(attempt.get("ended_at"), str)
+        or not attempt.get("ended_at")
+        or attempt.get("error") is not None
+    ):
+        raise C10PreflightError("typed-canary coordinator is not one drained pass")
+
+    try:
+        admission = validate_typed_canary_admission(
+            root=project_root,
+            receipt_path=retained["admission"],
+            state=state_path,
+            queue=queue_path,
+            plan=plan_path,
+            manifest=manifest_path,
+            config=config,
+            descriptor=descriptor,
+            status=status,
+        )
+    except BSimAdmissionError as error:
+        raise C10PreflightError("typed-canary admission is invalid") from error
+    admission_id = admission.get("admission_id")
+    if status.get("arm_authority_id") != admission_id:
+        raise C10PreflightError(
+            "typed-canary coordinator does not bind its exact admission"
+        )
+
+    allocation = _load_json(
+        retained["worker_allocation"], "typed-canary worker allocation"
+    )
+    try:
+        allocation_created = datetime.fromisoformat(str(allocation.get("created_at")))
+    except ValueError as error:
+        raise C10PreflightError(
+            "typed-canary worker allocation has an invalid timestamp"
+        ) from error
+    if allocation_created.tzinfo is None or allocation_created.utcoffset() is None:
+        raise C10PreflightError(
+            "typed-canary worker allocation timestamp is not timezone-aware"
+        )
+    try:
+        validated_allocation = validate_resolution_receipt(
+            project_root=project_root,
+            receipt=allocation,
+            plan_path=plan_path,
+            manifest_path=manifest_path,
+            chunk_id=str(descriptor["chunk_id"]),
+            qualification_path=None,
+            now=allocation_created,
+        )
+    except (TypeError, ValueError) as error:
+        raise C10PreflightError(
+            "typed-canary worker allocation does not reproduce"
+        ) from error
+    allocation_chunk = _mapping(
+        validated_allocation.get("chunk"), "typed-canary allocation chunk"
+    )
+    allocation_id = canonical_sha256(
+        {
+            "domain": "fidb-bsim-c10-typed-canary-worker-allocation-v1",
+            "receipt": allocation,
+        }
+    )
+    expected_allocation_path = typed_root / "allocations" / f"{allocation_id}.json"
+    if (
+        retained["worker_allocation"].resolve() != expected_allocation_path.resolve()
+        or validated_allocation.get("resolved_workers") != 1
+        or allocation_chunk.get("kind") != "canary"
+        or allocation_chunk.get("chunk_id") != descriptor.get("chunk_id")
+        or allocation_chunk.get("source_cell_ids") != [descriptor.get("source_cell_id")]
+        or allocation_chunk.get("cell_count") != 1
+    ):
+        raise C10PreflightError(
+            "typed-canary worker allocation differs from the one-cell authority"
+        )
+
+    _validate_typed_allocation_generation(
+        project_root=project_root,
+        typed_root=typed_root,
+        path=retained["allocation_generation"],
+        admission=admission,
+        queue_path=queue_path,
+        plan_path=plan_path,
+        manifest_path=manifest_path,
+    )
+    _validate_typed_runtime_evidence(
+        project_root=project_root,
+        typed_root=typed_root,
+        path=retained["worker_runtime_evidence"],
+        descriptor=descriptor,
+        plan=plan,
+    )
+    _validate_typed_cell_seal(
+        project_root=project_root,
+        typed_root=typed_root,
+        descriptor=descriptor,
+        plan=plan,
+        plan_path=plan_path,
+        manifest_path=manifest_path,
+        queue_path=queue_path,
+        admission_path=retained["admission"],
+        allocation_path=retained["worker_allocation"],
+        allocation_generation_path=retained["allocation_generation"],
+        runtime_path=retained["worker_runtime_evidence"],
+        seal_path=retained["cell_seal"],
+        job=job,
+    )
+    recorded_status = _mapping(result.get("queue_status"), "typed-canary result status")
+    recorded_counts = _mapping(
+        recorded_status.get("counts"), "typed-canary result counts"
+    )
+    recorded_block = _mapping(
+        result.get("execution_block"), "typed-canary result execution block"
+    )
+    if (
+        recorded_status.get("sync_generation") != 1
+        or recorded_status.get("armed") is not True
+        or recorded_status.get("paused") is not False
+        or recorded_status.get("config_sha256") != sha256_file(queue_path)
+        or recorded_status.get("arm_authority_id") != admission_id
+        or recorded_counts.get("complete") != 1
+        or recorded_block.get("active") is not False
+    ):
+        raise C10PreflightError("typed-canary result status is not one drained pass")
+    return {
+        "result": _file_reference(result_path, project_root),
+        "coordinator": state_path.relative_to(project_root).as_posix(),
+        "sqlite_files": sqlite_files,
+        "status": status,
+        "admission": _file_reference(retained["admission"], project_root),
+        "worker_allocation": _file_reference(
+            retained["worker_allocation"], project_root
+        ),
+        "allocation_generation": _file_reference(
+            retained["allocation_generation"], project_root
+        ),
+        "worker_runtime_evidence": _file_reference(
+            retained["worker_runtime_evidence"], project_root
+        ),
+        "cell_seal": _file_reference(retained["cell_seal"], project_root),
+        "production_admission_effect": "none",
+        "counts_toward_stratum_qualification": False,
     }
 
 
@@ -1345,6 +2563,12 @@ def validate_preflight_receipt(
     ):
         raise C10PreflightError("preflight receipt is stale or has invalid validity")
 
+    plan = _load_toml(plan_path, "generated C10 plan")
+    required_gates = set(REQUIRED_PREFLIGHT_GATES)
+    required_bindings = set(REQUIRED_PREFLIGHT_BINDINGS)
+    if plan.get("typed_canary") is None:
+        required_gates.remove("typed-coordinator-canary-pass")
+        required_bindings.remove("typed_canary")
     checks = _list(receipt.get("checks"), "preflight checks")
     gate_states: dict[str, str] = {}
     for raw in checks:
@@ -1358,12 +2582,11 @@ def validate_preflight_receipt(
         if not isinstance(state, str):
             raise C10PreflightError("preflight check state is invalid")
         gate_states[gate] = state
-    if set(gate_states) != REQUIRED_PREFLIGHT_GATES or any(
+    if set(gate_states) != required_gates or any(
         state != "pass" for state in gate_states.values()
     ):
         raise C10PreflightError("preflight did not pass every mandatory gate")
 
-    plan = _load_toml(plan_path, "generated C10 plan")
     manifest = _load_json(manifest_path, "materialized C10 manifest")
     intent = _generation_intent(root, plan)
     if plan_path.read_text(encoding="utf-8") != _recompute_plan(root, intent, plan):
@@ -1374,7 +2597,7 @@ def validate_preflight_receipt(
         raise C10PreflightError("materialized C10 manifest no longer reproduces")
     _plan_contract(plan)
     bindings = _mapping(receipt.get("bindings"), "preflight bindings")
-    if set(bindings) != REQUIRED_PREFLIGHT_BINDINGS:
+    if set(bindings) != required_bindings:
         raise C10PreflightError("preflight binding set is incomplete or broadened")
     dispatch = _mapping(plan.get("dispatch"), "plan dispatch")
     dispatch_path = _resolve_pin(root, dispatch.get("path"), "workload dispatch")
@@ -1401,6 +2624,10 @@ def validate_preflight_receipt(
         "historical_c53_ledger": verify_historical_ledger(root, c53_ledger, plan),
         "fid_queue": verify_fid_queue(root, fid_ledger, plan),
     }
+    if plan.get("typed_canary") is not None:
+        live_bindings["typed_canary"] = verify_typed_canary(
+            root, plan, manifest, plan_path, manifest_path
+        )
     for name, expected in live_bindings.items():
         if bindings.get(name) != expected:
             raise C10PreflightError(f"preflight {name} binding changed")
@@ -1560,6 +2787,13 @@ def run_preflight(
         bindings["source_cache"] = gate(
             "source-cache-10-of-10", lambda: verify_source_cache(root, plan)
         )
+        if plan.get("typed_canary") is not None:
+            bindings["typed_canary"] = gate(
+                "typed-coordinator-canary-pass",
+                lambda: verify_typed_canary(
+                    root, plan, manifest, plan_path, manifest_path
+                ),
+            )
         bindings["c10_ledger"] = gate(
             "c10-ledger-post-canary-state",
             lambda: verify_c10_ledger(

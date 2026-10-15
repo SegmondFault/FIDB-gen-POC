@@ -10,19 +10,29 @@ from __future__ import annotations
 
 import argparse
 from datetime import UTC, datetime
+import importlib.util
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
 import sys
 import tomllib
-from typing import Any
+from typing import Any, Callable
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
-if str(PROJECT_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT / "src"))
+BOOTSTRAP_SITE_PACKAGES = (
+    PROJECT_ROOT
+    / ".venv"
+    / "lib"
+    / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    / "site-packages"
+)
+for bootstrap_path in (
+    PROJECT_ROOT / "src",
+    BOOTSTRAP_SITE_PACKAGES,
+):
+    if str(bootstrap_path) not in sys.path:
+        sys.path.append(str(bootstrap_path))
 
 from fidb_poc.bsim_evidence import (  # noqa: E402
     BSimEvidenceError,
@@ -49,15 +59,37 @@ from fidb_poc.bsim_sealed_objects import (  # noqa: E402
     stage_sealed_objects,
 )
 from fidb_poc.pipeline import find_ghidra, ghidra_environment  # noqa: E402
-from scripts.capture_bsim_project import (  # noqa: E402
-    _bind_source_cell,
-    _copy_bundle_content,
-    _h2_round_trip,
-    _retain_inputs,
-    _run_logged,
-    _safe_project_name,
-    _validate_profile,
+from fidb_poc.bsim_runtime import (  # noqa: E402
+    BSimRuntimeError,
+    isolated_python_command,
+    load_worker_runtime_evidence,
+    minimal_capture_environment,
+    sealed_runtime_requested,
+    validate_recorded_execution_environment,
+    validate_sealed_runtime_profile,
 )
+
+
+def _capture_support_module():
+    """Load the exact pinned sibling without importing an unsealed package init."""
+
+    path = PROJECT_ROOT / "scripts/capture_bsim_project.py"
+    spec = importlib.util.spec_from_file_location("_fidb_capture_bsim_project", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"capture support module is unavailable: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_capture_support = _capture_support_module()
+_bind_source_cell = _capture_support._bind_source_cell
+_copy_bundle_content = _capture_support._copy_bundle_content
+_h2_round_trip = _capture_support._h2_round_trip
+_retain_inputs = _capture_support._retain_inputs
+_run_logged = _capture_support._run_logged
+_safe_project_name = _capture_support._safe_project_name
+_validate_profile = _capture_support._validate_profile
 
 RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
@@ -75,6 +107,7 @@ _REQUIRED_CODE_IDENTITY = {
     "pipeline_module": "src/fidb_poc/pipeline.py",
     "validation_analysis_module": "src/fidb_poc/validation_analysis.py",
 }
+_V12_CODE_IDENTITY = {"runtime_module": "src/fidb_poc/bsim_runtime.py"}
 
 
 def _fresh_project_name(value: str) -> str:
@@ -139,7 +172,11 @@ def _validate_code_identity(plan: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(execution, dict):
         raise BSimEvidenceError("fresh capture plan lacks execution code identity")
     result: dict[str, Any] = {}
-    for key, expected_relative in _REQUIRED_CODE_IDENTITY.items():
+    profile = plan.get("profile")
+    required = dict(_REQUIRED_CODE_IDENTITY)
+    if isinstance(profile, dict) and sealed_runtime_requested(profile):
+        required.update(_V12_CODE_IDENTITY)
+    for key, expected_relative in required.items():
         if execution.get(key) != expected_relative:
             raise BSimEvidenceError(f"fresh capture plan selects another {key}")
         expected_sha = execution.get(f"{key}_sha256")
@@ -159,14 +196,38 @@ def _validate_code_identity(plan: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _revalidate_nested_runtime_authority(
+    plan: dict[str, Any],
+    profile: dict[str, Any],
+    sealed_runtime: dict[str, object],
+    expected_code_identity: dict[str, Any],
+) -> None:
+    """Rehash the complete sealed runtime immediately before a Ghidra exec."""
+
+    try:
+        current = validate_sealed_runtime_profile(
+            profile,
+            PROJECT_ROOT,
+            require_current_python=True,
+            require_isolated_python=True,
+        )
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
+    if current != sealed_runtime:
+        raise BSimEvidenceError("sealed runtime changed during capture")
+    if _validate_code_identity(plan) != expected_code_identity:
+        raise BSimEvidenceError("capture code identity changed during capture")
+
+
 def _validate_runtime_manifest_authority(
-    profile: dict[str, Any], runtime_manifest_path: Path
+    profile: dict[str, Any],
+    runtime_manifest_path: Path,
+    *,
+    prefix: str = "ghidra_runtime",
 ) -> dict[str, object]:
-    if profile.get("ghidra_runtime_manifest_state") != (
-        "materialized-and-sha256-verified"
-    ):
-        raise BSimEvidenceError("Ghidra runtime-manifest authority state differs")
-    spelling = profile.get("ghidra_runtime_manifest_object_key")
+    if profile.get(f"{prefix}_manifest_state") != ("materialized-and-sha256-verified"):
+        raise BSimEvidenceError(f"Ghidra {prefix}-manifest authority state differs")
+    spelling = profile.get(f"{prefix}_manifest_object_key")
     if (
         not isinstance(spelling, str)
         or not spelling
@@ -188,13 +249,35 @@ def _validate_runtime_manifest_authority(
             )
     if not candidate.is_file() or candidate.is_symlink():
         raise BSimEvidenceError("Ghidra runtime-manifest object is unavailable")
-    expected_sha256 = profile.get("ghidra_runtime_manifest_sha256")
+    expected_sha256 = profile.get(f"{prefix}_manifest_sha256")
     if (
         sha256_file(candidate) != expected_sha256
         or candidate.read_bytes() != runtime_manifest_path.read_bytes()
     ):
         raise BSimEvidenceError("Ghidra runtime-manifest object differs from the plan")
     return file_identity(candidate)
+
+
+def _worker_runtime_binding(
+    profile: dict[str, Any],
+    path: Path | None,
+    expected_sha256: str | None,
+) -> dict[str, object] | None:
+    required = profile.get("require_worker_cgroup_evidence") is True
+    if (path is None) != (expected_sha256 is None):
+        raise BSimEvidenceError(
+            "worker runtime evidence path and SHA-256 must be supplied together"
+        )
+    if required and path is None:
+        raise BSimEvidenceError("v12 capture requires worker cgroup evidence")
+    if not required and path is not None:
+        raise BSimEvidenceError("capture plan does not request worker cgroup evidence")
+    if path is None or expected_sha256 is None:
+        return None
+    try:
+        return load_worker_runtime_evidence(path, expected_sha256)
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
 
 
 def _validate_fresh_import_receipt(
@@ -361,6 +444,7 @@ def _comparison_from_project(
     timeout_seconds: int,
     profile: dict[str, Any],
     fresh: dict[str, Any],
+    before_run: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     copied_parent = output / "work/comparison-project"
     source, copied = copy_frozen_project(parent, name, copied_parent)
@@ -370,6 +454,8 @@ def _comparison_from_project(
         )
     signatures = output / "work/comparison-signatures"
     signatures.mkdir(parents=True)
+    if before_run is not None:
+        before_run()
     run = _run_logged(
         [
             str(launcher),
@@ -453,14 +539,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expected-object-count", required=True, type=int)
     parser.add_argument("--expected-object-bytes", required=True, type=int)
     parser.add_argument("--project-name", default="fresh_bsim_cell")
-    parser.add_argument(
-        "--java-home", type=Path, default=Path("/usr/lib/jvm/java-21-openjdk")
-    )
-    parser.add_argument(
-        "--java-tool-options",
-        default="-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
-    )
+    parser.add_argument("--java-home", type=Path)
+    parser.add_argument("--java-tool-options")
     parser.add_argument("--vm-arg", action="append", default=[])
+    parser.add_argument("--worker-runtime-evidence", type=Path)
+    parser.add_argument("--expected-worker-runtime-sha256")
     parser.add_argument("--h2-round-trip", action="store_true")
     parser.add_argument(
         "--prune-work-after-pass",
@@ -505,9 +588,40 @@ def main(argv: list[str] | None = None) -> int:
         or arguments.expected_retained_project_tree_sha256
     ):
         raise BSimEvidenceError("retained project comparison arguments are incomplete")
-    java_home = arguments.java_home.expanduser().resolve()
-    if not (java_home / "bin/java").is_file():
-        raise BSimEvidenceError(f"JAVA_HOME lacks bin/java: {java_home}")
+    plan = _load_plan(plan_path)
+    profile = dict(plan["profile"])
+    try:
+        sealed_runtime = validate_sealed_runtime_profile(
+            profile,
+            PROJECT_ROOT,
+            require_current_python=True,
+            require_isolated_python=True,
+        )
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
+    if sealed_runtime is not None:
+        if (
+            arguments.java_home is not None
+            or arguments.java_tool_options is not None
+            or arguments.vm_arg
+        ):
+            raise BSimEvidenceError(
+                "v12 capture rejects operator Java and JVM argument overrides"
+            )
+        java_home = Path(str(profile["java_home"]))
+    else:
+        java_home = (
+            (arguments.java_home or Path("/usr/lib/jvm/java-21-openjdk"))
+            .expanduser()
+            .resolve()
+        )
+        if not (java_home / "bin/java").is_file():
+            raise BSimEvidenceError(f"JAVA_HOME lacks bin/java: {java_home}")
+    worker_runtime = _worker_runtime_binding(
+        profile,
+        arguments.worker_runtime_evidence,
+        arguments.expected_worker_runtime_sha256,
+    )
 
     output.mkdir(parents=True)
     result_path = output / "capture-result.json"
@@ -519,10 +633,14 @@ def main(argv: list[str] | None = None) -> int:
         "plan": file_identity(plan_path),
     }
     try:
-        plan = _load_plan(plan_path)
-        result["code_identity"] = _validate_code_identity(plan)
-        profile = dict(plan["profile"])
+        code_identity = _validate_code_identity(plan)
+        result["code_identity"] = code_identity
         outputs = dict(plan["outputs"])
+        if sealed_runtime is not None:
+            result["execution_environment"] = {
+                "sealed_runtime": sealed_runtime,
+                "worker_runtime": worker_runtime,
+            }
         attempt_root = seal_path.parent.parent.resolve()
         result["source_cell"] = _bind_source_cell(
             plan, seal_path, attempt_root, attempt_root
@@ -552,7 +670,15 @@ def main(argv: list[str] | None = None) -> int:
             "staged_inventory_sha256": staged["inventory_sha256"],
         }
 
-        headless, install_dir = find_ghidra()
+        if sealed_runtime is None:
+            headless, install_dir = find_ghidra()
+        else:
+            install_dir = Path(str(profile["ghidra_execution_root"])).resolve()
+            headless = install_dir / "support/analyzeHeadless"
+            if headless.is_symlink() or not headless.is_file():
+                raise BSimEvidenceError(
+                    "plan-pinned Ghidra headless launcher is unavailable or unsafe"
+                )
         result["profile_validation"] = _validate_profile(plan, headless, install_dir)
         bsim_launcher = Path(str(result["profile_validation"]["bsim_launcher"]))
         expected_launcher = profile.get("bsim_launcher")
@@ -585,23 +711,51 @@ def main(argv: list[str] | None = None) -> int:
         )
         result["runtime_manifest"] = runtime
 
-        environment = ghidra_environment(output / "work/ghidra-user")
-        environment["JAVA_HOME"] = str(java_home)
-        environment["JAVA_TOOL_OPTIONS"] = " ".join(
-            part
-            for part in (
-                arguments.java_tool_options.strip(),
-                f"-Duser.home={(output / 'work/ghidra-user').resolve()}",
+        if sealed_runtime is not None:
+            execution_manifest_path = output / "profile/ghidra-execution.manifest"
+            execution_manifest = materialize_runtime_manifest(
+                Path(str(profile["ghidra_execution_root"])),
+                execution_manifest_path,
             )
-            if part
-        )
-        environment["GHIDRA_BSIM_MAXMEM"] = "4G"
+            if execution_manifest["manifest"]["sha256"] != profile.get(
+                "ghidra_execution_manifest_sha256"
+            ):
+                raise BSimEvidenceError(
+                    "Ghidra execution-root manifest differs from the plan"
+                )
+            execution_manifest["authority_object"] = (
+                _validate_runtime_manifest_authority(
+                    profile,
+                    execution_manifest_path,
+                    prefix="ghidra_execution",
+                )
+            )
+            result["execution_manifest"] = execution_manifest
+
+        if sealed_runtime is None:
+            environment = ghidra_environment(output / "work/ghidra-user")
+            environment["JAVA_HOME"] = str(java_home)
+            java_tool_options = (
+                arguments.java_tool_options
+                or "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+            )
+            environment["JAVA_TOOL_OPTIONS"] = " ".join(
+                part
+                for part in (
+                    java_tool_options.strip(),
+                    f"-Duser.home={(output / 'work/ghidra-user').resolve()}",
+                )
+                if part
+            )
+            environment["GHIDRA_BSIM_MAXMEM"] = "4G"
+        else:
+            environment = minimal_capture_environment(
+                profile, output / "work/ghidra-user"
+            )
 
         project_parent = output / "work/project"
         import_receipt_path = output / "evidence/fresh-import-receipt.json"
-        import_command = [
-            sys.executable,
-            str(Path(__file__).with_name("import_bsim_sealed_objects.py")),
+        import_arguments = [
             str(staged_path),
             str(project_parent),
             project_name,
@@ -613,8 +767,26 @@ def main(argv: list[str] | None = None) -> int:
             "--analysis-policy",
             str(result["source_cell"]["analysis_policy_id"]),
         ]
-        for vm_argument in arguments.vm_arg:
-            import_command.append(f"--vm-arg={vm_argument}")
+        if sealed_runtime is None:
+            import_command = [
+                sys.executable,
+                str(Path(__file__).with_name("import_bsim_sealed_objects.py")),
+                *import_arguments,
+            ]
+            for vm_argument in arguments.vm_arg:
+                import_command.append(f"--vm-arg={vm_argument}")
+        else:
+            import_command = isolated_python_command(
+                sealed_runtime,
+                Path(__file__).with_name("import_bsim_sealed_objects.py"),
+                *import_arguments,
+                "--sealed-runtime",
+                "--python-site-packages",
+                sealed_runtime["python"]["site_packages"],
+            )
+            _revalidate_nested_runtime_authority(
+                plan, profile, sealed_runtime, code_identity
+            )
         import_run = _run_logged(
             import_command,
             environment=environment,
@@ -630,6 +802,17 @@ def main(argv: list[str] | None = None) -> int:
             import_receipt = json.loads(import_receipt_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
             raise BSimEvidenceError("fresh import receipt is unreadable") from error
+        if sealed_runtime is not None:
+            try:
+                validate_recorded_execution_environment(
+                    import_receipt.get("execution_environment"),
+                    profile=profile,
+                    project_root=PROJECT_ROOT,
+                    outer_user_home=output / "work/ghidra-user",
+                    stage_user_home=output / "evidence/fresh-import-ghidra-user",
+                )
+            except BSimRuntimeError as error:
+                raise BSimEvidenceError(str(error)) from error
         result["fresh_import"] = _validate_fresh_import_receipt(
             import_receipt,
             receipt_path=import_receipt_path,
@@ -649,6 +832,10 @@ def main(argv: list[str] | None = None) -> int:
         launcher = Path(str(result["profile_validation"]["bsim_launcher"]))
         signatures = output / "work/signatures"
         signatures.mkdir(parents=True)
+        if sealed_runtime is not None:
+            _revalidate_nested_runtime_authority(
+                plan, profile, sealed_runtime, code_identity
+            )
         generation = _run_logged(
             [
                 str(launcher),
@@ -670,15 +857,31 @@ def main(argv: list[str] | None = None) -> int:
             )
 
         program_inventory_path = output / "evidence/program-inventory.json"
-        inventory_command = [
-            sys.executable,
-            str(Path(__file__).with_name("bsim_program_inventory.py")),
+        inventory_arguments = [
             str(project_parent),
             project_name,
             str(program_inventory_path),
         ]
-        for vm_argument in arguments.vm_arg:
-            inventory_command.append(f"--vm-arg={vm_argument}")
+        if sealed_runtime is None:
+            inventory_command = [
+                sys.executable,
+                str(Path(__file__).with_name("bsim_program_inventory.py")),
+                *inventory_arguments,
+            ]
+            for vm_argument in arguments.vm_arg:
+                inventory_command.append(f"--vm-arg={vm_argument}")
+        else:
+            inventory_command = isolated_python_command(
+                sealed_runtime,
+                Path(__file__).with_name("bsim_program_inventory.py"),
+                *inventory_arguments,
+                "--sealed-runtime",
+                "--python-site-packages",
+                sealed_runtime["python"]["site_packages"],
+            )
+            _revalidate_nested_runtime_authority(
+                plan, profile, sealed_runtime, code_identity
+            )
         inventory_run = _run_logged(
             inventory_command,
             environment=environment,
@@ -691,6 +894,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"Program inventory failed with exit {inventory_run['returncode']}"
             )
         program_inventory = load_program_inventory(program_inventory_path)
+        if sealed_runtime is not None:
+            try:
+                validate_recorded_execution_environment(
+                    program_inventory.get("execution_environment"),
+                    profile=profile,
+                    project_root=PROJECT_ROOT,
+                    outer_user_home=output / "work/ghidra-user",
+                    stage_user_home=output / "evidence/inventory-ghidra-user",
+                )
+            except BSimRuntimeError as error:
+                raise BSimEvidenceError(str(error)) from error
         result["program_inventory"] = file_identity(program_inventory_path)
         mapping = reconcile_fresh_programs(
             inventory,
@@ -754,6 +968,15 @@ def main(argv: list[str] | None = None) -> int:
                 timeout_seconds=arguments.timeout_seconds,
                 profile=profile,
                 fresh=normalized,
+                before_run=(
+                    lambda: (
+                        _revalidate_nested_runtime_authority(
+                            plan, profile, sealed_runtime, code_identity
+                        )
+                        if sealed_runtime is not None
+                        else None
+                    )
+                ),
             )
 
         if not arguments.h2_round_trip:
@@ -768,6 +991,15 @@ def main(argv: list[str] | None = None) -> int:
             environment,
             arguments.timeout_seconds,
             str(profile["configuration_name"]),
+            before_run=(
+                lambda: (
+                    _revalidate_nested_runtime_authority(
+                        plan, profile, sealed_runtime, code_identity
+                    )
+                    if sealed_runtime is not None
+                    else None
+                )
+            ),
         )
         result["input_objects"] = _retain_inputs(
             output / "work/inputs", program_inventory, output / "inputs/sha256"
@@ -780,6 +1012,16 @@ def main(argv: list[str] | None = None) -> int:
             output / "objects/bsim-signatures.tar.zst",
             zstd_level=int(outputs["proposed_zstd_level"]),
             zstd_threads=int(outputs["zstd_threads"]),
+            scratch_root=output / "work/package-tmp",
+            **(
+                {
+                    "zstd_executable": Path(str(profile["zstd_executable"])),
+                    "expected_zstd_sha256": str(profile["zstd_executable_sha256"]),
+                    "expected_zstd_version": str(profile["zstd_version"]),
+                }
+                if sealed_runtime is not None
+                else {}
+            ),
         )
         retained_manifest = output / "evidence/bundle-content-manifest.json"
         shutil.copy2(Path(str(bundle["content_manifest"]["path"])), retained_manifest)
@@ -812,6 +1054,8 @@ def main(argv: list[str] | None = None) -> int:
             "profile_validation": result["profile_validation"],
             "generation": result["generation"],
             "runtime_manifest": result["runtime_manifest"],
+            "execution_manifest": result.get("execution_manifest"),
+            "execution_environment": result.get("execution_environment"),
             "normalized": result["normalized"],
             "vector_index": result["vector_index"],
             "reconciliation": result["reconciliation"],

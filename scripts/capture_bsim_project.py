@@ -20,6 +20,22 @@ import subprocess
 import sys
 import time
 import tomllib
+from typing import Callable
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+BOOTSTRAP_SITE_PACKAGES = (
+    PROJECT_ROOT
+    / ".venv"
+    / "lib"
+    / f"python{sys.version_info.major}.{sys.version_info.minor}"
+    / "site-packages"
+)
+for bootstrap_path in (
+    PROJECT_ROOT / "src",
+    BOOTSTRAP_SITE_PACKAGES,
+):
+    if str(bootstrap_path) not in sys.path:
+        sys.path.append(str(bootstrap_path))
 
 from fidb_poc.bsim_evidence import (
     BSimEvidenceError,
@@ -36,6 +52,13 @@ from fidb_poc.bsim_evidence import (
     sha256_file,
     write_json_atomic,
     write_vector_index,
+)
+from fidb_poc.bsim_runtime import (
+    BSimRuntimeError,
+    isolated_python_command,
+    minimal_capture_environment,
+    validate_recorded_execution_environment,
+    validate_sealed_runtime_profile,
 )
 from fidb_poc.pipeline import find_ghidra, ghidra_environment, ghidra_identity
 
@@ -362,6 +385,32 @@ def _validate_profile(
     }
 
 
+def _validate_manifest_authority(
+    profile: dict[str, object], manifest_path: Path, *, prefix: str
+) -> dict[str, object]:
+    if profile.get(f"{prefix}_manifest_state") != ("materialized-and-sha256-verified"):
+        raise BSimEvidenceError(f"Ghidra {prefix} manifest state differs")
+    spelling = profile.get(f"{prefix}_manifest_object_key")
+    if not isinstance(spelling, str) or not spelling or "\\" in spelling:
+        raise BSimEvidenceError(f"Ghidra {prefix} manifest object key is unsafe")
+    candidate = PROJECT_ROOT / spelling
+    try:
+        candidate.resolve().relative_to(PROJECT_ROOT.resolve())
+    except ValueError as error:
+        raise BSimEvidenceError(
+            f"Ghidra {prefix} manifest object escapes the project"
+        ) from error
+    if candidate.is_symlink() or not candidate.is_file():
+        raise BSimEvidenceError(f"Ghidra {prefix} manifest object is unavailable")
+    expected = profile.get(f"{prefix}_manifest_sha256")
+    if (
+        sha256_file(candidate) != expected
+        or candidate.read_bytes() != manifest_path.read_bytes()
+    ):
+        raise BSimEvidenceError(f"Ghidra {prefix} manifest object differs")
+    return file_identity(candidate)
+
+
 def _run_logged(
     command: list[str],
     *,
@@ -373,7 +422,7 @@ def _run_logged(
     external_termination_grace_seconds: float = EXTERNAL_TERMINATION_GRACE_SECONDS,
     external_kill_reap_seconds: float = EXTERNAL_KILL_REAP_SECONDS,
 ) -> dict[str, object]:
-    """Run one capture stage and clean up its entire process group on timeout."""
+    """Run a stage and clean up its process group on timeout or interruption."""
 
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
@@ -522,6 +571,36 @@ def _run_logged(
                 external_termination_grace_seconds,
                 external_kill_reap_seconds,
             )
+        except BaseException as error:
+            termination_requested = True
+            (
+                output,
+                term_sent,
+                kill_sent,
+                cleanup_confirmed,
+                cleanup_note,
+            ) = terminate_process_group(
+                "",
+                external_termination_grace_seconds,
+                external_kill_reap_seconds,
+            )
+            diagnostic = output
+            if diagnostic and not diagnostic.endswith("\n"):
+                diagnostic += "\n"
+            diagnostic += (
+                f"[capture] interrupted by {type(error).__name__}; "
+                "cleaning active process group\n"
+            )
+            diagnostic += (
+                "[capture] process-group cleanup confirmed\n"
+                if cleanup_confirmed
+                else "[capture] process-group cleanup could not be confirmed\n"
+            )
+            try:
+                log_path.write_text(diagnostic, encoding="utf-8")
+            except OSError:
+                pass
+            raise
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
 
@@ -660,6 +739,7 @@ def _h2_round_trip(
     environment: dict[str, str],
     timeout_seconds: int,
     configuration_name: str,
+    before_run: Callable[[], None] | None = None,
 ) -> dict[str, object]:
     database_root = work_root / "database"
     database_root.mkdir(parents=True)
@@ -684,6 +764,8 @@ def _h2_round_trip(
         ],
     ]
     for ordinal, command in enumerate(commands, start=1):
+        if before_run is not None:
+            before_run()
         run = _run_logged(
             command,
             environment=environment,
@@ -711,6 +793,8 @@ def _h2_round_trip(
             "--md5",
             executable_md5,
         ]
+        if before_run is not None:
+            before_run()
         run = _run_logged(
             command,
             environment=environment,
@@ -787,15 +871,8 @@ def main() -> int:
         "--expected-project-tree-sha256",
         help="digest frozen by the materialized successor manifest",
     )
-    parser.add_argument(
-        "--java-home",
-        type=Path,
-        default=Path("/usr/lib/jvm/java-21-openjdk"),
-    )
-    parser.add_argument(
-        "--java-tool-options",
-        default="-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
-    )
+    parser.add_argument("--java-home", type=Path)
+    parser.add_argument("--java-tool-options")
     parser.add_argument("--vm-arg", action="append", default=[])
     parser.add_argument(
         "--h2-round-trip",
@@ -819,9 +896,36 @@ def main() -> int:
         raise BSimEvidenceError(f"capture output already exists: {output}")
     if arguments.timeout_seconds <= 0:
         raise BSimEvidenceError("--timeout-seconds must be positive")
-    java_home = arguments.java_home.expanduser().resolve()
-    if not (java_home / "bin/java").is_file():
-        raise BSimEvidenceError(f"JAVA_HOME lacks bin/java: {java_home}")
+    plan = _load_plan(plan_path)
+    profile = plan["profile"]
+    assert isinstance(profile, dict)
+    try:
+        sealed_runtime = validate_sealed_runtime_profile(
+            profile,
+            PROJECT_ROOT,
+            require_current_python=True,
+            require_isolated_python=True,
+        )
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
+    if sealed_runtime is not None:
+        if (
+            arguments.java_home is not None
+            or arguments.java_tool_options is not None
+            or arguments.vm_arg
+        ):
+            raise BSimEvidenceError(
+                "v12 capture rejects operator Java and JVM argument overrides"
+            )
+        java_home = Path(str(profile["java_home"]))
+    else:
+        java_home = (
+            (arguments.java_home or Path("/usr/lib/jvm/java-21-openjdk"))
+            .expanduser()
+            .resolve()
+        )
+        if not (java_home / "bin/java").is_file():
+            raise BSimEvidenceError(f"JAVA_HOME lacks bin/java: {java_home}")
 
     output.mkdir(parents=True)
     result_path = output / "capture-result.json"
@@ -833,13 +937,21 @@ def main() -> int:
         "source": {"parent": str(source_parent), "project_name": project_name},
     }
     try:
-        plan = _load_plan(plan_path)
-        profile = plan["profile"]
         outputs = plan["outputs"]
+        if sealed_runtime is not None:
+            result["execution_environment"] = {"sealed_runtime": sealed_runtime}
         result["source_cell"] = _bind_source_cell(
             plan, cell_seal_path, source_parent, input_root
         )
-        headless, install_dir = find_ghidra()
+        if sealed_runtime is None:
+            headless, install_dir = find_ghidra()
+        else:
+            install_dir = Path(str(profile["ghidra_execution_root"])).resolve()
+            headless = install_dir / "support/analyzeHeadless"
+            if headless.is_symlink() or not headless.is_file():
+                raise BSimEvidenceError(
+                    "plan-pinned Ghidra headless launcher is unavailable or unsafe"
+                )
         result["profile_validation"] = _validate_profile(plan, headless, install_dir)
 
         copied_parent = output / "work" / "project"
@@ -870,17 +982,45 @@ def main() -> int:
             raise BSimEvidenceError("Ghidra runtime manifest differs from the plan")
         result["runtime_manifest"] = runtime
 
-        environment = ghidra_environment(output / "work" / "ghidra-user")
-        environment["JAVA_HOME"] = str(java_home)
-        environment["JAVA_TOOL_OPTIONS"] = " ".join(
-            part
-            for part in (
-                arguments.java_tool_options.strip(),
-                f"-Duser.home={(output / 'work' / 'ghidra-user').resolve()}",
+        if sealed_runtime is not None:
+            execution_manifest_path = output / "profile/ghidra-execution.manifest"
+            execution_manifest = materialize_runtime_manifest(
+                Path(str(profile["ghidra_execution_root"])),
+                execution_manifest_path,
             )
-            if part
-        )
-        environment["GHIDRA_BSIM_MAXMEM"] = "4G"
+            if execution_manifest["manifest"]["sha256"] != profile.get(
+                "ghidra_execution_manifest_sha256"
+            ):
+                raise BSimEvidenceError(
+                    "Ghidra execution-root manifest differs from the plan"
+                )
+            execution_manifest["authority_object"] = _validate_manifest_authority(
+                profile,
+                execution_manifest_path,
+                prefix="ghidra_execution",
+            )
+            result["execution_manifest"] = execution_manifest
+
+        if sealed_runtime is None:
+            environment = ghidra_environment(output / "work" / "ghidra-user")
+            environment["JAVA_HOME"] = str(java_home)
+            java_tool_options = (
+                arguments.java_tool_options
+                or "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+            )
+            environment["JAVA_TOOL_OPTIONS"] = " ".join(
+                part
+                for part in (
+                    java_tool_options.strip(),
+                    f"-Duser.home={(output / 'work' / 'ghidra-user').resolve()}",
+                )
+                if part
+            )
+            environment["GHIDRA_BSIM_MAXMEM"] = "4G"
+        else:
+            environment = minimal_capture_environment(
+                profile, output / "work/ghidra-user"
+            )
 
         signature_directory = output / "work" / "signatures"
         signature_directory.mkdir(parents=True)
@@ -907,15 +1047,28 @@ def main() -> int:
             )
 
         inventory_path = output / "evidence" / "program-inventory.json"
-        inventory_command = [
-            sys.executable,
-            str(Path(__file__).with_name("bsim_program_inventory.py")),
+        inventory_arguments = [
             str(copied_parent),
             project_name,
             str(inventory_path),
         ]
-        for vm_argument in arguments.vm_arg:
-            inventory_command.append(f"--vm-arg={vm_argument}")
+        if sealed_runtime is None:
+            inventory_command = [
+                sys.executable,
+                str(Path(__file__).with_name("bsim_program_inventory.py")),
+                *inventory_arguments,
+            ]
+            for vm_argument in arguments.vm_arg:
+                inventory_command.append(f"--vm-arg={vm_argument}")
+        else:
+            inventory_command = isolated_python_command(
+                sealed_runtime,
+                Path(__file__).with_name("bsim_program_inventory.py"),
+                *inventory_arguments,
+                "--sealed-runtime",
+                "--python-site-packages",
+                sealed_runtime["python"]["site_packages"],
+            )
         inventory_run = _run_logged(
             inventory_command,
             environment=environment,
@@ -928,6 +1081,17 @@ def main() -> int:
                 f"Program inventory failed with exit {inventory_run['returncode']}"
             )
         inventory = load_program_inventory(inventory_path)
+        if sealed_runtime is not None:
+            try:
+                validate_recorded_execution_environment(
+                    inventory.get("execution_environment"),
+                    profile=profile,
+                    project_root=PROJECT_ROOT,
+                    outer_user_home=output / "work/ghidra-user",
+                    stage_user_home=output / "evidence/inventory-ghidra-user",
+                )
+            except BSimRuntimeError as error:
+                raise BSimEvidenceError(str(error)) from error
 
         normalized = profile_signature_directory(
             signature_directory,
@@ -989,6 +1153,16 @@ def main() -> int:
             output / "objects" / "bsim-signatures.tar.zst",
             zstd_level=int(outputs["proposed_zstd_level"]),
             zstd_threads=int(outputs["zstd_threads"]),
+            scratch_root=output / "work/package-tmp",
+            **(
+                {
+                    "zstd_executable": Path(str(profile["zstd_executable"])),
+                    "expected_zstd_sha256": str(profile["zstd_executable_sha256"]),
+                    "expected_zstd_version": str(profile["zstd_version"]),
+                }
+                if sealed_runtime is not None
+                else {}
+            ),
         )
         retained_content_manifest = output / "evidence" / "bundle-content-manifest.json"
         shutil.copy2(
@@ -1015,6 +1189,8 @@ def main() -> int:
                 "source_project": result["source"],
                 "copied_project": result["copied_project_final"],
                 "runtime_manifest": result["runtime_manifest"],
+                "execution_manifest": result.get("execution_manifest"),
+                "execution_environment": result.get("execution_environment"),
                 "normalized": result["normalized"],
                 "vector_index": result["vector_index"],
                 "reconciliation": result["reconciliation"],

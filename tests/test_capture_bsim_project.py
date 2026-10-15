@@ -215,6 +215,102 @@ class LoggedSubprocessTests(unittest.TestCase):
                     except ProcessLookupError:
                         pass
 
+    def test_keyboard_interrupt_kills_and_reaps_detached_stage_group(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            stage_path = root / "stage.py"
+            stage_path.write_text(
+                "\n".join(
+                    (
+                        "import os, signal, subprocess, sys, time",
+                        "signal.signal(signal.SIGTERM, signal.SIG_IGN)",
+                        "child = subprocess.Popen([",
+                        "    sys.executable, '-c',",
+                        "    'import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)',",
+                        "])",
+                        "with open(sys.argv[1], 'w', encoding='utf-8') as stream:",
+                        "    stream.write(f'{os.getpgrp()} {child.pid}\\n')",
+                        "print('keyboard-interrupt-ready', flush=True)",
+                        "time.sleep(60)",
+                    )
+                ),
+                encoding="utf-8",
+            )
+            harness_path = root / "harness.py"
+            harness_path.write_text(
+                "\n".join(
+                    (
+                        "import os, sys",
+                        "from pathlib import Path",
+                        "sys.path.insert(0, sys.argv[1])",
+                        "from scripts.capture_bsim_project import _run_logged",
+                        "try:",
+                        "    _run_logged(",
+                        "        [sys.executable, sys.argv[2], sys.argv[3]],",
+                        "        environment=dict(os.environ),",
+                        "        log_path=Path(sys.argv[4]),",
+                        "        timeout_seconds=60,",
+                        "        external_termination_grace_seconds=0.1,",
+                        "        external_kill_reap_seconds=1,",
+                        "    )",
+                        "except KeyboardInterrupt:",
+                        "    Path(sys.argv[5]).write_text('caught', encoding='utf-8')",
+                    )
+                ),
+                encoding="utf-8",
+            )
+            identity_path = root / "keyboard-processes.txt"
+            log_path = root / "keyboard.log"
+            caught_path = root / "keyboard-caught"
+            project_root = Path(__file__).resolve().parents[1]
+            harness = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(harness_path),
+                    str(project_root),
+                    str(stage_path),
+                    str(identity_path),
+                    str(log_path),
+                    str(caught_path),
+                ],
+                cwd=project_root,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            process_group_id: int | None = None
+            try:
+                deadline = time.monotonic() + 5
+                while not identity_path.is_file() and time.monotonic() < deadline:
+                    if harness.poll() is not None:
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(identity_path.is_file())
+                process_group_id, descendant_pid = map(
+                    int, identity_path.read_text(encoding="utf-8").split()
+                )
+                harness.send_signal(signal.SIGINT)
+                _, stderr = harness.communicate(timeout=5)
+                self.assertEqual(harness.returncode, 0, stderr)
+                self.assertTrue(caught_path.is_file())
+                self.assertFalse(Path(f"/proc/{descendant_pid}").exists())
+                log = log_path.read_text(encoding="utf-8")
+                self.assertIn("interrupted by KeyboardInterrupt", log)
+                self.assertIn("process-group cleanup confirmed", log)
+            finally:
+                if harness.poll() is None:
+                    harness.kill()
+                harness.communicate(timeout=5)
+                if process_group_id is None and identity_path.is_file():
+                    process_group_id = int(
+                        identity_path.read_text(encoding="utf-8").split()[0]
+                    )
+                if process_group_id is not None:
+                    try:
+                        os.killpg(process_group_id, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
 
 if __name__ == "__main__":
     unittest.main()

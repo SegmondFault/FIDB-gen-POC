@@ -41,6 +41,18 @@ from .bsim_sealed_objects import (
     PROGRAM_MAPPING_SCHEMA,
     STAGED_INVENTORY_SCHEMA,
 )
+from .bsim_runtime import (
+    BSimRuntimeError,
+    GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+    RUNTIME_MANIFEST_ALGORITHM,
+    RUNTIME_MANIFEST_PATH_SPELLING,
+    RUNTIME_MANIFEST_STATE,
+    regular_tree_manifest_payload,
+    resolve_executable,
+    sealed_runtime_requested,
+    validate_recorded_execution_environment,
+    validate_sealed_runtime_profile,
+)
 
 PROVENANCE_SCHEMA = "fidb-bsim-capture-pass-before-cleanup/v1"
 FRESH_CAPTURE_METHOD = "fresh-sealed-object-import/v1"
@@ -68,6 +80,7 @@ _FRESH_CODE_IDENTITY = {
     "pipeline_module": "src/fidb_poc/pipeline.py",
     "validation_analysis_module": "src/fidb_poc/validation_analysis.py",
 }
+_V12_CODE_IDENTITY = {"runtime_module": "src/fidb_poc/bsim_runtime.py"}
 _PROFILE_FILES = {
     "bsim_jar": "bsim_jar_sha256",
     "generic_jar": "generic_jar_sha256",
@@ -230,6 +243,9 @@ def _allowed_external_paths(plan: Mapping[str, Any]) -> set[Path]:
         "configuration_path",
         "weights_path",
         "bsim_launcher",
+        "java_executable",
+        "python_resolved_executable",
+        "zstd_executable",
     ):
         value = profile.get(key)
         if isinstance(value, str) and value:
@@ -391,6 +407,14 @@ def _verify_provenance_receipt(
             "retained_comparison": capture.get("retained_comparison"),
             "logs_manifest": capture.get("logs_manifest"),
         }
+        profile = _mapping(plan.get("profile"), "capture plan profile")
+        if sealed_runtime_requested(profile):
+            fresh_bindings.update(
+                {
+                    "execution_manifest": capture.get("execution_manifest"),
+                    "execution_environment": capture.get("execution_environment"),
+                }
+            )
         for receipt_key, expected in fresh_bindings.items():
             if receipt_key not in provenance or provenance[receipt_key] != expected:
                 raise BSimCaptureVerificationError(
@@ -449,16 +473,43 @@ def _allowed_bundle_file(name: str) -> bool:
 
 
 def _extract_and_hash_bundle(
-    bundle_path: Path, destination: Path
+    bundle_path: Path,
+    destination: Path,
+    *,
+    zstd_executable: Path,
+    expected_zstd_sha256: str | None = None,
 ) -> dict[str, tuple[int, str]]:
+    if expected_zstd_sha256 is not None and (
+        zstd_executable.is_symlink()
+        or not zstd_executable.is_file()
+        or sha256_file(zstd_executable) != expected_zstd_sha256
+    ):
+        raise BSimCaptureVerificationError(
+            "plan-pinned zstd executable changed immediately before decompression"
+        )
     tar_path = destination.parent / "bundle.tar"
     with tar_path.open("xb") as stream:
         completed = subprocess.run(
-            ["zstd", "--quiet", "--decompress", "--stdout", str(bundle_path)],
+            [
+                str(zstd_executable),
+                "--quiet",
+                "--decompress",
+                "--stdout",
+                str(bundle_path),
+            ],
             check=False,
             stdout=stream,
             stderr=subprocess.PIPE,
             text=False,
+            env={
+                "LC_ALL": "C",
+                "LANG": "C",
+                "TZ": "UTC",
+                "TMPDIR": str(destination.parent),
+                "TMP": str(destination.parent),
+                "TEMP": str(destination.parent),
+                "PATH": f"{zstd_executable.parent}:/usr/bin:/bin",
+            },
         )
     if completed.returncode != 0:
         raise BSimCaptureVerificationError("capture bundle could not be decompressed")
@@ -633,22 +684,163 @@ def _runtime_manifest_bytes(root: Path) -> tuple[bytes, int]:
         raise BSimCaptureVerificationError(
             "plan-pinned Ghidra runtime root is unavailable or unsafe"
         )
-    rows: list[tuple[bytes, str]] = []
-    for path in root.rglob("*"):
-        if path.is_symlink():
-            continue
-        if path.is_file():
-            relative = ("./" + path.relative_to(root).as_posix()).encode("utf-8")
-            rows.append((relative, sha256_file(path)))
-    rows.sort(key=lambda row: row[0])
-    if not rows:
-        raise BSimCaptureVerificationError(
-            "plan-pinned Ghidra runtime has no regular files"
+    try:
+        return regular_tree_manifest_payload(
+            root,
+            symlink_policy=GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
         )
-    payload = b"".join(
-        digest.encode("ascii") + b"  " + relative + b"\n" for relative, digest in rows
+    except BSimRuntimeError as error:
+        raise BSimCaptureVerificationError(str(error)) from error
+
+
+def _verify_v12_execution_manifest(
+    *,
+    project_root: Path,
+    output: Path,
+    capture: Mapping[str, Any],
+    profile: Mapping[str, Any],
+) -> None:
+    root_spelling = profile.get("ghidra_execution_root")
+    if not isinstance(root_spelling, str) or not Path(root_spelling).is_absolute():
+        raise BSimCaptureVerificationError(
+            "capture plan lacks an absolute Ghidra execution root"
+        )
+    raw_root = Path(root_spelling)
+    if raw_root.is_symlink() or not raw_root.is_dir():
+        raise BSimCaptureVerificationError(
+            "plan-pinned Ghidra execution root is unavailable or unsafe"
+        )
+    root = raw_root.resolve()
+    wrapper = _mapping(
+        capture.get("execution_manifest"), "capture Ghidra execution manifest"
     )
-    return payload, len(rows)
+    if (
+        profile.get("ghidra_execution_manifest_schema") != RUNTIME_MANIFEST_SCHEMA
+        or profile.get("ghidra_execution_manifest_algorithm")
+        != RUNTIME_MANIFEST_ALGORITHM
+        or profile.get("ghidra_execution_manifest_path_spelling")
+        != RUNTIME_MANIFEST_PATH_SPELLING
+        or profile.get("ghidra_execution_manifest_symlink_policy")
+        != GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY
+        or profile.get("ghidra_execution_manifest_state") != RUNTIME_MANIFEST_STATE
+        or wrapper.get("schema_version") != RUNTIME_MANIFEST_SCHEMA
+        or wrapper.get("root") != root_spelling
+        or wrapper.get("path_spelling") != RUNTIME_MANIFEST_PATH_SPELLING
+        or wrapper.get("symlink_policy") != GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY
+    ):
+        raise BSimCaptureVerificationError(
+            "capture Ghidra execution-manifest contract differs from the plan"
+        )
+    manifest_path = _resolve_file_identity(
+        project_root,
+        wrapper.get("manifest"),
+        "capture Ghidra execution manifest",
+        allowed_external_paths=set(),
+        expected_path=output / "profile/ghidra-execution.manifest",
+    )
+    payload, file_count = _runtime_manifest_bytes(root)
+    expected_sha256 = _lower_hex(
+        profile.get("ghidra_execution_manifest_sha256"),
+        64,
+        "plan Ghidra execution-manifest SHA-256",
+    )
+    manifest_reference = _mapping(
+        wrapper.get("manifest"), "capture Ghidra execution manifest"
+    )
+    if (
+        hashlib.sha256(payload).hexdigest() != expected_sha256
+        or manifest_reference.get("sha256") != expected_sha256
+        or manifest_path.read_bytes() != payload
+        or wrapper.get("files") != file_count
+    ):
+        raise BSimCaptureVerificationError(
+            "Ghidra execution-root manifest differs from the plan"
+        )
+    object_relative = _safe_relative_path(
+        profile.get("ghidra_execution_manifest_object_key"),
+        "plan Ghidra execution-manifest object key",
+    )
+    object_path = _regular_beneath(
+        project_root,
+        object_relative,
+        "plan Ghidra execution-manifest object",
+    )
+    captured_object = _mapping(
+        wrapper.get("authority_object"),
+        "capture Ghidra execution-manifest authority object",
+    )
+    captured_path = _resolve_file_identity(
+        project_root,
+        captured_object,
+        "capture Ghidra execution-manifest authority object",
+        allowed_external_paths=set(),
+        expected_path=object_path,
+    )
+    if (
+        sha256_file(object_path) != expected_sha256
+        or object_path.read_bytes() != payload
+        or captured_object.get("sha256") != expected_sha256
+        or captured_path.read_bytes() != payload
+    ):
+        raise BSimCaptureVerificationError(
+            "Ghidra execution-manifest CAS object differs from the installed tree"
+        )
+
+
+def _verify_v12_runtime_and_worker(
+    *,
+    project_root: Path,
+    output: Path,
+    capture: Mapping[str, Any],
+    plan: Mapping[str, Any],
+) -> None:
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    try:
+        expected_runtime = validate_sealed_runtime_profile(
+            profile,
+            project_root,
+            require_current_python=False,
+            require_isolated_python=False,
+        )
+    except BSimRuntimeError as error:
+        raise BSimCaptureVerificationError(str(error)) from error
+    if expected_runtime is None:
+        return
+    environment = _mapping(
+        capture.get("execution_environment"), "capture execution environment"
+    )
+    if environment.get("sealed_runtime") != expected_runtime:
+        raise BSimCaptureVerificationError(
+            "capture sealed-runtime identity differs from the plan"
+        )
+    _verify_v12_execution_manifest(
+        project_root=project_root,
+        output=output,
+        capture=capture,
+        profile=profile,
+    )
+    worker = environment.get("worker_runtime")
+    if profile.get("require_worker_cgroup_evidence") is True:
+        wrapper = _mapping(worker, "capture worker runtime evidence")
+        evidence_path = _resolve_file_identity(
+            project_root,
+            wrapper.get("file"),
+            "capture worker runtime evidence",
+            allowed_external_paths=set(),
+        )
+        document = _load_json(evidence_path, "capture worker runtime evidence")
+        if (
+            document != wrapper.get("document")
+            or document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
+            or document.get("status") != "pass"
+        ):
+            raise BSimCaptureVerificationError(
+                "capture worker runtime evidence is not a passing bound receipt"
+            )
+    elif worker is not None:
+        raise BSimCaptureVerificationError(
+            "capture records unrequested worker runtime evidence"
+        )
 
 
 def _verify_fresh_profile_and_runtime(
@@ -851,7 +1043,12 @@ def _verify_fresh_profile_and_runtime(
             "capture plan lacks an absolute official BSim launcher path"
         )
     raw_launcher = Path(launcher_spelling)
-    launcher = runtime_root.parent / "support/bsim"
+    launcher_root = (
+        Path(str(profile.get("ghidra_execution_root"))).resolve()
+        if sealed_runtime_requested(profile)
+        else runtime_root.parent
+    )
+    launcher = launcher_root / "support/bsim"
     expected_launcher_sha256 = _lower_hex(
         profile.get("bsim_launcher_sha256"),
         64,
@@ -1239,11 +1436,15 @@ def _verify_fresh_code_identity(
 ) -> None:
     code_identity = _mapping(capture.get("code_identity"), "fresh code identity")
     execution = _mapping(plan.get("execution"), "capture plan execution")
-    if set(code_identity) != set(_FRESH_CODE_IDENTITY):
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    expected_identity = dict(_FRESH_CODE_IDENTITY)
+    if sealed_runtime_requested(profile):
+        expected_identity.update(_V12_CODE_IDENTITY)
+    if set(code_identity) != set(expected_identity):
         raise BSimCaptureVerificationError(
             "fresh capture code identity is incomplete or has unsupported entries"
         )
-    for key, relative in _FRESH_CODE_IDENTITY.items():
+    for key, relative in expected_identity.items():
         reference = _mapping(code_identity.get(key), f"fresh code identity {key}")
         path = _resolve_file_identity(
             project_root,
@@ -1614,6 +1815,7 @@ def _verify_fresh_import(
     staged: Mapping[str, Any],
     staged_rows: list[Mapping[str, Any]],
     staged_path: Path,
+    plan: Mapping[str, Any],
 ) -> list[Mapping[str, Any]]:
     wrapper = _mapping(capture.get("fresh_import"), "fresh import evidence")
     receipt_path = _resolve_file_identity(
@@ -1624,6 +1826,18 @@ def _verify_fresh_import(
         expected_path=output / "evidence/fresh-import-receipt.json",
     )
     receipt = _load_json(receipt_path, "fresh import receipt")
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    if sealed_runtime_requested(profile):
+        try:
+            validate_recorded_execution_environment(
+                receipt.get("execution_environment"),
+                profile=profile,
+                project_root=project_root,
+                outer_user_home=output / "work/ghidra-user",
+                stage_user_home=output / "evidence/fresh-import-ghidra-user",
+            )
+        except BSimRuntimeError as error:
+            raise BSimCaptureVerificationError(str(error)) from error
     source_cell = _mapping(capture.get("source_cell"), "capture source cell")
     expected_header = {
         "schema_version": FRESH_IMPORT_SCHEMA,
@@ -2082,6 +2296,7 @@ def _verify_fresh_capture_chain(
     capture: Mapping[str, Any],
     normalized: Mapping[str, Any],
     reconciliation: Mapping[str, Any],
+    plan: Mapping[str, Any],
 ) -> None:
     sealed, sealed_rows = _verify_sealed_inventory(
         project_root=project_root, output=output, capture=capture
@@ -2101,6 +2316,7 @@ def _verify_fresh_capture_chain(
         staged=staged,
         staged_rows=staged_rows,
         staged_path=staged_path,
+        plan=plan,
     )
     program_inventory_path = _resolve_file_identity(
         project_root,
@@ -2110,6 +2326,18 @@ def _verify_fresh_capture_chain(
         expected_path=output / "evidence/program-inventory.json",
     )
     program_inventory = load_program_inventory(program_inventory_path)
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    if sealed_runtime_requested(profile):
+        try:
+            validate_recorded_execution_environment(
+                program_inventory.get("execution_environment"),
+                profile=profile,
+                project_root=project_root,
+                outer_user_home=output / "work/ghidra-user",
+                stage_user_home=output / "evidence/inventory-ghidra-user",
+            )
+        except BSimRuntimeError as error:
+            raise BSimCaptureVerificationError(str(error)) from error
     _verify_fresh_program_mapping(
         project_root=project_root,
         output=output,
@@ -2129,8 +2357,36 @@ def _verify_bundle_semantics(
     output: Path,
     capture: Mapping[str, Any],
     plan: Mapping[str, Any],
+    scratch_root: Path | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     bundle = _mapping(capture.get("bundle"), "capture bundle")
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    if sealed_runtime_requested(profile):
+        zstd_executable = Path(str(profile.get("zstd_executable", "")))
+        expected_zstd_sha256 = _lower_hex(
+            profile.get("zstd_executable_sha256"),
+            64,
+            "plan zstd executable SHA-256",
+        )
+        recorded_zstd = _mapping(bundle.get("zstd"), "capture bundle zstd identity")
+        expected_zstd = {
+            "path": str(zstd_executable),
+            "bytes": (
+                zstd_executable.stat().st_size if zstd_executable.is_file() else -1
+            ),
+            "sha256": expected_zstd_sha256,
+            "version": profile.get("zstd_version"),
+        }
+        if recorded_zstd != expected_zstd:
+            raise BSimCaptureVerificationError(
+                "capture bundle zstd identity differs from the plan"
+            )
+    else:
+        expected_zstd_sha256 = None
+        try:
+            zstd_executable = resolve_executable("zstd").resolve()
+        except BSimRuntimeError as error:
+            raise BSimCaptureVerificationError(str(error)) from error
     bundle_path = _resolve_file_identity(
         project_root,
         bundle.get("bundle"),
@@ -2138,11 +2394,19 @@ def _verify_bundle_semantics(
         allowed_external_paths=_allowed_external_paths(plan),
         expected_path=output / "objects/bsim-signatures.tar.zst",
     )
-    with tempfile.TemporaryDirectory(prefix="fidb-bsim-verify-") as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix="fidb-bsim-verify-",
+        dir=scratch_root,
+    ) as temporary:
         temporary_root = Path(temporary)
         extracted_root = temporary_root / "content"
         extracted_root.mkdir()
-        observed = _extract_and_hash_bundle(bundle_path, extracted_root)
+        observed = _extract_and_hash_bundle(
+            bundle_path,
+            extracted_root,
+            zstd_executable=zstd_executable,
+            expected_zstd_sha256=expected_zstd_sha256,
+        )
         manifest = _verify_content_manifest(
             project_root=project_root,
             output=output,
@@ -2194,6 +2458,7 @@ def verify_capture_output(
     output: Path,
     capture: Mapping[str, Any],
     plan: Mapping[str, Any],
+    scratch_root: Path | None = None,
 ) -> dict[str, Any]:
     """Independently verify one completed capture without changing runtime state."""
 
@@ -2207,10 +2472,44 @@ def verify_capture_output(
         ) from error
     if not output.is_dir() or output.is_symlink():
         raise BSimCaptureVerificationError("capture output directory is unavailable")
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    if sealed_runtime_requested(profile) and scratch_root is None:
+        raise BSimCaptureVerificationError(
+            "sealed capture verification requires an explicit scratch root"
+        )
+    if scratch_root is not None:
+        raw_scratch = scratch_root.expanduser()
+        if raw_scratch.is_symlink():
+            raise BSimCaptureVerificationError(
+                f"verification scratch root cannot be a symlink: {raw_scratch}"
+            )
+        try:
+            raw_scratch.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise BSimCaptureVerificationError(
+                f"verification scratch root could not be created: {raw_scratch}"
+            ) from error
+        if raw_scratch.is_symlink() or not raw_scratch.is_dir():
+            raise BSimCaptureVerificationError(
+                "verification scratch root is unavailable or unsafe"
+            )
+        scratch_root = raw_scratch.resolve()
+        try:
+            scratch_root.relative_to(project_root)
+        except ValueError as error:
+            raise BSimCaptureVerificationError(
+                "verification scratch root is outside the project root"
+            ) from error
     if capture.get("status") != "pass":
         raise BSimCaptureVerificationError("only a passing capture can be verified")
 
     provenance, receipt_path, identity_count = _verify_provenance_receipt(
+        project_root=project_root,
+        output=output,
+        capture=capture,
+        plan=plan,
+    )
+    _verify_v12_runtime_and_worker(
         project_root=project_root,
         output=output,
         capture=capture,
@@ -2221,6 +2520,7 @@ def verify_capture_output(
         output=output,
         capture=capture,
         plan=plan,
+        scratch_root=scratch_root,
     )
     normalized_wrapper = _mapping(
         capture.get("normalized"), "capture normalized evidence"
@@ -2296,6 +2596,7 @@ def verify_capture_output(
             capture=capture,
             normalized=normalized,
             reconciliation=reconciliation,
+            plan=plan,
         )
 
     profile = _mapping(plan.get("profile"), "capture plan profile")

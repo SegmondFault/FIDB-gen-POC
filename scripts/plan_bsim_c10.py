@@ -24,6 +24,7 @@ from fidb_poc.bsim_sealed_objects import (
     SealedObjectError,
     load_sealed_object_inventory,
 )
+from fidb_poc.plan_request import queue_identity_digest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
@@ -601,6 +602,8 @@ def _execution_paths(plan: Mapping[str, Any]) -> dict[str, str]:
         "worker_resolution_root": outputs.get("worker_resolution_root"),
         "report_root": outputs.get("report_root"),
     }
+    if plan.get("typed_canary") is not None:
+        expected["typed_canary_root"] = outputs.get("typed_canary_root")
     runtime = expected["campaign_root"]
     if not isinstance(runtime, str) or not runtime.startswith("var/fidb-bsim/"):
         raise C10PlanError("C10 runtime root must be below var/fidb-bsim")
@@ -609,6 +612,35 @@ def _execution_paths(plan: Mapping[str, Any]) -> dict[str, str]:
         raise C10PlanError("C10 runtime root must be project-relative and safe")
     if runtime_path.name != campaign_id:
         raise C10PlanError("C10 runtime root basename must equal the campaign ID")
+    if plan.get("typed_canary") is not None:
+        typed_path = PurePosixPath(str(outputs.get("typed_canary_root")))
+        if typed_path != runtime_path / "typed-canary":
+            raise C10PlanError(
+                "C10 typed-canary root must use the exact isolated runtime path"
+            )
+        for key in (
+            "work_ledger",
+            "coordinator_database",
+            "materialized_manifest",
+            "canary_root",
+            "production_root",
+            "qualification_root",
+            "worker_resolution_root",
+            "object_root",
+            "input_object_root",
+            "receipt_root",
+            "evidence_catalogue",
+        ):
+            value = outputs.get(key)
+            if not isinstance(value, str) or not value:
+                continue
+            other = PurePosixPath(value)
+            if (
+                typed_path == other
+                or typed_path in other.parents
+                or other in typed_path.parents
+            ):
+                raise C10PlanError(f"C10 typed-canary root overlaps outputs.{key}")
     for key, value in expected.items():
         if not isinstance(value, str) or not value:
             raise C10PlanError(f"C10 outputs.{key} is unavailable")
@@ -626,6 +658,80 @@ def _execution_paths(plan: Mapping[str, Any]) -> dict[str, str]:
     if coordinator_database is not None:
         normalized["coordinator_database"] = str(coordinator_database)
     return normalized
+
+
+def _typed_canary_descriptor(
+    plan: Mapping[str, Any],
+    chunks: Mapping[str, Any],
+    work_items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Bind the smallest exact qualification cell to an isolated typed-path canary."""
+
+    reviewed = dict(_require_mapping(plan.get("typed_canary"), "typed_canary"))
+    expected = {
+        "mode": "isolated-one-cell-prearm",
+        "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+        "chunk_id": "canary-02-sqlite",
+        "library_id": "sqlite",
+        "workload_stratum_id": "c10-sqlite",
+        "expected_cells": 1,
+        "expected_programs": 1,
+        "max_workers": 1,
+        "require_h2_round_trip": True,
+        "required_before_production_arm": True,
+        "counts_toward_stratum_qualification": False,
+        "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+    }
+    if reviewed != expected:
+        raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
+    canaries = [
+        dict(_require_mapping(row, "typed canary candidate"))
+        for row in _require_list(chunks.get("canary_chunks"), "canary chunks")
+    ]
+    minima = min(int(row["program_count_min"]) for row in canaries)
+    candidates = [
+        row
+        for row in canaries
+        if row.get("program_count_min") == minima
+        and row.get("program_count_max") == minima
+    ]
+    if len(candidates) != 1:
+        raise C10PlanError("typed canary selection is not a unique minimum")
+    chunk = candidates[0]
+    source_ids = chunk.get("source_cell_ids")
+    if (
+        chunk.get("chunk_id") != reviewed["chunk_id"]
+        or chunk.get("library_id") != reviewed["library_id"]
+        or chunk.get("workload_stratum_id") != reviewed["workload_stratum_id"]
+        or chunk.get("cell_count") != reviewed["expected_cells"]
+        or minima != reviewed["expected_programs"]
+        or chunk.get("requires_h2_round_trip") is not True
+        or not isinstance(source_ids, list)
+        or len(source_ids) != 1
+    ):
+        raise C10PlanError("typed canary selection differs from reviewed authority")
+    matches = [row for row in work_items if row.get("source_cell_id") == source_ids[0]]
+    if len(matches) != 1:
+        raise C10PlanError("typed canary does not identify one manifest work item")
+    item = matches[0]
+    if (
+        item.get("program_count") != reviewed["expected_programs"]
+        or item.get("sealed_object_count") != reviewed["expected_programs"]
+    ):
+        raise C10PlanError("typed canary is not one Program from one sealed object")
+    return {
+        "schema_version": "fidb-bsim-c10-typed-canary/v1",
+        **reviewed,
+        "source_cell_id": source_ids[0],
+        "exact_identity": item["exact_identity"],
+        "sealed_object_inventory_sha256": item["sealed_object_inventory"][
+            "inventory_sha256"
+        ],
+        "chunk_sha256": _canonical_digest(
+            b"fidb-bsim-c10-typed-canary-chunk\x00v1\x00", chunk
+        ),
+        "production_admission_effect": "none",
+    }
 
 
 def _materialize_item(
@@ -1383,6 +1489,11 @@ def build_manifest(
 
     canary_cells = sum(row["cell_count"] for row in chunks["canary_chunks"])
     production_cells = sum(row["cell_count"] for row in chunks["production_chunks"])
+    typed_canary = (
+        _typed_canary_descriptor(plan, chunks, work_items)
+        if plan.get("typed_canary") is not None
+        else None
+    )
     manifest = {
         "schema_version": MANIFEST_SCHEMA,
         "state": "materialized-disarmed",
@@ -1464,6 +1575,8 @@ def build_manifest(
         "explicit_chunk_order": explicit_order,
         "work_items": work_items,
     }
+    if typed_canary is not None:
+        manifest["typed_canary"] = typed_canary
     if sealed_object_population is not None:
         manifest["sealed_object_population"] = sealed_object_population
     return manifest
@@ -1601,6 +1714,96 @@ def render_armed_queue(
     ).replace("armed = false", "armed = true", 1)
     tomllib.loads(armed)
     return armed
+
+
+def render_typed_canary_queue(
+    project_root: Path,
+    manifest_path: Path,
+    manifest: Mapping[str, Any],
+) -> str:
+    """Render the isolated, armed, one-cell typed execution canary queue."""
+
+    root = project_root.resolve()
+    candidate = manifest_path.resolve()
+    try:
+        relative_manifest = candidate.relative_to(root).as_posix()
+    except ValueError as error:
+        raise C10PlanError(
+            "typed-canary manifest output is outside the project"
+        ) from error
+    campaign_id = manifest.get("campaign_id")
+    if manifest.get("state") != "materialized-disarmed" or not isinstance(
+        campaign_id, str
+    ):
+        raise C10PlanError("typed canary requires a closed disarmed manifest")
+    typed = _require_mapping(manifest.get("typed_canary"), "typed canary")
+    if (
+        typed.get("schema_version") != "fidb-bsim-c10-typed-canary/v1"
+        or typed.get("expected_cells") != 1
+        or typed.get("max_workers") != 1
+        or typed.get("production_admission_effect") != "none"
+    ):
+        raise C10PlanError("typed-canary descriptor is invalid")
+    batch_id = "typed-canary-sqlite"
+    queue_preview: list[dict[str, object]] = [
+        {
+            "position": 1,
+            "base_cell": str(typed["source_cell_id"]),
+            "factor_variants": [],
+            "state": "planned",
+            "blockers": [],
+        }
+    ]
+    manifest_sha256 = hashlib.sha256(
+        render_manifest(manifest).encode("utf-8")
+    ).hexdigest()
+    lines = [
+        "# Generated armed scratch authority; no production admission effect.",
+        'schema_version = "fidb-queue/v1"',
+        f"name = {json.dumps(campaign_id)}",
+        "",
+        "[queue]",
+        "armed = true",
+        "max_workers = 1",
+        f"batch_order = [{json.dumps(batch_id)}]",
+        "poll_seconds = 5",
+        "lease_seconds = 7200",
+        "max_attempts = 1",
+        "retry_backoff_seconds = 60",
+        "retry_backoff_max_seconds = 300",
+        "authority_failure_threshold = 1",
+        "",
+        "[schedule]",
+        "enabled = false",
+        'timezone = "Europe/Luxembourg"',
+        'days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]',
+        'start = "00:00"',
+        'stop_claiming = "23:59"',
+        "finish_started_batch = true",
+        "chain_batches = false",
+        "",
+        "[schedule.tail_fill]",
+        "enabled = false",
+        "max_active_blocks = 1",
+        "minimum_idle_slots = 1",
+        "conservative_block_minutes = 60",
+        "require_estimated_fit_before_cutoff = true",
+        "",
+        "[[batch]]",
+        f"id = {json.dumps(batch_id)}",
+        'name = "C10 fresh BSim · isolated SQLite typed canary"',
+        f"plan = {json.dumps(relative_manifest)}",
+        f"plan_sha256 = {json.dumps(manifest_sha256)}",
+        f"matrices = [{json.dumps(str(typed['workload_stratum_id']))}]",
+        f"queue_digest = {json.dumps(queue_identity_digest(queue_preview))}",
+        "executions = 1",
+    ]
+    rendered = "\n".join(lines) + "\n"
+    try:
+        tomllib.loads(rendered)
+    except tomllib.TOMLDecodeError as error:
+        raise C10PlanError("generated typed-canary queue is not valid TOML") from error
+    return rendered
 
 
 def write_closed_outputs(

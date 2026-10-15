@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from fidb_poc.bsim_evidence import (
     BSimEvidenceError,
@@ -16,9 +19,11 @@ from fidb_poc.bsim_evidence import (
     reconcile_profile,
     reconciliation_admission,
     semantic_profile_summary,
+    sha256_file,
     iter_vector_index,
     write_vector_index,
 )
+from fidb_poc.bsim_runtime import zstd_version
 
 MD5 = "0123456789abcdef0123456789abcdef"
 INPUT_SHA256 = "a" * 64
@@ -229,6 +234,88 @@ class BSimEvidenceTests(unittest.TestCase):
                 outputs.append((output.read_bytes(), result["content_sha256"]))
 
         self.assertEqual(outputs[0], outputs[1])
+
+    def test_content_bundle_uses_explicit_scratch_root(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staging = root / "staging"
+            staging.mkdir()
+            (staging / "payload.txt").write_text("payload\n", encoding="utf-8")
+            scratch = root / "typed-attempt/tmp"
+            with mock.patch(
+                "fidb_poc.bsim_evidence.tempfile.TemporaryDirectory",
+                wraps=tempfile.TemporaryDirectory,
+            ) as temporary_directory:
+                package_content_bundle(
+                    staging,
+                    root / "bundle.tar.zst",
+                    zstd_level=3,
+                    scratch_root=scratch,
+                )
+
+            self.assertEqual(
+                temporary_directory.call_args.kwargs["dir"], scratch.resolve()
+            )
+
+    def test_content_bundle_uses_exact_pinned_zstd_not_path_shadow(self) -> None:
+        real_zstd = Path(shutil.which("zstd") or "")
+        self.assertTrue(real_zstd.is_file())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staging = root / "staging"
+            staging.mkdir()
+            (staging / "payload.txt").write_text("payload\n", encoding="utf-8")
+            shadow = root / "shadow"
+            shadow.mkdir()
+            marker = root / "shadow-ran"
+            fake = shadow / "zstd"
+            fake.write_text(
+                f"#!/bin/sh\nprintf ran > {marker}\nexit 99\n", encoding="utf-8"
+            )
+            fake.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": str(shadow)}):
+                result = package_content_bundle(
+                    staging,
+                    root / "bundle.tar.zst",
+                    zstd_level=3,
+                    zstd_threads=1,
+                    zstd_executable=real_zstd,
+                    expected_zstd_sha256=sha256_file(real_zstd),
+                    expected_zstd_version=zstd_version(real_zstd),
+                    scratch_root=root / "scratch",
+                )
+            self.assertFalse(marker.exists())
+            self.assertEqual(result["zstd"]["path"], str(real_zstd.resolve()))
+
+            second = root / "second"
+            second.mkdir()
+            (second / "payload.txt").write_text("payload\n", encoding="utf-8")
+            with self.assertRaisesRegex(BSimEvidenceError, "digest differs"):
+                package_content_bundle(
+                    second,
+                    root / "tampered.tar.zst",
+                    zstd_executable=real_zstd,
+                    expected_zstd_sha256="0" * 64,
+                    expected_zstd_version=zstd_version(real_zstd),
+                    scratch_root=root / "scratch",
+                )
+
+            untrusted = root / "untrusted-zstd"
+            untrusted.write_text(
+                f"#!/bin/sh\nprintf ran > {marker}\nexit 99\n", encoding="utf-8"
+            )
+            untrusted.chmod(0o755)
+            marker.unlink(missing_ok=True)
+            with self.assertRaisesRegex(BSimEvidenceError, "digest differs"):
+                package_content_bundle(
+                    second,
+                    root / "untrusted.tar.zst",
+                    zstd_executable=untrusted,
+                    expected_zstd_sha256="0" * 64,
+                    expected_zstd_version="1.5.7",
+                    scratch_root=root / "scratch",
+                )
+            self.assertFalse(marker.exists())
 
     def test_project_snapshot_detects_changes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

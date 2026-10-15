@@ -22,6 +22,14 @@ import tempfile
 from typing import Iterator, Mapping, Sequence
 from xml.etree import ElementTree
 
+from .bsim_runtime import (
+    BSimRuntimeError,
+    GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+    regular_tree_manifest_payload,
+    resolve_executable,
+    zstd_version,
+)
+
 SEMANTIC_SCHEMA = "fidb-bsim-semantic-core/v2"
 SEMANTIC_SUMMARY_SCHEMA = "fidb-bsim-semantic-summary/v2"
 INVENTORY_SCHEMA = "fidb-bsim-program-inventory/v1"
@@ -1153,6 +1161,10 @@ def package_content_bundle(
     source_date_epoch: int = 0,
     zstd_level: int = 19,
     zstd_threads: int = 1,
+    zstd_executable: Path | str = "zstd",
+    expected_zstd_sha256: str | None = None,
+    expected_zstd_version: str | None = None,
+    scratch_root: Path | None = None,
 ) -> dict[str, object]:
     """Write and reopen a deterministic POSIX-pax tar.zst content bundle."""
 
@@ -1162,13 +1174,77 @@ def package_content_bundle(
         raise BSimEvidenceError("source date epoch may not be negative")
     if not 1 <= zstd_level <= 22 or zstd_threads != 1:
         raise BSimEvidenceError("packaging requires zstd level 1..22 and one thread")
+    if (
+        expected_zstd_sha256 is not None or expected_zstd_version is not None
+    ) and scratch_root is None:
+        raise BSimEvidenceError(
+            "sealed zstd packaging requires an explicit scratch root"
+        )
+    try:
+        resolved_zstd = resolve_executable(zstd_executable)
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
+    if (
+        resolved_zstd.is_symlink()
+        or not resolved_zstd.is_file()
+        or not os.access(resolved_zstd, os.X_OK)
+    ):
+        raise BSimEvidenceError(
+            f"zstd executable is unavailable or unsafe: {resolved_zstd}"
+        )
+    resolved_zstd = resolved_zstd.resolve()
+    actual_zstd_sha256 = sha256_file(resolved_zstd)
+    if expected_zstd_sha256 is not None and actual_zstd_sha256 != expected_zstd_sha256:
+        # Do not execute a binary after its pinned identity has already failed.
+        raise BSimEvidenceError("zstd executable digest differs from the plan")
+    try:
+        actual_zstd_version = zstd_version(resolved_zstd)
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
+    if (
+        expected_zstd_version is not None
+        and actual_zstd_version != expected_zstd_version
+    ):
+        raise BSimEvidenceError("zstd version differs from the plan")
+    zstd_environment = {
+        "LC_ALL": "C",
+        "LANG": "C",
+        "TZ": "UTC",
+        "PATH": f"{resolved_zstd.parent}:/usr/bin:/bin",
+    }
+    if scratch_root is not None:
+        if scratch_root.is_symlink():
+            raise BSimEvidenceError(
+                f"bundle scratch root cannot be a symlink: {scratch_root}"
+            )
+        try:
+            scratch_root.mkdir(parents=True, exist_ok=True)
+        except OSError as error:
+            raise BSimEvidenceError(
+                f"bundle scratch root could not be created: {scratch_root}"
+            ) from error
+        if scratch_root.is_symlink() or not scratch_root.is_dir():
+            raise BSimEvidenceError(
+                f"bundle scratch root is unavailable or unsafe: {scratch_root}"
+            )
+        scratch_root = scratch_root.resolve()
+        zstd_environment.update(
+            {
+                "TMPDIR": str(scratch_root),
+                "TMP": str(scratch_root),
+                "TEMP": str(scratch_root),
+            }
+        )
     manifest_path = staging_root / "content-manifest.json"
     if manifest_path.exists():
         raise BSimEvidenceError("staging root already contains content-manifest.json")
     manifest = content_manifest(staging_root)
     write_json_atomic(manifest_path, manifest)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="fidb-bsim-package-") as temp_name:
+    with tempfile.TemporaryDirectory(
+        prefix="fidb-bsim-package-",
+        dir=scratch_root,
+    ) as temp_name:
         tar_path = Path(temp_name) / "bundle.tar"
         with tarfile.open(tar_path, "x", format=tarfile.PAX_FORMAT) as archive:
             for path, relative, kind in _iter_safe_tree(staging_root):
@@ -1194,7 +1270,7 @@ def package_content_bundle(
             with temporary.open("xb") as stream:
                 completed = subprocess.run(
                     [
-                        "zstd",
+                        str(resolved_zstd),
                         "--quiet",
                         f"-{zstd_level}",
                         f"-T{zstd_threads}",
@@ -1205,6 +1281,7 @@ def package_content_bundle(
                     stdout=stream,
                     stderr=subprocess.PIPE,
                     text=False,
+                    env=zstd_environment,
                 )
             if completed.returncode != 0:
                 raise BSimEvidenceError(
@@ -1217,11 +1294,18 @@ def package_content_bundle(
         reopened = Path(temp_name) / "reopened.tar"
         with reopened.open("xb") as stream:
             completed = subprocess.run(
-                ["zstd", "--quiet", "--decompress", "--stdout", str(output)],
+                [
+                    str(resolved_zstd),
+                    "--quiet",
+                    "--decompress",
+                    "--stdout",
+                    str(output),
+                ],
                 check=False,
                 stdout=stream,
                 stderr=subprocess.PIPE,
                 text=False,
+                env=zstd_environment,
             )
         if completed.returncode != 0:
             raise BSimEvidenceError("created bundle could not be decompressed")
@@ -1260,7 +1344,7 @@ def package_content_bundle(
             raise BSimEvidenceError(
                 "bundle reopen did not reproduce its content manifest"
             )
-    return {
+    result: dict[str, object] = {
         "schema_version": BUNDLE_SCHEMA,
         "bundle": file_identity(output),
         "content_manifest": file_identity(manifest_path),
@@ -1273,6 +1357,12 @@ def package_content_bundle(
         "zstd_level": zstd_level,
         "zstd_threads": zstd_threads,
     }
+    if expected_zstd_sha256 is not None or expected_zstd_version is not None:
+        result["zstd"] = {
+            **file_identity(resolved_zstd),
+            "version": actual_zstd_version,
+        }
+    return result
 
 
 def project_tree_snapshot(parent: Path, project_name: str) -> dict[str, object]:
@@ -1350,24 +1440,19 @@ def materialize_runtime_manifest(root: Path, output: Path) -> dict[str, object]:
 
     if not root.is_dir() or root.is_symlink():
         raise BSimEvidenceError(f"runtime root is unavailable: {root}")
-    rows = []
-    for path in root.rglob("*"):
-        if path.is_file() and not path.is_symlink():
-            relative = "./" + path.relative_to(root).as_posix()
-            rows.append((relative.encode("utf-8"), sha256_file(path)))
-    rows.sort(key=lambda row: row[0])
-    if not rows:
-        raise BSimEvidenceError("runtime manifest has no regular files")
+    try:
+        payload, file_count = regular_tree_manifest_payload(
+            root,
+            symlink_policy=GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+        )
+    except BSimRuntimeError as error:
+        raise BSimEvidenceError(str(error)) from error
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_name(f".{output.name}.part")
     temporary.unlink(missing_ok=True)
     try:
         with temporary.open("xb") as stream:
-            for relative, digest in rows:
-                stream.write(digest.encode("ascii"))
-                stream.write(b"  ")
-                stream.write(relative)
-                stream.write(b"\n")
+            stream.write(payload)
         temporary.replace(output)
     finally:
         temporary.unlink(missing_ok=True)
@@ -1375,6 +1460,7 @@ def materialize_runtime_manifest(root: Path, output: Path) -> dict[str, object]:
         "schema_version": RUNTIME_MANIFEST_SCHEMA,
         "root": str(root),
         "path_spelling": "dot-slash-prefixed-posix-relative-paths",
-        "files": len(rows),
+        "symlink_policy": GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+        "files": file_count,
         "manifest": file_identity(output),
     }

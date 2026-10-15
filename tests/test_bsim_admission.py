@@ -9,12 +9,15 @@ from fidb_poc.bsim_admission import (
     BSimAdmissionError,
     build_arm_receipt,
     build_library_admission,
+    build_typed_canary_admission,
     canonical_sha256,
     ensure_allocation_generation,
     ensure_arm_receipt,
     ensure_library_admission,
+    ensure_typed_canary_admission,
     validate_arm_receipt,
     validate_library_admission,
+    validate_typed_canary_admission,
 )
 
 
@@ -78,6 +81,7 @@ class BSimAdmissionTests(unittest.TestCase):
             armed_sync_generation=2,
             expected_active_jobs=222,
         )
+        self.status["arm_authority_id"] = document["arm_id"]
         path = self.runtime / "admissions" / f"{document['arm_id']}.json"
         ensure_arm_receipt(path, document)
         return path
@@ -179,7 +183,7 @@ class BSimAdmissionTests(unittest.TestCase):
                 status=self.status,
             )
 
-    def test_arm_receipt_requires_consecutive_positive_generations(self) -> None:
+    def test_arm_receipt_requires_exact_one_to_two_generations(self) -> None:
         with self.assertRaisesRegex(BSimAdmissionError, "positive integer"):
             build_arm_receipt(
                 root=self.root,
@@ -194,7 +198,7 @@ class BSimAdmissionTests(unittest.TestCase):
                 armed_sync_generation=1,
                 expected_active_jobs=222,
             )
-        with self.assertRaisesRegex(BSimAdmissionError, "immediately follow"):
+        with self.assertRaisesRegex(BSimAdmissionError, "generation 1 to 2"):
             build_arm_receipt(
                 root=self.root,
                 state=self.state,
@@ -205,6 +209,20 @@ class BSimAdmissionTests(unittest.TestCase):
                 preflight=self.preflight,
                 config=self.config,
                 source_sync_generation=1,
+                armed_sync_generation=3,
+                expected_active_jobs=222,
+            )
+        with self.assertRaisesRegex(BSimAdmissionError, "generation 1 to 2"):
+            build_arm_receipt(
+                root=self.root,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                preflight=self.preflight,
+                config=self.config,
+                source_sync_generation=2,
                 armed_sync_generation=3,
                 expected_active_jobs=222,
             )
@@ -228,7 +246,7 @@ class BSimAdmissionTests(unittest.TestCase):
         )
         invalid_path = arm.with_name(f"{invalid['arm_id']}.json")
         ensure_arm_receipt(invalid_path, invalid)
-        with self.assertRaisesRegex(BSimAdmissionError, "immediately follow"):
+        with self.assertRaisesRegex(BSimAdmissionError, "generation 1 to 2"):
             validate_arm_receipt(
                 root=self.root,
                 receipt_path=invalid_path,
@@ -239,6 +257,81 @@ class BSimAdmissionTests(unittest.TestCase):
                 manifest=self.manifest,
                 config=self.config,
                 status=self.status,
+            )
+
+    def test_typed_canary_admission_is_isolated_and_durable(self) -> None:
+        state = self.runtime / "typed/coordinator.sqlite3"
+        state.parent.mkdir()
+        state.write_text("typed coordinator", encoding="utf-8")
+        config = SimpleNamespace(
+            armed=True,
+            max_workers=1,
+            batch_order=("typed-canary-sqlite",),
+            operations=self.config.operations,
+        )
+        descriptor = {
+            "schema_version": "fidb-bsim-c10-typed-canary/v1",
+            "chunk_id": "canary-02-sqlite",
+            "source_cell_id": "job-sqlite/attempt-1",
+            "expected_cells": 1,
+            "max_workers": 1,
+            "production_admission_effect": "none",
+            "counts_toward_stratum_qualification": False,
+        }
+        document = build_typed_canary_admission(
+            root=self.root,
+            state=state,
+            queue=self.queue,
+            plan=self.plan,
+            manifest=self.manifest,
+            config=config,
+            descriptor=descriptor,
+        )
+        path = self.runtime / "typed/admissions" / f"{document['admission_id']}.json"
+        ensure_typed_canary_admission(path, document)
+        status = {
+            "sync_generation": 1,
+            "armed": True,
+            "config_sha256": document["queue"]["sha256"],
+            "arm_authority_id": document["admission_id"],
+            "counts": {"queued": 1},
+        }
+        block = {
+            "active": True,
+            "batch_id": "typed-canary-sqlite",
+            "admission_id": document["admission_id"],
+            "claim_batch_ids": ["typed-canary-sqlite"],
+            "lookahead": {"active": False},
+        }
+        self.assertEqual(
+            document,
+            validate_typed_canary_admission(
+                root=self.root,
+                receipt_path=path,
+                state=state,
+                queue=self.queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                config=config,
+                descriptor=descriptor,
+                status=status,
+                block=block,
+            ),
+        )
+        copied = path.parent.parent / path.name
+        copied.write_bytes(path.read_bytes())
+        with self.assertRaisesRegex(BSimAdmissionError, "path differs"):
+            validate_typed_canary_admission(
+                root=self.root,
+                receipt_path=copied,
+                state=state,
+                queue=self.queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                config=config,
+                descriptor=descriptor,
+                status=status,
+                block=block,
             )
 
     def test_one_admission_cannot_create_two_worker_caps(self) -> None:

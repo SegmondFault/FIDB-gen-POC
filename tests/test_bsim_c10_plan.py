@@ -3,10 +3,13 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import tempfile
 import tomllib
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 
 from fidb_poc.bsim_evidence import project_tree_snapshot
 from fidb_poc.bsim_queue_cli import (
@@ -14,6 +17,7 @@ from fidb_poc.bsim_queue_cli import (
     DEFAULT_STATE as CLI_DEFAULT_STATE,
 )
 from fidb_poc.coordinator_config import QueueConfig
+from scripts import materialize_bsim_c10_authority as authority_materializer
 from scripts.plan_bsim_c10 import (
     C10PlanError,
     C10_LIBRARY_IDS,
@@ -21,6 +25,7 @@ from scripts.plan_bsim_c10 import (
     render_armed_queue,
     render_disarmed_queue,
     render_manifest,
+    render_typed_canary_queue,
     sha256_file,
     write_closed_outputs,
     write_or_check,
@@ -32,8 +37,10 @@ from scripts.materialize_bsim_c10_authority import (
     DEFAULT_MANIFEST,
     DEFAULT_PLAN,
     DEFAULT_QUEUE,
+    DEFAULT_TYPED_CANARY_QUEUE,
     PROJECT_ROOT as REPOSITORY_ROOT,
     REVIEWED_INTENT_STATE,
+    _require_cli_source_authority,
     build_authority,
 )
 
@@ -63,6 +70,91 @@ def _write_json(path: Path, value: object) -> None:
 
 
 class BSimC10PlanTests(unittest.TestCase):
+    def test_c10_materializer_entry_requires_isolated_python(self) -> None:
+        isolated = SimpleNamespace(
+            isolated=1,
+            no_site=1,
+            ignore_environment=1,
+            dont_write_bytecode=1,
+            optimize=0,
+        )
+        ambient = SimpleNamespace(
+            isolated=0,
+            no_site=0,
+            ignore_environment=0,
+            dont_write_bytecode=0,
+            optimize=0,
+        )
+        with (
+            patch.object(authority_materializer.sys, "flags", ambient),
+            self.assertRaisesRegex(SystemExit, "requires exact .venv Python"),
+        ):
+            authority_materializer._require_isolated_entry()
+        with (
+            patch.object(authority_materializer.sys, "flags", isolated),
+            patch.object(
+                authority_materializer.sys,
+                "executable",
+                str(authority_materializer.PROJECT_ROOT / ".venv/bin/python"),
+            ),
+            patch.object(
+                authority_materializer.sys,
+                "pycache_prefix",
+                authority_materializer.PYCACHE_PREFIX,
+            ),
+            patch.dict(os.environ, {"PYTHONPATH": "/hostile"}, clear=True),
+        ):
+            authority_materializer._require_isolated_entry()
+            self.assertNotIn("PYTHONPATH", os.environ)
+            self.assertEqual(os.environ["PATH"], "/usr/bin:/bin")
+        with (
+            patch.object(
+                authority_materializer.sys,
+                "flags",
+                SimpleNamespace(
+                    isolated=1,
+                    no_site=1,
+                    ignore_environment=1,
+                    dont_write_bytecode=1,
+                    optimize=2,
+                ),
+            ),
+            patch.object(
+                authority_materializer.sys,
+                "executable",
+                str(authority_materializer.PROJECT_ROOT / ".venv/bin/python"),
+            ),
+            patch.object(
+                authority_materializer.sys,
+                "pycache_prefix",
+                authority_materializer.PYCACHE_PREFIX,
+            ),
+            self.assertRaisesRegex(SystemExit, "no optimization"),
+        ):
+            authority_materializer._require_isolated_entry()
+
+    def test_cli_source_gate_rejects_dirty_or_revision_mismatched_intent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            intent = Path(temporary) / "intent.toml"
+            intent.write_text(
+                '[runtime]\nsource_git_tree = "' + "b" * 40 + '"\n',
+                encoding="utf-8",
+            )
+            clean_gate = Mock(return_value={})
+            with patch(
+                "scripts.materialize_bsim_c10_authority._load_verified_module",
+                return_value=SimpleNamespace(require_clean_source_authority=clean_gate),
+            ):
+                _require_cli_source_authority(intent)
+            clean_gate.assert_called_once()
+            dirty_gate = Mock(side_effect=ValueError("dirty source"))
+            with patch(
+                "scripts.materialize_bsim_c10_authority._load_verified_module",
+                return_value=SimpleNamespace(require_clean_source_authority=dirty_gate),
+            ):
+                with self.assertRaisesRegex(SystemExit, "source-authority gate failed"):
+                    _require_cli_source_authority(intent)
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
@@ -133,13 +225,18 @@ class BSimC10PlanTests(unittest.TestCase):
                 object_root.mkdir(parents=True)
                 first_object = object_root / "first.o"
                 second_object = object_root / "second.o"
-                first_object.write_bytes(b"x" * (cell_index + 1))
+                typed_canary_fixture = library_id == "sqlite" and cell_index == 210
+                first_object.write_bytes(
+                    b"x" * (cell_index + 1 + int(typed_canary_fixture))
+                )
                 second_object.write_bytes(b"y")
+                objects = [first_object]
+                if not typed_canary_fixture:
+                    objects.append(second_object)
                 object_paths = [
-                    first_object.relative_to(attempt).as_posix(),
-                    second_object.relative_to(attempt).as_posix(),
+                    path.relative_to(attempt).as_posix() for path in objects
                 ]
-                object_sha256 = [sha256_file(first_object), sha256_file(second_object)]
+                object_sha256 = [sha256_file(path) for path in objects]
                 analysis = {
                     "analysis_profile": "fid-safe-default",
                     "ghidra_language": f"language-{rank}",
@@ -163,7 +260,7 @@ class BSimC10PlanTests(unittest.TestCase):
                         "analysis_artifact_kind": "archive_members",
                         "analysis_artifact_path": ";".join(object_paths),
                         "analysis_artifact_sha256": ";".join(object_sha256),
-                        "object_count": 2,
+                        "object_count": len(objects),
                         "pipeline_manifest": {
                             "path": "artifacts/libs/fidb_manifest.csv",
                             "sha256": sha256_file(pipeline_path),
@@ -171,7 +268,7 @@ class BSimC10PlanTests(unittest.TestCase):
                         },
                     },
                     "counts": {
-                        "programs": 2,
+                        "programs": len(objects),
                         "attempted": 100 + cell_index,
                         "added": 90 + cell_index,
                     },
@@ -311,6 +408,7 @@ production_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/production"
 qualification_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/qualifications"
 worker_resolution_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/worker-resolutions"
 report_root = "var/fidb-bsim/scheduled-c10-20261012"
+typed_canary_root = "var/fidb-bsim/c10-bsim-portable-generation-v1/typed-canary"
 
 [chunking]
 canary_max_cells_per_chunk = 1
@@ -355,8 +453,25 @@ retained_project_role = "comparison-only-optional"
 project_creation = "isolated-clean-create"
 
 """
+        typed_canary = """[typed_canary]
+mode = "isolated-one-cell-prearm"
+selection = "minimum-program-count-among-exact-p95-canary-chunks"
+chunk_id = "canary-02-sqlite"
+library_id = "sqlite"
+workload_stratum_id = "c10-sqlite"
+expected_cells = 1
+expected_programs = 1
+max_workers = 1
+require_h2_round_trip = true
+required_before_production_arm = true
+counts_toward_stratum_qualification = false
+systemd_unit = "fidb-bsim-typed-canary-v12.service"
+
+"""
         fresh_text = (
-            cls.plan_text.replace("[outputs]\n", sealed_inputs + "[outputs]\n")
+            cls.plan_text.replace(
+                "[outputs]\n", sealed_inputs + typed_canary + "[outputs]\n"
+            )
             .replace(legacy_chunking, fresh_chunking)
             .replace(
                 'work_ledger = "var/fidb-bsim/c10-bsim-portable-generation-v1/work-ledger.sqlite3"',
@@ -476,15 +591,24 @@ project_creation = "isolated-clean-create"
             manifest["sealed_object_population"]["schema_version"],
         )
         self.assertEqual(2_220, manifest["sealed_object_population"]["cell_count"])
-        self.assertEqual(4_440, manifest["sealed_object_population"]["object_count"])
+        self.assertEqual(4_439, manifest["sealed_object_population"]["object_count"])
         self.assertEqual(249_750, manifest["sealed_object_population"]["bytes"])
         self.assertEqual(64, len(manifest["sealed_object_population"]["sha256"]))
-        self.assertEqual(4_440, manifest["counts"]["sealed_object_occurrences"])
+        self.assertEqual(4_439, manifest["counts"]["sealed_object_occurrences"])
         self.assertEqual(249_750, manifest["counts"]["sealed_object_bytes"])
         self.assertEqual(2_220, manifest["counts"]["production_cells"])
         self.assertEqual(10, manifest["counts"]["production_chunks"])
         self.assertEqual(10, manifest["counts"]["canary_cells"])
         self.assertEqual(10, manifest["counts"]["canary_chunks"])
+        typed_canary = manifest["typed_canary"]
+        self.assertEqual(
+            "fidb-bsim-c10-typed-canary/v1", typed_canary["schema_version"]
+        )
+        self.assertEqual("canary-02-sqlite", typed_canary["chunk_id"])
+        self.assertEqual("sqlite", typed_canary["library_id"])
+        self.assertEqual(1, typed_canary["expected_cells"])
+        self.assertEqual(1, typed_canary["expected_programs"])
+        self.assertEqual("none", typed_canary["production_admission_effect"])
 
         production = manifest["chunks"]["production_chunks"]
         self.assertEqual(
@@ -634,6 +758,19 @@ project_creation = "isolated-clean-create"
         self.assertFalse(config.operations.schedule.chain_batches)
         self.assertFalse(config.operations.schedule.tail_fill.enabled)
 
+        typed_output = self.root / "output/fresh-typed-canary-queue.toml"
+        typed_output.write_text(
+            render_typed_canary_queue(self.root, manifest_output, manifest),
+            encoding="utf-8",
+        )
+        typed = QueueConfig.load(typed_output, self.root)
+        self.assertTrue(typed.armed)
+        self.assertEqual(1, typed.max_workers)
+        self.assertEqual(("typed-canary-sqlite",), typed.batch_order)
+        self.assertEqual(1, typed.batches[0].executions)
+        self.assertFalse(typed.operations.schedule.chain_batches)
+        self.assertFalse(typed.operations.schedule.tail_fill.enabled)
+
     def test_fresh_mode_rejects_runtime_root_campaign_drift(self) -> None:
         original = self.fresh_plan_path.read_text(encoding="utf-8")
         try:
@@ -711,29 +848,85 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         destination.write_text(source, encoding="utf-8")
         return destination
 
-    def test_v11_intent_records_explicit_human_review_before_materialization(
+    @staticmethod
+    def _render_provisional_fixture(intent: Path) -> str:
+        """Render code-shape fixtures while the checked-in source pin is stale.
+
+        Production materialization never uses this path: its CLI clean-tree
+        gate recomputes and validates the complete ``src`` authority first.
+        """
+
+        with patch(
+            "fidb_poc.bsim_runtime.validate_sealed_runtime_profile",
+            return_value={"fixture": True},
+        ):
+            return build_authority(intent)
+
+    def test_v12_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
         document = tomllib.loads(intent.read_text(encoding="utf-8"))
         self.assertEqual(REVIEWED_INTENT_STATE, document["state"])
         self.assertEqual(
-            CURRENT_CAMPAIGN_ID, tomllib.loads(build_authority(intent))["id"]
+            CURRENT_CAMPAIGN_ID,
+            tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v11_default_paths_share_one_campaign_identity(self) -> None:
+    def test_v12_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            intent = self._reviewed_intent(Path(temporary))
+            original = intent.read_text(encoding="utf-8")
+            document = tomllib.loads(original)
+            current = document["runtime"]["python_project_source_manifest_sha256"]
+            changed = original.replace(
+                f'python_project_source_manifest_sha256 = "{current}"',
+                f'python_project_source_manifest_sha256 = "{"0" * 64}"',
+            )
+            self.assertNotEqual(original, changed)
+            intent.write_text(changed, encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "tree or manifest authority object changed"
+            ):
+                build_authority(intent)
+
+    def test_v12_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
         outputs = intent["outputs"]
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v11.toml"))
+        self.assertEqual(
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v12.intent.toml")
+        )
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v12.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
+        self.assertEqual(
+            DEFAULT_TYPED_CANARY_QUEUE,
+            Path(outputs["typed_canary_queue_authority"]),
+        )
+        self.assertEqual(
+            6,
+            len(
+                {
+                    DEFAULT_INTENT,
+                    DEFAULT_PLAN,
+                    DEFAULT_MANIFEST,
+                    DEFAULT_QUEUE,
+                    DEFAULT_ARMED_QUEUE,
+                    DEFAULT_TYPED_CANARY_QUEUE,
+                }
+            ),
+        )
         self.assertEqual(DEFAULT_QUEUE, CLI_DEFAULT_QUEUE)
         self.assertEqual(Path(outputs["coordinator_database"]), CLI_DEFAULT_STATE)
+        self.assertEqual(
+            Path(outputs["runtime_root"]) / "typed-canary",
+            Path(outputs["typed_canary_root"]),
+        )
 
         environment = (
             REPOSITORY_ROOT / "operations/bsim-worker.env.example"
@@ -751,7 +944,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
     ) -> None:
         temporary = tempfile.TemporaryDirectory(dir=REPOSITORY_ROOT)
         self.addCleanup(temporary.cleanup)
-        rendered = build_authority(self._reviewed_intent(Path(temporary.name)))
+        rendered = self._render_provisional_fixture(
+            self._reviewed_intent(Path(temporary.name))
+        )
         authority = tomllib.loads(rendered)
         self.assertEqual(CURRENT_CAMPAIGN_ID, authority["id"])
         execution = authority["execution"]
@@ -797,6 +992,8 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "src/fidb_poc/bsim_queue_cli.py",
             execution["bsim_queue_cli_module"],
         )
+        self.assertEqual("src/fidb_poc/bsim_runtime.py", execution["runtime_module"])
+        self.assertEqual(64, len(execution["runtime_module_sha256"]))
         for legacy_key in (
             "work_ledger_schema",
             "work_runner",
@@ -808,8 +1005,12 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10.py",
+            "scripts/supervise_bsim_c10_v12.py",
             qualification_execution["campaign_supervisor"],
+        )
+        self.assertEqual(
+            "scripts/supervise_bsim_c10.py",
+            qualification_execution["legacy_campaign_supervisor"],
         )
         self.assertEqual(
             "bsim/work-ledger-v2.sql",
@@ -821,7 +1022,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         )
         for key in (
             "campaign_supervisor_sha256",
+            "legacy_campaign_supervisor_sha256",
             "work_runner_sha256",
+            "legacy_work_runner_sha256",
             "work_module_sha256",
             "work_ledger_schema_sha256",
             "hardware_worker_resolver_sha256",
@@ -829,6 +1032,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "preflight_runner_sha256",
             "preflight_module_sha256",
             "capture_driver_sha256",
+            "capture_support_driver_sha256",
+            "sealed_import_driver_sha256",
+            "program_inventory_exporter_sha256",
         ):
             self.assertEqual(64, len(qualification_execution[key]))
         self.assertTrue(execution["stop_on_first_failure"])
@@ -862,6 +1068,82 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(
             authority["profile"]["exporter_sha256"],
             authority["profile"]["bsim_jar_sha256"],
+        )
+        profile = authority["profile"]
+        self.assertEqual("/opt/ghidra", profile["ghidra_execution_root"])
+        self.assertEqual(
+            "fidb-ghidra-regular-file-sha256sum-manifest/v1",
+            profile["ghidra_execution_manifest_schema"],
+        )
+        self.assertEqual(
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths",
+            profile["ghidra_execution_manifest_algorithm"],
+        )
+        self.assertEqual(
+            "dot-slash-prefixed-posix-relative-paths",
+            profile["ghidra_execution_manifest_path_spelling"],
+        )
+        self.assertEqual(
+            "reject-all-symlinks-and-special-files",
+            profile["ghidra_execution_manifest_symlink_policy"],
+        )
+        self.assertEqual(
+            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee",
+            profile["ghidra_execution_manifest_sha256"],
+        )
+        self.assertEqual(
+            "artifacts/bsim/profiles/sha256/e0/"
+            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee.manifest",
+            profile["ghidra_execution_manifest_object_key"],
+        )
+        self.assertEqual(
+            "/usr/lib/jvm/java-21-openjdk/bin/java", profile["java_executable"]
+        )
+        self.assertEqual(
+            "61ce96f8b36d39fc0a47672aa8b0b4e8f29f00c1dead75a83268ed0ca1ffe207",
+            profile["java_executable_sha256"],
+        )
+        self.assertEqual("21.0.11+10", profile["java_runtime_version"])
+        self.assertEqual(
+            "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
+            profile["java_tool_options"],
+        )
+        self.assertEqual([], profile["java_vm_args"])
+        self.assertEqual(4, profile["java_active_processor_count"])
+        self.assertEqual(".venv/bin/python", profile["python_executable"])
+        self.assertEqual("/usr/bin/python3.14", profile["python_resolved_executable"])
+        self.assertEqual(
+            "e9db67955243120e49352dc87977cdfb96a1dc130b58cfac7a0ab5f4f74731af",
+            profile["python_executable_sha256"],
+        )
+        self.assertEqual(".venv/pyvenv.cfg", profile["python_venv_config"])
+        self.assertEqual(
+            "7d101eb9e9292befb8d1b5dd7d967636098c5e55bd35d82c7519a31f8aa6f746",
+            profile["python_venv_config_sha256"],
+        )
+        self.assertEqual("/usr/bin/zstd", profile["zstd_executable"])
+        self.assertEqual(
+            "416fe8c3624588f798c5141b69f603920eedb96495df9529ded27dd6f5714815",
+            profile["zstd_executable_sha256"],
+        )
+        self.assertEqual("1.5.7", profile["zstd_version"])
+        self.assertTrue(profile["require_worker_cgroup_evidence"])
+        self.assertTrue(
+            authority["admission"][
+                "require_execution_root_manifest_materialized_in_cas"
+            ]
+        )
+        self.assertTrue(
+            authority["admission"]["require_exact_isolated_python_identity"]
+        )
+        self.assertTrue(
+            authority["admission"]["require_exact_java_identity_and_options"]
+        )
+        self.assertTrue(authority["admission"]["require_exact_zstd_identity"])
+        self.assertTrue(authority["admission"]["require_worker_cgroup_evidence"])
+        self.assertEqual(
+            authority["outputs"]["runtime_root"] + "/typed-canary",
+            authority["outputs"]["typed_canary_root"],
         )
         self.assertEqual(64, len(execution["hardware_worker_module_sha256"]))
         self.assertEqual(64, len(execution["workload_dispatch_sha256"]))

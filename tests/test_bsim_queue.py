@@ -13,6 +13,7 @@ from fidb_poc.bsim_queue import (
     preflight_bsim_cell,
     prepare_bsim_preflight_authority,
     resolve_bsim_plan,
+    resolve_bsim_typed_canary_plan,
 )
 from fidb_poc.coordinator import Coordinator
 from fidb_poc.coordinator_config import QueueConfig
@@ -47,6 +48,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         plan_sha = hashlib.sha256(self.plan.read_bytes()).hexdigest()
         items = []
         production = []
+        canaries = []
         ordinal = 0
         for rank, library in enumerate(LIBRARY_ORDER, start=1):
             source_ids = []
@@ -114,6 +116,19 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
                     "source_cell_ids": source_ids,
                 }
             )
+            canaries.append(
+                {
+                    "chunk_id": f"canary-{rank:02d}-{library}",
+                    "kind": "canary",
+                    "library_id": library,
+                    "workload_stratum_id": f"c10-{library}",
+                    "cell_count": 1,
+                    "program_count_min": 1 if library == "sqlite" else rank + 1,
+                    "program_count_max": 1 if library == "sqlite" else rank + 1,
+                    "requires_h2_round_trip": True,
+                    "source_cell_ids": [source_ids[0]],
+                }
+            )
         (self.root / "artifacts/pipeline.csv").write_text("x", encoding="utf-8")
         self.manifest = self.root / "plans/materialized.json"
         document = {
@@ -140,8 +155,45 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
                 }
                 for rank, library in enumerate(LIBRARY_ORDER, start=1)
             ],
-            "chunks": {"canary_chunks": [], "production_chunks": production},
+            "chunks": {
+                "canary_chunks": canaries,
+                "production_chunks": production,
+            },
             "work_items": items,
+        }
+        typed_chunk = canaries[1]
+        encoded = json.dumps(
+            typed_chunk,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        chunk_digest = hashlib.sha256()
+        chunk_digest.update(b"fidb-bsim-c10-typed-canary-chunk\x00v1\x00")
+        chunk_digest.update(len(encoded).to_bytes(8, "big"))
+        chunk_digest.update(encoded)
+        document["typed_canary"] = {
+            "schema_version": "fidb-bsim-c10-typed-canary/v1",
+            "mode": "isolated-one-cell-prearm",
+            "selection": "minimum-program-count-among-exact-p95-canary-chunks",
+            "chunk_id": "canary-02-sqlite",
+            "library_id": "sqlite",
+            "workload_stratum_id": "c10-sqlite",
+            "expected_cells": 1,
+            "expected_programs": 1,
+            "max_workers": 1,
+            "require_h2_round_trip": True,
+            "required_before_production_arm": True,
+            "counts_toward_stratum_qualification": False,
+            "systemd_unit": "fidb-bsim-typed-canary-v12.service",
+            "source_cell_id": canaries[1]["source_cell_ids"][0],
+            "exact_identity": items[222]["exact_identity"],
+            "sealed_object_inventory_sha256": items[222]["sealed_object_inventory"][
+                "inventory_sha256"
+            ],
+            "chunk_sha256": chunk_digest.hexdigest(),
+            "production_admission_effect": "none",
         }
         self.manifest.write_text(json.dumps(document), encoding="utf-8")
 
@@ -167,6 +219,22 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         ):
             checked = preflight_bsim_cell(resolved["cells"][0], self.root)
         self.assertEqual(checked["library_id"], "openssl")
+
+    def test_typed_canary_resolver_projects_one_manifest_bound_sqlite_cell(
+        self,
+    ) -> None:
+        full = resolve_bsim_plan(self.manifest, self.root)
+        typed = resolve_bsim_typed_canary_plan(self.manifest, self.root)
+        self.assertEqual(2_220, len(full["cells"]))
+        self.assertEqual(1, typed["summary"]["planned_cells"])
+        self.assertEqual("c10-sqlite", typed["cells"][0]["matrix"])
+        self.assertEqual(
+            json.loads(self.manifest.read_text(encoding="utf-8"))["typed_canary"][
+                "source_cell_id"
+            ],
+            typed["cells"][0]["id"],
+        )
+        self.assertNotEqual(full["plan_digest"], typed["plan_digest"])
 
     def test_preflight_rejects_current_object_inventory_drift(self) -> None:
         resolved = resolve_bsim_plan(self.manifest, self.root)

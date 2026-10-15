@@ -1647,23 +1647,90 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v11.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v12.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v11 plan, a
-2,220-cell manifest, a disarmed `fidb-queue/v1` authority and its immutable
-armed successor queue with exactly ten 222-cell batches in this order: OpenSSL,
-SQLite, XZ, Zstandard, PCRE2, LZ4, Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
-do not remove their cells from those production batches.
+`user-approved-awaiting-gates` state and must reproduce the six-file v12
+closed set: the reviewed intent, generated plan, 2,220-cell manifest, disarmed
+`fidb-queue/v1` authority, immutable armed successor queue and isolated armed
+one-cell typed-canary queue.  The production queues have
+exactly ten 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard,
+PCRE2, LZ4, Gettext, nghttp2, Readline and GMP.  Canaries are scratch
+qualifications and do not remove their cells from those production batches.
+
+The checked-in v12 intent is only a seed until its runtime fields have been
+refreshed from a reviewed clean commit.  First commit the reviewed executor,
+unit, materializer and seed-intent bytes.  The whole `src/` tree and every
+explicit execution-authority path must then be clean, normally tracked, and
+byte-identical to `HEAD`; ignored or untracked manifest inputs, Git
+`assume-unchanged`/`skip-worktree` flags, and `scripts.py` or
+`scripts/__init__.py` package anchors are rejected.  From that clean commit,
+materialize the runtime CAS objects and update only the generated runtime
+fields in the intent through the supported isolated entrypoint:
+
+```sh
+env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/materialize_bsim_runtime_manifests.py \
+  --write --update-intent
+```
+
+Review and commit the refreshed intent, require the same authoritative path
+set to be clean again, and rerun the command once to prove it produces no
+diff.  Only then generate the five derived members together, create-only, and
+byte-check the complete six-file closed set:
+
+```sh
+env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/materialize_bsim_c10_authority.py \
+  --write-closed-set
+env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/materialize_bsim_c10_authority.py \
+  --check-closed-set
+```
+
+These commands never initialize a ledger, arm a queue or start compute.  Plain
+`.venv/bin/python`, `uv run`, the console-script wrapper, and an inherited
+`PYTHONPATH`, site customisation or loader environment are not v12 authority.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
 `backfill-c10-fresh-v10.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
 particular, the failed v4 through v8 qualifications remain historical and
 keep their original execution/capture pins.  Never overwrite or silently reuse
-any of those names; the successor uses v11 paths so create-only generation can prove
-that no stale plan, queue, runtime or receipt evidence was replaced.  Earlier generated
-queues that carried a stale hard-coded campaign name are not coherent
-successor authorities.
+any of those names.  The v11 plan, manifest and queue authorities were
+materialized, but their qualification and coordinator ledgers were never
+initialized and v11 was never qualified, armed or executed.  Preserve v11 as
+the superseded, unexecuted authority.  The successor uses v12 paths so
+create-only generation can prove that no stale plan, queue, runtime or receipt
+evidence was replaced.  Earlier generated queues that carried a stale
+hard-coded campaign name are not coherent successor authorities.
+
+V12 seals the execution environment as well as the capture implementation.
+The generated profile binds bytewise sorted SHA-256 manifests over every
+regular file below `/opt/ghidra`, the complete selected Java home, the Python
+standard library, the complete project `src/` tree (excluding only
+`__pycache__`) and the venv site-packages tree.  It also pins the resolved
+Python executable, `pyvenv.cfg`, native libpython/SQLite/OpenSSL/zstd mappings,
+the exact Git/sensors/systemctl/zstd tools, Java 21 runtime version and fixed
+`-Xms256m -Xmx4g -XX:ActiveProcessorCount=4` options.  The isolated launchers
+use `-I -S -B`, a required-absent pycache prefix, a minimal environment and
+immediate pre-use revalidation before delayed Python/JVM execution.
+
+The Linux kernel, dynamic loader, the named base OS library/userland closure,
+and the initial user-level Python/unit/bootstrap bytes used to perform the
+self-check remain an explicit deployment TCB.  This is reproducibility and
+operator-drift protection, not a defense against a same-user adversary that can
+replace the checker while it is executing; an adversarial deployment would
+need an externally verified, root-owned immutable snapshot.  Each systemd
+worker must retain evidence for its exact unit fragment, absence of drop-ins,
+mount namespace, four-CPU quota, 6-GiB `MemoryHigh`, 8-GiB `MemoryMax` and
+2,048-task limit.  Runtime, source, unit, mount or cgroup drift stops admission;
+never repair it by loosening a comparison.
 
 The successor reuses the normal FID coordinator SQLite schema and lifecycle
 through the typed BSim resolver and worker.  Never initialize or repair that
@@ -1704,10 +1771,11 @@ reconciled to 35 canonical Programs.  Preserve all runtimes and logs.  The v9
 authority proved the corrected entrypoint and wrapper across nine strata before
 an operator-requested pause preserved a partial GMP H2 attempt.  The v10
 authority then qualified all ten exact library strata while production remained
-disarmed.  The v11 authority uses a fresh create-only runtime, derives the
-canonical denominator from the verified Program mapping, and distinguishes `vectorized`,
-`partial-vectorized` and clean `zero-signature` Programs.  It may admit a
-partial asset only when Ghidra wrote
+disarmed.  The unexecuted v11 authority introduced a fresh create-only design
+whose contract derives the canonical denominator from the verified Program
+mapping and distinguishes `vectorized`, `partial-vectorized` and clean `zero-signature`
+Programs.  V12 retains that capture contract and adds the complete runtime seal
+described above.  It may admit a partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,
 H2 preserves the same omission identity, unexplained errors and vector-hash
 conflicts are zero, the asset has no more than one omission, and the rate is no
@@ -1743,12 +1811,20 @@ with the successor worker; preserve the work tree as diagnostic evidence.
 
 The successor production path is enabled only behind the guarded admission
 chain.  The generated queue remains disarmed until the complete chain and every
-declared library stratum have been reviewed together; passing a representative
-scratch canary is not permission to arm it.  The ten exact canaries use the separate
+declared library stratum have been reviewed together.  Before the ten exact
+library qualifications, run a typed scratch canary through the same v12 queue
+resolver, claim fence, isolated runtime, cgroup evidence, capture and terminal
+evidence path that production will use.  It must use `typed_canary_root`, an
+isolated scratch coordinator and a scratch output; it must never sync, arm or
+claim from the production coordinator.  A passing typed canary does not waive
+the ten exact library canaries.  Those canaries use the separate
 `qualification-ledger.sqlite3`; production uses `coordinator.sqlite3`.  Never
-alias or replace either database with the other.  `arm`, `start-block` and
-`run` can proceed only through all of these jointly enforced controls:
+alias or replace any scratch or qualification database with the production
+database.  `arm`, `start-block` and `run` can proceed only through all of these
+jointly enforced controls:
 
+- a passing representative typed-path scratch canary and ten fresh exact
+  library-stratum qualification receipts for v12;
 - a digest-bound prearm receipt proving the idle main FID ledger, disarmed
   historical C53 path and all ten fresh qualifications;
 - a durable arm/admission binding for the exact queue SHA-256 and no-chain
@@ -1760,6 +1836,53 @@ alias or replace either database with the other.  `arm`, `start-block` and
 - a success-only 222-cell library drain requiring the exact complete count and zero
   failed, blocked, queued or live cells.
 
+The release order is fixed: focused regressions, complete backend and control-
+panel gates, create-only v12 materialization and byte check, the typed scratch
+canary, all ten fresh exact qualifications, fresh prearm, exact arm, and then an
+explicit OpenSSL `start-block`.  Stop at the first red gate and leave production
+disarmed.  Do not admit SQLite or any later library until OpenSSL has drained
+all 222 cells successfully and its evidence has been reviewed.
+
+The typed-canary mount target must exist before systemd constructs the service
+namespace.  After the v12 closed set has been generated and byte-checked, create
+only that empty, operator-owned mode-0700 root, install the byte-identical
+reviewed unit at its exact user-unit path, and reload the user manager:
+
+```sh
+install -d -m 0700 /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/typed-canary
+install -d -m 0700 /home/grayadmin/.config/systemd/user
+install -m 0644 operations/fidb-bsim-typed-canary-v12.service /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v12.service
+systemctl --user daemon-reload
+systemd-analyze --user verify /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v12.service
+```
+
+Do not pre-populate the root: the CLI accepts only the exact empty bootstrap
+root (or the five empty service-created environment directories) before its
+first evidence write.  Inspect the read-only authority check, then start the
+single reviewed unit and retain its complete status and journal:
+
+```sh
+env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/bsim_isolated_cli.py \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
+  --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
+  -- bsim-queue typed-canary \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v12.typed-canary.queue.toml \
+  --check
+/usr/bin/systemctl --user start fidb-bsim-typed-canary-v12.service
+/usr/bin/systemctl --user status fidb-bsim-typed-canary-v12.service --no-pager --full
+/usr/bin/journalctl --user-unit fidb-bsim-typed-canary-v12.service --no-pager
+```
+
+The unit is deliberately host- and checkout-specific.  It binds the installed
+fragment digest, exact `ExecStart` and `ExecStartPre`, absence of drop-ins,
+effective cgroup limits and a mount namespace in which only the typed root is
+writable below the project.  Do not run the typed command directly, add a
+drop-in, or broaden `ReadWritePaths`; any such drift invalidates the result.
+
 The preflight receipt is valid for at most five minutes and is recomputed at
 arm time.  The deterministic arm receipt binds the coordinator path, immutable
 armed successor queue, exact disarmed predecessor, plan, manifest, preflight,
@@ -1769,7 +1892,12 @@ omitted; exact publication is retry-safe, and an
 already-completed transition may be replayed as an idempotent inspection after
 the preflight expires.  The coordinator rechecks the predecessor generation,
 path and disarmed state inside the armed sync transaction, so concurrent arm
-callers cannot advance the generation twice.  Each explicit `start-block`
+callers cannot advance the generation twice.  Initial synchronization is a
+guarded virgin generation-zero to disarmed generation-one transition; only an
+exact generation-one replay is accepted before arming.  Arming is the sole
+generation-one to generation-two transition and durably binds both the queue
+configuration SHA-256 and arm-authority ID.  Post-arm synchronization is
+rejected.  Each explicit `start-block`
 creates a content-addressed library
 admission; a worker rejects any other active block.  The first worker creates
 the sole allocation-generation document for that admission.  A later receipt
@@ -1778,17 +1906,27 @@ worker ordinals lock below that common generation rather than below an
 individual short-lived receipt.
 
 Worker failure records the fenced job transition and queue pause in one SQLite
-transaction.  Expired-lease recovery similarly pauses and recovers the exact
-expected set atomically.  Ordinary resume, runtime reconfiguration and requeue
-commands remain disabled until a fresh reviewed recovery admission is added;
-pause, read-only inspection, recovery disarm and exact expired-lease stop stay
-available.  `disarm-for-recovery` must receive the synchronized armed queue,
-its expected SHA-256, the exact disarmed predecessor and its expected SHA-256,
-plus exact generation, active-job and live-job counts.  It verifies both queue
-authorities and performs the supported path-bound transition; never substitute
-a direct SQLite edit.  After a successful drain, the worker that closes the
-block and all peers exit without admitting a successor.  A different active
-admission still fails closed, while pause or disarm stops new claims.
+transaction.  Lease expiry automatically records a durable stop without
+silently re-leasing the expired work.  For v12, every manual coordinator
+recovery mutation is deliberately disabled: `pause`, `disarm-for-recovery`,
+`recover-expired`, resume, reconfiguration and every requeue command require a
+future separately reviewed minimal recovery authority.  Do not bypass that
+boundary with the generic console script or a direct SQLite edit.
+
+The emergency action is host-level service termination of the exact numbered
+instances from the allocation receipt, for example:
+
+```sh
+/usr/bin/systemctl --user stop \
+  fidb-bsim-worker@1.service fidb-bsim-worker@2.service
+```
+
+Stop every admitted instance, retain the armed ledger and attempts unchanged,
+and do not restart any worker until a successor recovery authority has been
+reviewed.  `Restart=no` and the prohibition on `enable --now` are part of this
+boundary.  After a successful drain, the worker that closes the block and all
+peers exit without admitting a successor; a different active admission still
+fails closed.
 
 The normal worker template is
 `operations/fidb-bsim-worker@.service`; its reviewed environment example is
@@ -1808,10 +1946,29 @@ is still current and do not use `enable --now`.  First inspect the durable queue
 and preserved attempts, then inspect only the explicitly reviewed instances:
 
 ```bash
-.venv/bin/fidb-poc bsim-queue status --project-root . --full
-.venv/bin/fidb-poc bsim-queue doctor --project-root .
-systemctl --user status 'fidb-bsim-worker@*.service'
-journalctl --user -u 'fidb-bsim-worker@*.service' -n 200
+env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/bsim_isolated_cli.py \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
+  --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
+  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v12.armed.queue.toml \
+  -- bsim-queue status \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/coordinator.sqlite3 \
+  --full
+env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
+  -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/bsim_isolated_cli.py \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
+  --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
+  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v12.armed.queue.toml \
+  -- bsim-queue doctor \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v12/coordinator.sqlite3
+/usr/bin/systemctl --user status 'fidb-bsim-worker@*.service'
+/usr/bin/journalctl --user -u 'fidb-bsim-worker@*.service' -n 200
 ```
 
 Issue a new short-lived worker allocation only after read-only authority and
@@ -1819,9 +1976,9 @@ resolution preflight.  Start no more numbered instances than its exact
 `resolved_workers`, and never reuse the environment file for another chunk.
 `bsim-queue doctor --services` deliberately refuses generic FID service
 inspection; the commands above are the BSim-specific read-only inspection
-path.  Unexpected live leases require exact-count `recover-expired` review;
-failed or interrupted attempts remain evidence and must use the guarded
-recovery commands rather than deletion.
+path.  Unexpected live leases require stopping the exact services and a new
+reviewed recovery authority.  Failed or interrupted attempts remain evidence;
+do not delete, requeue or recover them through an ambient CLI.
 
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a

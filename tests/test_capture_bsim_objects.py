@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from fidb_poc.bsim_evidence import BSimEvidenceError
 from fidb_poc.bsim_capture_contract import (
@@ -19,6 +20,7 @@ from scripts.capture_bsim_objects import (
     _load_plan,
     _validate_code_identity,
     _validate_fresh_import_receipt,
+    _worker_runtime_binding,
     main,
 )
 
@@ -28,6 +30,27 @@ def _sha256(path: Path) -> str:
 
 
 class FreshCaptureContractTests(unittest.TestCase):
+    def test_capture_support_load_does_not_import_scripts_namespace(self) -> None:
+        import scripts.capture_bsim_objects as capture
+
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            scripts = project / "scripts"
+            scripts.mkdir()
+            marker = project / "package-init-ran"
+            (scripts / "__init__.py").write_text(
+                "from pathlib import Path\n"
+                f"Path({str(marker)!r}).write_text('ran')\n",
+                encoding="utf-8",
+            )
+            (scripts / "capture_bsim_project.py").write_text(
+                "sentinel = 'exact-sibling'\n", encoding="utf-8"
+            )
+            with patch.object(capture, "PROJECT_ROOT", project):
+                module = capture._capture_support_module()
+            self.assertEqual(module.sentinel, "exact-sibling")
+            self.assertFalse(marker.exists())
+
     def test_retained_work_contract_is_exact_and_requires_a_real_directory(
         self,
     ) -> None:
@@ -243,6 +266,47 @@ zstd_threads = 1
         execution["sealed_import_driver_sha256"] = "0" * 64
         with self.assertRaisesRegex(BSimEvidenceError, "implementation changed"):
             _validate_code_identity({"execution": execution})
+
+    def test_nested_ghidra_child_revalidates_full_runtime_and_code(self) -> None:
+        import scripts.capture_bsim_objects as capture
+
+        sealed = {"schema_version": "fidb-bsim-sealed-runtime/v1"}
+        code = {"capture_driver": {"sha256": "a" * 64}}
+        with (
+            patch.object(
+                capture, "validate_sealed_runtime_profile", return_value=sealed
+            ) as validate_runtime,
+            patch.object(capture, "_validate_code_identity", return_value=code),
+        ):
+            capture._revalidate_nested_runtime_authority({}, {}, sealed, code)
+        validate_runtime.assert_called_once_with(
+            {},
+            capture.PROJECT_ROOT,
+            require_current_python=True,
+            require_isolated_python=True,
+        )
+
+        with (
+            patch.object(capture, "validate_sealed_runtime_profile", return_value={}),
+            patch.object(capture, "_validate_code_identity", return_value=code),
+            self.assertRaisesRegex(BSimEvidenceError, "changed during capture"),
+        ):
+            capture._revalidate_nested_runtime_authority({}, {}, sealed, code)
+
+    def test_required_worker_runtime_is_schema_and_digest_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "worker-runtime.json"
+            document = {
+                "schema_version": "fidb-bsim-worker-runtime/v1",
+                "status": "pass",
+                "worker_id": "worker-1",
+            }
+            path.write_text(json.dumps(document) + "\n", encoding="utf-8")
+            profile = {"require_worker_cgroup_evidence": True}
+            result = _worker_runtime_binding(profile, path, _sha256(path))
+            self.assertEqual(result["document"], document)
+            with self.assertRaisesRegex(BSimEvidenceError, "requires worker"):
+                _worker_runtime_binding(profile, None, None)
 
     def test_fresh_capture_admits_only_bounded_explicit_omissions(self) -> None:
         normalized = {

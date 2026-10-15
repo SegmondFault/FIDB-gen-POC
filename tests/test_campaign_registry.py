@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,6 +167,43 @@ research_key = "zlib"
 
         with self.assertRaisesRegex(ValueError, "ledger must be disarmed"):
             select_campaign(self.root, "beta", actor="test")
+
+    def test_status_reads_legacy_ledger_without_migrating_authority_columns(self):
+        state = self.root / "var/campaigns/alpha.sqlite3"
+        with Coordinator(state, self.root, expected_workload="fid"):
+            pass
+        connection = sqlite3.connect(state)
+        try:
+            connection.execute(
+                "ALTER TABLE coordinator_state DROP COLUMN config_sha256"
+            )
+            connection.execute(
+                "ALTER TABLE coordinator_state DROP COLUMN arm_authority_id"
+            )
+            connection.commit()
+            legacy_columns = {
+                str(row[1])
+                for row in connection.execute("PRAGMA table_info(coordinator_state)")
+            }
+        finally:
+            connection.close()
+
+        status = campaign_registry_status(self.root)
+
+        alpha = next(row for row in status["campaigns"] if row["id"] == "alpha")
+        self.assertTrue(alpha["ledger_initialized"])
+        self.assertEqual(alpha["ledger_status"], "disarmed")
+        connection = sqlite3.connect(state)
+        try:
+            observed_columns = {
+                str(row[1])
+                for row in connection.execute("PRAGMA table_info(coordinator_state)")
+            }
+        finally:
+            connection.close()
+        self.assertEqual(observed_columns, legacy_columns)
+        self.assertNotIn("config_sha256", observed_columns)
+        self.assertNotIn("arm_authority_id", observed_columns)
 
     def test_switch_refuses_armed_target_authority(self):
         (self.root / "plans/beta.toml").write_text(

@@ -8,9 +8,11 @@ import shutil
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import Mock, patch
 
 from fidb_poc.bsim_c10_resources import (
     HardwareSnapshot,
+    live_hardware_snapshot,
     RECEIPT_SCHEMA,
     resolve_from_files,
     resolve_worker_count,
@@ -390,6 +392,23 @@ class BsimC10ResourcesTest(unittest.TestCase):
                 {"chip": {"fan": {"fan1_input": 1500}, "power": {"power1_input": 72}}}
             )
         )
+
+    def test_hardware_probe_uses_only_absolute_reviewed_sensors_path(self) -> None:
+        completed = Mock(stdout='{"k10temp": {"Tctl": {"temp1_input": 42.0}}}')
+        with (
+            patch(
+                "fidb_poc.bsim_c10_resources.subprocess.run", return_value=completed
+            ) as run,
+            patch("fidb_poc.bsim_c10_resources.physical_core_count", return_value=4),
+            patch("fidb_poc.bsim_c10_resources.memory_available_bytes", return_value=8),
+            patch("fidb_poc.bsim_c10_resources.shutil.disk_usage") as disk,
+            patch("fidb_poc.bsim_c10_resources.os.getloadavg", return_value=(0, 0, 0)),
+            patch("fidb_poc.bsim_c10_resources.os.cpu_count", return_value=8),
+        ):
+            disk.return_value.free = 16
+            snapshot = live_hardware_snapshot(self.root)
+        self.assertEqual(snapshot.cpu_temperature_c, 42.0)
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/sensors", "-j"])
         self.assertEqual(
             temperature_from_sensors(
                 {
@@ -412,3 +431,4 @@ class BsimC10ResourcesTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+    live_hardware_snapshot,

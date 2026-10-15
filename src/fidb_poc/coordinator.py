@@ -58,6 +58,7 @@ DEFAULT_TIMING_LIMIT = 100
 MAX_TIMING_LIMIT = 500
 MAX_TIMING_SAMPLES = 10_000
 MAX_DURATION_NS = 9_223_372_036_854_775_807
+_UNSET = object()
 
 
 class CoordinatorError(RuntimeError):
@@ -66,6 +67,18 @@ class CoordinatorError(RuntimeError):
 
 class LeaseConflictError(CoordinatorError):
     """Raised when a worker presents an expired or stale lease fence."""
+
+
+def _sha256(value: object, context: str) -> str:
+    """Validate one canonical lowercase SHA-256 identity."""
+
+    if (
+        not isinstance(value, str)
+        or len(value) != 64
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise ValueError(f"{context} must be a lowercase SHA-256 digest")
+    return value
 
 
 def _is_sqlite_lock_contention(error: sqlite3.OperationalError) -> bool:
@@ -405,10 +418,21 @@ def inspect_coordinator_workload(connection: sqlite3.Connection) -> str | None:
     if workload is not None:
         return workload
 
+    state_columns = {
+        str(row[1])
+        for row in connection.execute("PRAGMA table_info(coordinator_state)")
+    }
+    config_sha256_expression = (
+        "config_sha256" if "config_sha256" in state_columns else "NULL"
+    )
+    arm_authority_expression = (
+        "arm_authority_id" if "arm_authority_id" in state_columns else "NULL"
+    )
     state = connection.execute(
         "SELECT config_name, config_path, armed, paused, active_batch_id, "
         "active_admission_id, lookahead_batch_id, lookahead_admission_id, "
-        "last_schedule_admission_id, sync_generation, synced_at "
+        "last_schedule_admission_id, sync_generation, synced_at, "
+        f"{config_sha256_expression}, {arm_authority_expression} "
         "FROM coordinator_state WHERE singleton = 1"
     ).fetchone()
     workload_tables = (
@@ -436,6 +460,8 @@ def inspect_coordinator_workload(connection: sqlite3.Connection) -> str | None:
         and all(value is None for value in state[4:9])
         and int(state[9]) == 0
         and state[10] is None
+        and state[11] is None
+        and state[12] is None
         and not any(counts)
     )
     if not pristine_state:
@@ -676,6 +702,8 @@ class Coordinator:
                 singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
                 config_name TEXT,
                 config_path TEXT,
+                config_sha256 TEXT,
+                arm_authority_id TEXT,
                 armed INTEGER NOT NULL CHECK (armed IN (0, 1)),
                 paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
                 max_workers INTEGER NOT NULL CHECK (max_workers > 0),
@@ -957,6 +985,14 @@ class Coordinator:
                 "ADD COLUMN max_workers INTEGER NOT NULL DEFAULT 4 "
                 "CHECK (max_workers > 0)"
             )
+        if "config_sha256" not in state_columns:
+            self._connection.execute(
+                "ALTER TABLE coordinator_state ADD COLUMN config_sha256 TEXT"
+            )
+        if "arm_authority_id" not in state_columns:
+            self._connection.execute(
+                "ALTER TABLE coordinator_state ADD COLUMN arm_authority_id TEXT"
+            )
         if "performance_json" not in state_columns:
             self._connection.execute(
                 "ALTER TABLE coordinator_state ADD COLUMN performance_json TEXT"
@@ -1033,7 +1069,8 @@ class Coordinator:
             )
         self._connection.execute("""
             INSERT OR IGNORE INTO coordinator_state (
-                singleton, config_name, config_path, armed, paused,
+                singleton, config_name, config_path, config_sha256,
+                arm_authority_id, armed, paused,
                 max_workers, performance_json, poll_seconds, lease_seconds, max_attempts,
                 retry_backoff_seconds, retry_backoff_max_seconds,
                 authority_failure_threshold,
@@ -1042,7 +1079,7 @@ class Coordinator:
                 last_schedule_admission_id,
                 sync_generation, synced_at
             ) VALUES (
-                1, NULL, NULL, 0, 0, 4, NULL, 5, 3600, 3, 0, 0, 0, '{}',
+                1, NULL, NULL, NULL, NULL, 0, 0, 4, NULL, 5, 3600, 3, 0, 0, 0, '{}',
                 NULL, NULL, NULL, NULL, NULL, 0, NULL
             )
             """)
@@ -1214,6 +1251,48 @@ class Coordinator:
             )
         return QueueConfig.load(config, self.project_root)
 
+    def _require_virgin_initialization_locked(self, state: sqlite3.Row) -> None:
+        """Prove that a guarded first sync is the ledger's first authority."""
+
+        scalar_virgin = (
+            int(state["sync_generation"]) == 0
+            and state["config_name"] is None
+            and state["config_path"] is None
+            and state["config_sha256"] is None
+            and state["arm_authority_id"] is None
+            and not bool(state["armed"])
+            and not bool(state["paused"])
+            and state["synced_at"] is None
+        )
+        inactive_block = all(
+            state[column] is None
+            for column in (
+                "active_batch_id",
+                "active_admission_id",
+                "lookahead_batch_id",
+                "lookahead_admission_id",
+                "last_schedule_admission_id",
+            )
+        )
+        populated = {
+            table: int(
+                self._connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            )
+            for table in (
+                "plans",
+                "batches",
+                "resolved_cells",
+                "jobs",
+                "attempts",
+                "stage_attempts",
+                "pathological_cell_quarantines",
+            )
+        }
+        if not scalar_virgin or not inactive_block or any(populated.values()):
+            raise CoordinatorError(
+                "guarded sync requires a virgin generation-zero coordinator"
+            )
+
     def sync_queue(
         self,
         config: QueueConfig | str | Path,
@@ -1224,6 +1303,11 @@ class Coordinator:
         expected_current_sync_generation: int | None = None,
         expected_current_config_path: str | Path | None = None,
         expected_current_armed: bool | None = None,
+        expected_current_config_sha256: str | None | object = _UNSET,
+        expected_current_arm_authority_id: str | None | object = _UNSET,
+        new_config_sha256: str | None | object = _UNSET,
+        arm_authority_id: str | None | object = _UNSET,
+        require_virgin_state: bool = False,
     ) -> dict[str, object]:
         """Resolve and durably synchronize every selected queue row.
 
@@ -1254,6 +1338,27 @@ class Coordinator:
             expected_current_armed, bool
         ):
             raise ValueError("expected current armed state must be boolean")
+        if not isinstance(require_virgin_state, bool):
+            raise ValueError("require_virgin_state must be a boolean")
+        expected_current_digest = expected_current_config_sha256
+        if (
+            expected_current_digest is not _UNSET
+            and expected_current_digest is not None
+        ):
+            expected_current_digest = _sha256(
+                expected_current_digest, "expected current config_sha256"
+            )
+        expected_current_arm = expected_current_arm_authority_id
+        if expected_current_arm is not _UNSET and expected_current_arm is not None:
+            expected_current_arm = _text(
+                expected_current_arm, "expected current arm authority id"
+            )
+        next_config_digest = new_config_sha256
+        if next_config_digest is not _UNSET and next_config_digest is not None:
+            next_config_digest = _sha256(next_config_digest, "new config_sha256")
+        next_arm_authority = arm_authority_id
+        if next_arm_authority is not _UNSET and next_arm_authority is not None:
+            next_arm_authority = _text(next_arm_authority, "arm authority id")
         timestamp = self._now(now)
         resolved_batches: list[
             tuple[
@@ -1375,10 +1480,9 @@ class Coordinator:
                     "queue workload differs from coordinator ledger identity: "
                     f"{resolved_workload} != {workload_row['workload']}"
                 )
-            state = self._connection.execute(
-                "SELECT sync_generation, config_path, armed "
-                "FROM coordinator_state WHERE singleton = 1"
-            ).fetchone()
+            state = self._state_locked()
+            if require_virgin_state:
+                self._require_virgin_initialization_locked(state)
             if (
                 expected_current_sync_generation is not None
                 and int(state["sync_generation"]) != expected_current_sync_generation
@@ -1398,13 +1502,28 @@ class Coordinator:
                 and bool(state["armed"]) is not expected_current_armed
             ):
                 raise CoordinatorError("guarded sync armed state changed")
+            if (
+                expected_current_digest is not _UNSET
+                and state["config_sha256"] != expected_current_digest
+            ):
+                raise CoordinatorError("guarded sync config_sha256 changed")
+            if (
+                expected_current_arm is not _UNSET
+                and state["arm_authority_id"] != expected_current_arm
+            ):
+                raise CoordinatorError("guarded sync arm authority changed")
+            if next_config_digest is _UNSET:
+                next_config_digest = state["config_sha256"]
+            if next_arm_authority is _UNSET:
+                next_arm_authority = state["arm_authority_id"]
             generation = int(state["sync_generation"]) + 1
             self._connection.execute("UPDATE batches SET active = 0")
             self._connection.execute("UPDATE jobs SET active = 0")
             self._connection.execute(
                 """
                 UPDATE coordinator_state
-                SET config_name = ?, config_path = ?, armed = ?,
+                SET config_name = ?, config_path = ?, config_sha256 = ?,
+                    arm_authority_id = ?, armed = ?,
                     max_workers = ?, performance_json = ?, poll_seconds = ?,
                     lease_seconds = ?, max_attempts = ?,
                     retry_backoff_seconds = ?, retry_backoff_max_seconds = ?,
@@ -1416,6 +1535,8 @@ class Coordinator:
                 (
                     queue_config.name,
                     str(queue_config.source_path),
+                    next_config_digest,
+                    next_arm_authority,
                     int(queue_config.armed),
                     queue_config.max_workers,
                     (
@@ -1772,6 +1893,8 @@ class Coordinator:
                     "created_jobs": created_jobs,
                     "carried_forward_jobs": carried_forward_jobs,
                     "armed": queue_config.armed,
+                    "config_sha256": next_config_digest,
+                    "arm_authority_id": next_arm_authority,
                 },
             )
         return self.snapshot()
@@ -1957,6 +2080,8 @@ class Coordinator:
         expected_active_jobs: int,
         expected_live_jobs: int,
         reason: str,
+        expected_current_config_sha256: str | None | object = _UNSET,
+        new_config_sha256: str | None | object = _UNSET,
         actor: str = "operator",
         now: float | datetime | None = None,
     ) -> dict[str, object]:
@@ -1977,6 +2102,23 @@ class Coordinator:
         expected_jobs = _positive_integer(expected_active_jobs, "expected active jobs")
         expected_live = _nonnegative_integer(expected_live_jobs, "expected live jobs")
         reason_text = _text(reason, "recovery disarm reason")
+        expected_current_digest = expected_current_config_sha256
+        if (
+            expected_current_digest is not _UNSET
+            and expected_current_digest is not None
+        ):
+            expected_current_digest = _sha256(
+                expected_current_digest, "expected current config_sha256"
+            )
+        next_config_digest = new_config_sha256
+        if next_config_digest is not _UNSET and next_config_digest is not None:
+            next_config_digest = _sha256(
+                next_config_digest, "new recovery config_sha256"
+            )
+        if expected_current_digest is not _UNSET and next_config_digest is _UNSET:
+            raise ValueError(
+                "new_config_sha256 is required with a guarded recovery digest"
+            )
         if queue_config.armed:
             raise CoordinatorError("recovery disarm requires disarmed queue TOML")
         timestamp = self._now(now)
@@ -1993,6 +2135,13 @@ class Coordinator:
                 raise CoordinatorError("recovery disarm queue name changed")
             if Path(str(state["config_path"])).resolve() != queue_config.source_path:
                 raise CoordinatorError("recovery disarm queue path changed")
+            if (
+                expected_current_digest is not _UNSET
+                and state["config_sha256"] != expected_current_digest
+            ):
+                raise CoordinatorError("recovery disarm config_sha256 changed")
+            if next_config_digest is _UNSET:
+                next_config_digest = state["config_sha256"]
 
             populations = self._connection.execute("""
                 SELECT COUNT(*) AS active_jobs,
@@ -2054,7 +2203,9 @@ class Coordinator:
                 )
 
             self._connection.execute(
-                "UPDATE coordinator_state SET armed = 0 WHERE singleton = 1"
+                "UPDATE coordinator_state SET armed = 0, config_sha256 = ? "
+                "WHERE singleton = 1",
+                (next_config_digest,),
             )
             self._event_locked(
                 "queue.recovery-disarmed",
@@ -2066,6 +2217,9 @@ class Coordinator:
                     "active_jobs": expected_jobs,
                     "live_jobs": expected_live,
                     "live_evidence_preserved": True,
+                    "previous_config_sha256": state["config_sha256"],
+                    "config_sha256": next_config_digest,
+                    "arm_authority_id": state["arm_authority_id"],
                 },
             )
         return self.status()
@@ -2657,6 +2811,51 @@ class Coordinator:
             recovered += 1
         return recovered
 
+    def _handle_automatic_expiry_locked(
+        self, now: float, *, actor: str = "coordinator"
+    ) -> bool:
+        """Apply the workload-specific automatic lease-expiry boundary.
+
+        Ordinary FID queues retain their historical auto-recovery behavior.
+        BSim queues instead stop once, preserving every expired lease and
+        attempt for the explicit, count-fenced recovery transition.
+
+        The return value is true when a BSim expired population was observed.
+        """
+
+        if durable_coordinator_workload(self._connection) != "bsim":
+            self._recover_expired_locked(now, actor=actor)
+            return False
+        expired = int(
+            self._connection.execute(
+                """
+                SELECT COUNT(*) FROM jobs
+                WHERE state IN ('leased', 'running')
+                  AND lease_expires_at <= ?
+                """,
+                (now,),
+            ).fetchone()[0]
+        )
+        if not expired:
+            return False
+        state = self._state_locked()
+        if not bool(state["paused"]):
+            self._connection.execute(
+                "UPDATE coordinator_state SET paused = 1 WHERE singleton = 1"
+            )
+            self._event_locked(
+                "queue.paused",
+                now=now,
+                actor=actor,
+                payload={
+                    "reason": "BSim lease expiry requires explicit recovery",
+                    "expired_leases": expired,
+                    "automatic_recovery": False,
+                    "expired_evidence_preserved": True,
+                },
+            )
+        return True
+
     @staticmethod
     def _retry_delay(state: sqlite3.Row, attempt_count: int) -> int:
         base = int(state["retry_backoff_seconds"])
@@ -2752,6 +2951,7 @@ class Coordinator:
         workload: str | None = None,
         batch_id: str | None = None,
         batch_ids: tuple[str, ...] | None = None,
+        expected_admission_id: str | None = None,
     ) -> dict[str, object] | None:
         """Atomically claim the first eligible job in batch and job order."""
 
@@ -2762,6 +2962,13 @@ class Coordinator:
             raise ValueError(f"unsupported worker workload: {workload}")
         if batch_id is not None and batch_ids is not None:
             raise ValueError("claim accepts either batch_id or batch_ids")
+        expected_admission = (
+            _text(expected_admission_id, "expected admission id")
+            if expected_admission_id is not None
+            else None
+        )
+        if expected_admission is not None and batch_id is None:
+            raise ValueError("expected admission id requires one claim batch_id")
         selected_batch = (
             _identifier(batch_id, "claim batch id") if batch_id is not None else None
         )
@@ -2776,8 +2983,17 @@ class Coordinator:
             raise ValueError("claim batch_ids must be non-empty and unique")
         timestamp = self._now(now)
         with self._transaction():
-            self._recover_expired_locked(timestamp)
+            bsim_expiry_stop = self._handle_automatic_expiry_locked(timestamp)
             state = self._state_locked()
+            if expected_admission is not None and (
+                state["active_batch_id"] != selected_batch
+                or state["active_admission_id"] != expected_admission
+            ):
+                raise CoordinatorError(
+                    "active batch admission differs from expected claim authority"
+                )
+            if bsim_expiry_stop:
+                return None
             if not bool(state["armed"]) or bool(state["paused"]):
                 return None
             active_workers = self._connection.execute("""
@@ -2893,6 +3109,8 @@ class Coordinator:
                 event_payload["worker_pool"] = pool
             if workload is not None:
                 event_payload["worker_workload"] = workload
+            if expected_admission is not None:
+                event_payload["admission_id"] = expected_admission
             self._event_locked(
                 "job.claimed",
                 now=timestamp,
@@ -2919,10 +3137,19 @@ class Coordinator:
         now: float | datetime | None = None,
         pool: str | None = None,
         workload: str | None = None,
+        batch_id: str | None = None,
+        expected_admission_id: str | None = None,
     ) -> dict[str, object] | None:
         """Alias for :meth:`claim`."""
 
-        return self.claim(worker_id, now=now, pool=pool, workload=workload)
+        return self.claim(
+            worker_id,
+            now=now,
+            pool=pool,
+            workload=workload,
+            batch_id=batch_id,
+            expected_admission_id=expected_admission_id,
+        )
 
     def _lease_payload(self, row: sqlite3.Row) -> dict[str, object]:
         cell = self._connection.execute(
@@ -2956,7 +3183,7 @@ class Coordinator:
         lease_generation: int,
         now: float,
     ) -> sqlite3.Row:
-        self._recover_expired_locked(now)
+        self._handle_automatic_expiry_locked(now)
         row = self._connection.execute(
             "SELECT * FROM jobs WHERE job_id = ?", (job_id,)
         ).fetchone()
@@ -4499,6 +4726,7 @@ class Coordinator:
         claimable_jobs = int(eligible["count"])
         active_workers = counts["leased"] + counts["running"]
         max_workers = int(state["max_workers"])
+        state_columns = set(state.keys())
         armed = bool(state["armed"])
         paused = bool(state["paused"])
         if not armed:
@@ -4523,6 +4751,14 @@ class Coordinator:
             "status": runtime_status,
             "config_name": state["config_name"],
             "config_path": state["config_path"],
+            "config_sha256": (
+                state["config_sha256"] if "config_sha256" in state_columns else None
+            ),
+            "arm_authority_id": (
+                state["arm_authority_id"]
+                if "arm_authority_id" in state_columns
+                else None
+            ),
             "armed": armed,
             "paused": paused,
             "max_workers": max_workers,

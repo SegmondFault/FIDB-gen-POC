@@ -11,6 +11,7 @@ The current project is larger than a demonstration script. It includes:
 - host-scoped managed and external toolchain/emulator providers;
 - local and remote worker coordination with durable SQLite state;
 - Ghidra FID/FIDBF production and linked-image reference populations;
+- portable Ghidra BSim signature capture from sealed object evidence;
 - per-cohort machine validation and corpus-level hash-discrimination evidence;
 - dry-run-first retention and evidence-preserving recovery; and
 - safeguarded, checksum-verified database export.
@@ -57,6 +58,7 @@ The complete documentation map is in [`docs/README.md`](docs/README.md).
 | Hash discrimination | [`docs/validation/hash-discrimination.md`](docs/validation/hash-discrimination.md) |
 | Retention and garbage collection | [`docs/operations/retention.md`](docs/operations/retention.md) |
 | Database export | [`docs/operations/export.md`](docs/operations/export.md) |
+| BSim evidence capture | [`docs/operations/agent-runbook.md#bsim-evidence-capture`](docs/operations/agent-runbook.md#bsim-evidence-capture) |
 | Operator recovery | [`operations/RECOVERY_RUNBOOK.md`](operations/RECOVERY_RUNBOOK.md) |
 | Maintainer and agent entrypoint | [`AGENTS.md`](AGENTS.md) |
 | Detailed agent handoff | [`docs/operations/agent-runbook.md`](docs/operations/agent-runbook.md) |
@@ -78,6 +80,7 @@ targets/            Target/ABI catalogue
 toolchains/         Toolchain routes, packs, profiles and qualifications
 emulators/          Host-scoped managed and external emulator providers
 performance/        Host detection and execution profiles
+bsim/               Reviewed BSim capture, dispatch and generation authorities
 batches/            Reviewed width-batch definitions
 campaigns/          Long-horizon corpus programmes
 plans/              Reviewed plans plus deterministic materialisations

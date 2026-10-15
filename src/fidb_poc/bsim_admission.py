@@ -12,6 +12,7 @@ from typing import Any, Mapping
 ARM_SCHEMA = "fidb-bsim-c10-arm-admission/v2"
 LIBRARY_SCHEMA = "fidb-bsim-c10-library-admission/v2"
 ALLOCATION_SCHEMA = "fidb-bsim-c10-allocation-generation/v1"
+TYPED_CANARY_SCHEMA = "fidb-bsim-c10-typed-canary-admission/v1"
 
 
 class BSimAdmissionError(ValueError):
@@ -156,9 +157,9 @@ def build_arm_receipt(
     assert_no_chain(config)
     source_generation = _positive(source_sync_generation, "source sync generation")
     target_generation = _positive(armed_sync_generation, "armed sync generation")
-    if target_generation != source_generation + 1:
+    if source_generation != 1 or target_generation != 2:
         raise BSimAdmissionError(
-            "armed sync generation must immediately follow source sync generation"
+            "BSim arm must be the exact coordinator transition from generation 1 to 2"
         )
     core = {
         "schema_version": ARM_SCHEMA,
@@ -196,6 +197,124 @@ def ensure_arm_receipt(path: Path, document: Mapping[str, Any]) -> None:
     except BSimAdmissionError:
         if not path.is_file() or load_json(path, "arm receipt") != dict(document):
             raise
+
+
+def build_typed_canary_admission(
+    *,
+    root: Path,
+    state: Path,
+    queue: Path,
+    plan: Path,
+    manifest: Path,
+    config: Any,
+    descriptor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build the isolated one-cell typed execution admission."""
+
+    assert_no_chain(config)
+    if (
+        not config.armed
+        or config.max_workers != 1
+        or list(config.batch_order) != ["typed-canary-sqlite"]
+        or descriptor.get("schema_version") != "fidb-bsim-c10-typed-canary/v1"
+        or descriptor.get("chunk_id") != "canary-02-sqlite"
+        or descriptor.get("expected_cells") != 1
+        or descriptor.get("max_workers") != 1
+        or descriptor.get("production_admission_effect") != "none"
+        or descriptor.get("counts_toward_stratum_qualification") is not False
+    ):
+        raise BSimAdmissionError("typed-canary admission authority is invalid")
+    core = {
+        "schema_version": TYPED_CANARY_SCHEMA,
+        "state_path": state.resolve().relative_to(root.resolve()).as_posix(),
+        "queue": _relative_file(root, queue, "typed-canary queue"),
+        "plan": _relative_file(root, plan, "generated plan"),
+        "manifest": _relative_file(root, manifest, "materialized manifest"),
+        "batch_id": "typed-canary-sqlite",
+        "chunk_id": descriptor["chunk_id"],
+        "source_cell_id": descriptor["source_cell_id"],
+        "sync_generation": 1,
+        "expected_jobs": 1,
+        "max_workers": 1,
+        "chain_batches": False,
+        "lookahead_allowed": False,
+        "production_admission_effect": "none",
+        "counts_toward_stratum_qualification": False,
+    }
+    return {
+        **core,
+        "admission_id": canonical_sha256(
+            "fidb-bsim-c10-typed-canary-admission-v1", core
+        ),
+    }
+
+
+def ensure_typed_canary_admission(path: Path, document: Mapping[str, Any]) -> None:
+    admission_id = document.get("admission_id")
+    if not isinstance(admission_id, str) or path.name != f"{admission_id}.json":
+        raise BSimAdmissionError(
+            "typed-canary admission path differs from its identity"
+        )
+    if path.exists() or path.is_symlink():
+        if load_json(path, "typed-canary admission") != dict(document):
+            raise BSimAdmissionError("typed-canary admission identity conflict")
+        return
+    try:
+        write_json_exclusive(path, document)
+    except BSimAdmissionError:
+        if not path.is_file() or load_json(path, "typed-canary admission") != dict(
+            document
+        ):
+            raise
+
+
+def validate_typed_canary_admission(
+    *,
+    root: Path,
+    receipt_path: Path,
+    state: Path,
+    queue: Path,
+    plan: Path,
+    manifest: Path,
+    config: Any,
+    descriptor: Mapping[str, Any],
+    status: Mapping[str, Any],
+    block: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    receipt = load_json(receipt_path, "typed-canary admission")
+    expected = build_typed_canary_admission(
+        root=root,
+        state=state,
+        queue=queue,
+        plan=plan,
+        manifest=manifest,
+        config=config,
+        descriptor=descriptor,
+    )
+    if receipt != expected:
+        raise BSimAdmissionError("typed-canary admission differs from authority")
+    expected_path = (
+        state.resolve().parent / "admissions" / f"{receipt['admission_id']}.json"
+    )
+    if receipt_path.resolve() != expected_path:
+        raise BSimAdmissionError("typed-canary admission path differs from identity")
+    if (
+        status.get("sync_generation") != 1
+        or status.get("armed") is not True
+        or status.get("config_sha256") != receipt["queue"]["sha256"]
+        or status.get("arm_authority_id") != receipt["admission_id"]
+        or sum(int(value) for value in status.get("counts", {}).values()) != 1
+    ):
+        raise BSimAdmissionError("typed-canary admission differs from coordinator")
+    if block is not None and (
+        block.get("active") is not True
+        or block.get("batch_id") != receipt["batch_id"]
+        or block.get("admission_id") != receipt["admission_id"]
+        or block.get("claim_batch_ids") != [receipt["batch_id"]]
+        or block.get("lookahead", {}).get("active") is True
+    ):
+        raise BSimAdmissionError("typed-canary execution block differs from admission")
+    return receipt
 
 
 def validate_arm_receipt(
@@ -237,9 +356,9 @@ def validate_arm_receipt(
     target_generation = _positive(
         receipt.get("armed_sync_generation"), "armed sync generation"
     )
-    if target_generation != source_generation + 1:
+    if source_generation != 1 or target_generation != 2:
         raise BSimAdmissionError(
-            "armed sync generation must immediately follow source sync generation"
+            "BSim arm must be the exact coordinator transition from generation 1 to 2"
         )
     if (
         receipt.get("state_path")
@@ -279,6 +398,10 @@ def validate_arm_receipt(
         "fidb-bsim-c10-arm-admission-v2", core
     ):
         raise BSimAdmissionError("arm receipt identity is invalid")
+    if status.get("arm_authority_id") != receipt.get("arm_id"):
+        raise BSimAdmissionError(
+            "arm receipt differs from the durable coordinator arm authority"
+        )
     if receipt_path.name != f"{receipt['arm_id']}.json":
         raise BSimAdmissionError("arm receipt path differs from its identity")
     return receipt
@@ -293,12 +416,17 @@ def build_library_admission(
     sync_generation: int,
     expected_batch_jobs: int,
 ) -> dict[str, Any]:
+    generation = _positive(sync_generation, "sync generation")
+    if generation != 2:
+        raise BSimAdmissionError(
+            "BSim library admission requires exact sync generation 2"
+        )
     core = {
         "schema_version": LIBRARY_SCHEMA,
         "arm_receipt": _relative_file(root, arm_receipt, "arm receipt"),
         "batch_id": batch_id,
         "chunk_id": chunk_id,
-        "sync_generation": _positive(sync_generation, "sync generation"),
+        "sync_generation": generation,
         "expected_batch_jobs": _positive(expected_batch_jobs, "batch jobs"),
         "chain_batches": False,
         "lookahead_allowed": False,
@@ -354,6 +482,10 @@ def validate_library_admission(
     }
     if set(receipt) != expected_keys:
         raise BSimAdmissionError("library-admission field set is invalid")
+    if receipt.get("sync_generation") != 2:
+        raise BSimAdmissionError(
+            "BSim library admission requires exact sync generation 2"
+        )
     _validate_reference(root, receipt.get("arm_receipt"), arm_receipt, "arm receipt")
     if (
         receipt.get("admission_id") != block.get("admission_id")

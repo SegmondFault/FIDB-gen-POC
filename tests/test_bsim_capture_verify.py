@@ -7,9 +7,11 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 from fidb_poc.bsim_capture_verify import (
     BSimCaptureVerificationError,
+    _extract_and_hash_bundle,
     _verify_unique_fresh_bsim_reconciliation,
     guard_md5_identity_rows,
     verify_capture_output,
@@ -725,6 +727,30 @@ class CaptureFixture:
 
 
 class BSimCaptureVerificationTests(unittest.TestCase):
+    def test_zstd_is_rehashed_immediately_before_decompression(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "zstd"
+            executable.write_bytes(b"tampered executable")
+            bundle = root / "bundle.tar.zst"
+            bundle.write_bytes(b"bundle")
+            destination = root / "content"
+            destination.mkdir()
+            with (
+                mock.patch("fidb_poc.bsim_capture_verify.subprocess.run") as run,
+                self.assertRaisesRegex(
+                    BSimCaptureVerificationError,
+                    "changed immediately before decompression",
+                ),
+            ):
+                _extract_and_hash_bundle(
+                    bundle,
+                    destination,
+                    zstd_executable=executable,
+                    expected_zstd_sha256="0" * 64,
+                )
+            run.assert_not_called()
+
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name)
@@ -754,6 +780,23 @@ class BSimCaptureVerificationTests(unittest.TestCase):
         self.assertEqual(1, result["unique_vector_count"])
         self.assertEqual(1, result["md5_identity_count"])
         self.assertGreater(result["verified_file_identity_references"], 10)
+
+    def test_verifier_uses_explicit_scratch_root(self) -> None:
+        scratch = self.root / "typed-attempt/tmp"
+        with mock.patch(
+            "fidb_poc.bsim_capture_verify.tempfile.TemporaryDirectory",
+            wraps=tempfile.TemporaryDirectory,
+        ) as temporary_directory:
+            result = verify_capture_output(
+                project_root=self.root,
+                output=self.fixture.output,
+                capture=self.fixture.capture,
+                plan=self.fixture.plan,
+                scratch_root=scratch,
+            )
+
+        self.assertEqual(result["status"], "pass")
+        self.assertEqual(temporary_directory.call_args.kwargs["dir"], scratch.resolve())
 
     def test_rejects_bundle_byte_tamper(self) -> None:
         with self.fixture.bundle_path.open("ab") as stream:
