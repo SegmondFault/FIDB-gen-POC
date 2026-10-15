@@ -249,6 +249,22 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(recipe.sha256, source["sha256"])
             self.assertEqual(recipe.source_directory, source["source_directory"])
 
+    def test_four_source_rank_21_30_operational_recipe_pins_match(self):
+        root = Path(__file__).resolve().parents[1]
+        source_pack = tomllib.loads(
+            (root / "sources/c80-021-030-v1.toml").read_text(encoding="utf-8")
+        )
+
+        for source in source_pack["source"]:
+            configuration = load_configuration(
+                root / "worker.toml",
+                request_override=(f'{source["id"]}@{source["version"]}',),
+            )
+            recipe = configuration.libraries[0]
+            self.assertEqual(recipe.url, source["url"])
+            self.assertEqual(recipe.sha256, source["sha256"])
+            self.assertEqual(recipe.source_directory, source["source_directory"])
+
     def test_priority_native_recipe_pins_match_the_acquisition_lock(self):
         root = Path(__file__).resolve().parents[1]
         lock = tomllib.loads(
@@ -353,10 +369,11 @@ class ConfigurationTests(unittest.TestCase):
 
         recipe = configuration.libraries[0]
         self.assertEqual(recipe.preferred_build_system, "glib-meson")
-        self.assertEqual(len(recipe.build_inputs), 7)
+        self.assertEqual(len(recipe.build_inputs), 8)
         self.assertEqual(
             {row.filename for row in recipe.build_inputs},
             {
+                "libiconv-1.19.tar.gz",
                 "pcre2-10.46.tar.bz2",
                 "pcre2_10.46-1_patch.zip",
                 "libffi-3.5.2.tar.gz",

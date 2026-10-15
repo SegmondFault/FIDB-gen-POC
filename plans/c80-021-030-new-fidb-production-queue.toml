@@ -1,0 +1,173 @@
+# Reviewed active copy of the generated C80 ranks 21–30 queue.
+# The generated candidate remains disarmed and reproducible under
+# plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/.
+schema_version = "fidb-queue/v1"
+name = "c80-021-030-new-fidb-production-queue"
+
+[queue]
+armed = false
+performance_profile = "reference-host-127g-throughput"
+max_workers = 32
+batch_order = ["c80-021-030-new-fidb-auto-30m-45m-chunk-001", "c80-021-030-new-fidb-auto-30m-45m-chunk-002", "c80-021-030-new-fidb-auto-30m-45m-chunk-003", "c80-021-030-new-fidb-auto-30m-45m-chunk-004", "c80-021-030-new-fidb-auto-30m-45m-chunk-005", "c80-021-030-new-fidb-auto-30m-45m-chunk-006", "c80-021-030-new-fidb-auto-30m-45m-chunk-007", "c80-021-030-new-fidb-auto-30m-45m-chunk-008", "c80-021-030-new-fidb-auto-30m-45m-chunk-009", "c80-021-030-new-fidb-auto-30m-45m-chunk-010", "c80-021-030-new-fidb-auto-30m-45m-chunk-011", "c80-021-030-new-fidb-auto-30m-45m-chunk-012", "c80-021-030-new-fidb-auto-30m-45m-chunk-013", "c80-021-030-new-fidb-auto-30m-45m-chunk-014", "c80-021-030-new-fidb-auto-30m-45m-chunk-015"]
+poll_seconds = 5
+lease_seconds = 3600
+max_attempts = 3
+retry_backoff_seconds = 30
+retry_backoff_max_seconds = 900
+authority_failure_threshold = 5
+
+[schedule]
+enabled = true
+timezone = "Europe/Luxembourg"
+days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start = "00:00"
+stop_claiming = "23:59"
+finish_started_batch = true
+chain_batches = true
+
+[schedule.tail_fill]
+enabled = true
+max_active_blocks = 2
+minimum_idle_slots = 4
+conservative_block_minutes = 60
+require_estimated_fit_before_cutoff = true
+
+[resources]
+min_available_memory_gib = 12
+min_free_disk_gib = 200
+max_load_per_cpu = 1.0
+max_temperature_c = 100
+
+[notifications]
+events = ["job-failed", "job-requeued", "queue-drained", "resource-blocked", "schedule-cutoff"]
+outbox = "var/fidb-notifications/c80-021-030-new-fidb.jsonl"
+timeout_seconds = 10
+
+[watchdog]
+enabled = true
+cancel_grace_seconds = 30
+
+[[watchdog.stages]]
+stage = "ghidra-import-analysis"
+ceiling_seconds = 9000
+progress_stall_seconds = 2400
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-001"
+name = "magickcore · width chunk 001"
+plan = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/chunk-001.toml"
+plan_sha256 = "d28988f385eb2ec7a500fde141aa2f3af92f9b8a0711b4dae733038e3fc32f85"
+queue_digest = "82653dcd55acb08865ad3af5f2ac7e509a5ef91ee72bb968ef03d3e6d4ef1d08"
+executions = 54
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-002"
+name = "magickcore · width chunk 002"
+plan = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/chunk-002.toml"
+plan_sha256 = "99943c510f646b8a76535feab257dcd008129391bdcdc1ac04bd16755d16a69f"
+queue_digest = "d9091724922f4bf25bc3d44dbb70069d4177925e432fb6407c3970e9a99f6fe8"
+executions = 54
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-003"
+name = "magickcore · width chunk 003"
+plan = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/chunk-003.toml"
+plan_sha256 = "8e950f2e51baa80b09c8372983f65c9000d378cb3ab4ec5ab923baf5193ea1e5"
+queue_digest = "4d8a2b7de70eb20b5e40e63afd4e2b93c84b7b7fe9e9e5e619f15de5a580da0f"
+executions = 54
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-004"
+name = "magickcore · width chunk 004"
+plan = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/chunk-004.toml"
+plan_sha256 = "a4f5cadce6abf55894bb376017abee890e5eb971a72f0145bf4163a4733fb281"
+queue_digest = "1f6588fb40c7576d7cb477436194e9ec05d48b29f3629733cf476087b9a7e094"
+executions = 54
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-005"
+name = "magickcore + fmt · width chunk 005"
+plan = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/chunk-005.toml"
+plan_sha256 = "eef45e800182cdaa93263d2888eaff3eaf63321d1fa08d172ebc08ba3a500dfd"
+queue_digest = "758f58c2eefebbf4ab6eb28c3896a08b92889f8fcc2c811125f07fcf45083aab"
+executions = 132
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-006"
+name = "fmt + expat · width chunk 006"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-006.toml"
+plan_sha256 = "442a2abf8fe288048ccadf7ee430c3910c2fe4b87c72de452d08d0ec7c77c3d4"
+queue_digest = "3b444bb3c21d8f201e700eb420c7ea13b51957aff6a9e0a40cc0062623019c03"
+executions = 144
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-007"
+name = "expat · width chunk 007"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-007.toml"
+plan_sha256 = "817402941d7bf2e6acbdda83de609cf77ed503f25cb45d985f011e857331356d"
+queue_digest = "ba4bfe9c6f42c024b876557e8393ced19ead2d2dc0e74e926a4ed47e2ecf5b9d"
+executions = 144
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-008"
+name = "expat + fontconfig · width chunk 008"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-008.toml"
+plan_sha256 = "08020c088d5fec2aee2e55166edc2d3f110e222afc2b1a935de46d684b1b1fe5"
+queue_digest = "9af4fa25cccc9e5a2bab01e1e02e9a9070af754a928004c15790463c775eb543"
+executions = 114
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-009"
+name = "fontconfig · width chunk 009"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-009.toml"
+plan_sha256 = "b3ca01570bb57e9b3b900e1e8af7afc4457c41197260a87b7899a5b22c972f2b"
+queue_digest = "0b3ca6311927445831446b1454eb6db086942ecc8db7a6188ad12274a1ba76e6"
+executions = 108
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-010"
+name = "fontconfig + cairo · width chunk 010"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-010.toml"
+plan_sha256 = "b470e197671d5dc8a4735ef974fc6d8c1b3c586a4a1e3c64a4d1505480863f38"
+queue_digest = "3e8086f23f10c090a2a98de7e40f853b28878b8f318b949b8b88dcffc6a46e01"
+executions = 138
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-011"
+name = "cairo + bzip2 · width chunk 011"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-011.toml"
+plan_sha256 = "d4effa7def33d934180a17a202ecf5f738817c35a9b2b8dcc7ba231d794a253c"
+queue_digest = "aeceb64e5fb1bf14f9041a25e826a2489c4c69d8f019195c71ea900c1b52e37c"
+executions = 144
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-012"
+name = "bzip2 · width chunk 012"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-012.toml"
+plan_sha256 = "cb16c0f49e7dfc914d79992803bed9ea0bd1a1ad59d95cea86a2eede0fd3beb7"
+queue_digest = "eb6f32566d014b4b73fbb3059f19114fe1aa6983abcd216e8ffa70ac154b7c97"
+executions = 144
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-013"
+name = "bzip2 + libtiff · width chunk 013"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-013.toml"
+plan_sha256 = "066fcb8ba2083a30d0d47f8ee7ad32aede1b290674529c500675281102162312"
+queue_digest = "371aed0de789fb4c304b47996988e63f8696a9b4ecb2958bea116dddea7b1ce8"
+executions = 120
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-014"
+name = "libtiff · width chunk 014"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-014.toml"
+plan_sha256 = "c82e65783b6d3e5ef933df960274af4e74ff3dff1bc2edaf6f066fd3d5f830d0"
+queue_digest = "12186d02a92437c563e2acd8b706e9733c6bad2c52f8a7be9f462509af43f3bc"
+executions = 108
+
+[[batch]]
+id = "c80-021-030-new-fidb-auto-30m-45m-chunk-015"
+name = "libtiff · width chunk 015"
+plan = "plans/recovery-stable/c80-021-030-new-fidb/chunk-015.toml"
+plan_sha256 = "459dc44f31cdd631989856faa0fb465402f8d992be188dde914aaaf98d0efc2a"
+queue_digest = "448e165b596975e0fc9cbf3d11637b5576cf23073c7224322e4ea4e2bc32153c"
+executions = 36

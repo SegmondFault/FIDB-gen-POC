@@ -1,0 +1,38 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "fontconfig"
+version = "2.18.3"
+url = "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/2.18.3/fontconfig-2.18.3.tar.gz"
+sha256 = "9ae01e1d53acdef56010c5451cd34aa41d325b2faccd8606448d8fa01b2496b3"
+source_directory = "fontconfig-2.18.3"
+project_markers = ["meson.build", "fontconfig/fontconfig.h.in"]
+allowed_build_systems = ["fontconfig-meson", "meson", "cargo"]
+preferred_build_system = "fontconfig-meson"
+static_archives = ["libfontconfig.a"]
+
+[[build_inputs]]
+kind = "source-tree"
+name = "gperf"
+version = "3.3"
+url = "https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz"
+sha256 = "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8"
+filename = "gperf-3.3.tar.gz"
+source_directory = "gperf-3.3"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "freetype"
+version = "2.14.3"
+url = "https://downloads.sourceforge.net/project/freetype/freetype2/2.14.3/freetype-2.14.3.tar.xz"
+sha256 = "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
+filename = "freetype-2.14.3.tar.xz"
+source_directory = "freetype-2.14.3"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "expat"
+version = "2.8.4"
+url = "https://github.com/libexpat/libexpat/releases/download/R_2_8_4/expat-2.8.4.tar.xz"
+sha256 = "656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7"
+filename = "expat-2.8.4.tar.xz"
+source_directory = "expat-2.8.4"

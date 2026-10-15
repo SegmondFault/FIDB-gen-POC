@@ -56,6 +56,23 @@ class CampaignProgrammeTests(unittest.TestCase):
         self.assertEqual(cmake["stage"], "candidate-screen")
         self.assertEqual(sqlite["subject_id"], "sqlite")
         self.assertTrue(sqlite["source_pinned"])
+        libtool = next(row for row in candidates if row["canonical_key"] == "libtool")
+        dbus = next(row for row in candidates if row["canonical_key"] == "dbus")
+        self.assertEqual(libtool["subject_id"], "libltdl")
+        self.assertEqual(dbus["subject_id"], "libdbus")
+        self.assertTrue(libtool["screened"])
+        self.assertTrue(dbus["screened"])
+        imagemagick = next(
+            row for row in candidates if row["canonical_key"] == "imagemagick"
+        )
+        krb5 = next(row for row in candidates if row["canonical_key"] == "krb5")
+        expat = next(row for row in candidates if row["canonical_key"] == "expat")
+        self.assertEqual(imagemagick["subject_id"], "magickcore")
+        self.assertEqual(krb5["subject_id"], "libkrb5")
+        self.assertEqual(
+            expat["source"]["authority_path"], "sources/c80-021-030-v1.toml"
+        )
+        self.assertEqual(expat["source"]["version"], "2.8.4")
         opengl = next(row for row in candidates if row["canonical_key"] == "opengl")
         self.assertFalse(opengl["research_source_pinned"])
         self.assertIn("virtual-system-interface", opengl["research_source_reason"])

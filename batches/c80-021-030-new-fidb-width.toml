@@ -1,0 +1,33 @@
+schema_version = "fidb-width-batch/v1"
+id = "batch-c80-021-030-new-fidb"
+name = "c80-021-030-new-fidb-width"
+label = "C80 ranks 21–30 · seven missing FIDB subjects · exact non-Apple width v2"
+state = "defined-disarmed"
+language_id = "c"
+purpose = "Build only the seven reviewed subjects absent from the sealed C36 corpus. Existing ncurses, Readline and libkrb5 cells remain separate immutable evidence and are joined later by the validation cohort registry."
+source_pack = "sources/c80-021-030-v1.toml"
+source_pack_sha256 = "9d528de4cdef5402fe1fef80ec5c12516f44aad7a06982e3443fcd69b2fd8cbb"
+source_ids = [
+  "magickcore",
+  "fmt",
+  "expat",
+  "fontconfig",
+  "cairo",
+  "bzip2",
+  "libtiff",
+]
+width_authority = "coverage/c-width-v2.toml"
+width_authority_sha256 = "228669026327dd6aee49af151167fa82e89dc3307bfdc795612682a73762d6f0"
+width_route_profile_digest = "2d2c7f74dff3fac244bc19f92c83885db8f9605ac2f3eca195a8b81ef1a3861d"
+width_study = "coverage/c80-ranks-21-30-fidb-ingestion-v1.toml"
+width_study_sha256 = "6343a3bf16784be6624c3fdf9f3ceb993e7648f0f7d5df65d8bb42dd3b3a14ae"
+recipe_policy = "Resolve each selected subject as its reusable library component at the exact operational source pin. Target applicability is fail-closed and may narrow only on retained target-edge qualification evidence."
+queue_policy = "Definition only. Keep disarmed until all seven subjects have reviewed recipes, a current qualification seal and a representative full-path FIDB canary."
+
+[expected]
+libraries = 7
+route_profiles = 37
+compiler_identities = 10
+executable_treatments = 6
+executions_per_library = 222
+total_executions = 1554

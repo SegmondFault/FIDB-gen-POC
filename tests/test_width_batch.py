@@ -180,6 +180,30 @@ class WidthBatchTests(unittest.TestCase):
         self.assertEqual(projected["readiness"]["materializable_executions"], 1_332)
         self.assertEqual(projected["readiness"]["blocked_executions"], 888)
 
+    def test_four_source_21_to_30_new_subjects_are_qualification_sealed(self):
+        path = self.root / "batches/c80-021-030-new-fidb-width.toml"
+        batch = load_width_batch(self.root, path)
+        projected = project_width_batch_readiness(
+            batch, authority_catalog(self.root)["recipes"]
+        )
+
+        self.assertEqual(
+            [(row["rank"], row["id"]) for row in batch["libraries"]],
+            [
+                (1, "magickcore"),
+                (3, "fmt"),
+                (4, "expat"),
+                (5, "fontconfig"),
+                (6, "cairo"),
+                (7, "bzip2"),
+                (9, "libtiff"),
+            ],
+        )
+        self.assertEqual(batch["summary"]["total_executions"], 1_554)
+        self.assertEqual(projected["readiness"]["recipe_ready_libraries"], 7)
+        self.assertEqual(projected["readiness"]["materializable_executions"], 1_536)
+        self.assertEqual(projected["readiness"]["blocked_executions"], 18)
+
     def test_recipe_gates_expose_reviewed_libraries_without_arming_queue(self):
         catalog = authority_catalog(self.root)
         batch = project_width_batch_readiness(

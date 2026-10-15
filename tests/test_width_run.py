@@ -45,6 +45,9 @@ class WidthRunTests(unittest.TestCase):
         self.assertEqual(preview["build_jobs_per_cell"], 4)
         self.assertEqual(preview["ghidra_heap_mib"], 4096)
         self.assertEqual(preview["java_tool_options"], "-Xmx4096m")
+        self.assertEqual(
+            preview["fixed_recipe_sha256"], plan.configuration.libraries[0].sha256
+        )
         self.assertEqual(preview["build_cells_per_replay"], qualified * 6)
         self.assertEqual(preview["replays"], 1)
         self.assertEqual(preview["scheduled_executions"], qualified * 6)

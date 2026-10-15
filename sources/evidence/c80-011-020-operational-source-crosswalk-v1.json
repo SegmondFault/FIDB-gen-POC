@@ -1,0 +1,24 @@
+{
+  "schema_version": "fidb-operational-source-crosswalk/v1",
+  "authority": "sources/locks/c80-four-source-n80-v1.toml",
+  "cohort": "c80-011-020",
+  "state": "reviewed-source-selection",
+  "decisions": [
+    {
+      "subject": "zstd@1.5.7",
+      "research_archive_sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
+      "operational_archive_sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "comparison": "extract-both-strip-single-top-level-directory-then-diff-qr",
+      "differences": 0,
+      "decision": "reuse-existing-operational-pin"
+    },
+    {
+      "subject": "pcre2@10.48",
+      "research_archive_sha256": "b6c68fdf6f3ac31388b50aa89ff0fc49c00c987c16e7b5146491d12003f2c8ed",
+      "operational_archive_sha256": "ebcc25aadf2a51fa1fefa9b8bc9e7a79b3dae86870a0f1152a22e42befd46888",
+      "comparison": "extract-both-strip-single-top-level-directory-then-diff-qr",
+      "differences": 0,
+      "decision": "reuse-existing-operational-pin"
+    }
+  ]
+}

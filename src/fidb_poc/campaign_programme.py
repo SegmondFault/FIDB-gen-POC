@@ -147,28 +147,63 @@ def _candidate_rows(path: Path) -> list[dict[str, object]]:
 
 
 def _reviewed_sources(root: Path) -> dict[str, dict[str, object]]:
-    """Return the broadest reviewed C source pack, with verified cache state."""
+    """Return reviewed C80 source decisions, with verified cache state.
 
-    packs = [
-        load_source_pack(path)
-        for path in sorted((root / "sources").glob("c-top*-v1.toml"))
-    ]
-    if not packs:
+    The older two-source calibration is cumulative in ``c-top*-v1``.  New
+    four-source cohorts are intentionally smaller ``c80-*-v1`` packs, so they
+    are merged by canonical subject instead of being hidden by the broadest
+    calibration pack. Conflicting reviewed pins fail closed.
+    """
+
+    calibration_paths = sorted((root / "sources").glob("c-top*-v1.toml"))
+    four_source_paths = sorted(
+        (root / "sources").glob("c80-[0-9][0-9][0-9]-[0-9][0-9][0-9]-v1.toml")
+    )
+    if not calibration_paths and not four_source_paths:
         return {}
-    pack = max(packs, key=lambda row: len(row["source"]))
     downloads = root / MANAGED_SOURCE_DOWNLOADS
-    result = {}
-    for source in pack["source"]:
-        inspection = inspect_cached(downloads, str(source["sha256"]))
-        result[str(source["id"])] = {
-            "id": source["id"],
-            "label": source["label"],
-            "version": source["version"],
-            "authority_path": str(Path(str(pack["catalog_path"])).relative_to(root)),
-            "authority_sha256": pack["catalog_sha256"],
-            "cache_state": inspection.state,
-            "cache_bytes": inspection.bytes,
-        }
+    result: dict[str, dict[str, object]] = {}
+
+    def merge_tier(paths: list[Path], *, override_previous_tier: bool) -> None:
+        tier_pins: dict[str, tuple[str, str, str]] = {}
+        for path in paths:
+            pack = load_source_pack(path)
+            for source in pack["source"]:
+                subject_id = str(source["id"])
+                pin = (
+                    str(source["version"]),
+                    str(source["url"]),
+                    str(source["sha256"]),
+                )
+                previous = tier_pins.get(subject_id)
+                if previous is not None and previous != pin:
+                    raise ValueError(
+                        f"reviewed C80 source packs conflict for {subject_id}: "
+                        f"{previous[0]} vs {pin[0]}"
+                    )
+                tier_pins[subject_id] = pin
+                if subject_id in result and not override_previous_tier:
+                    previous_version = str(result[subject_id]["version"])
+                    if previous_version != pin[0]:
+                        raise ValueError(
+                            f"reviewed C80 source packs conflict for {subject_id}: "
+                            f"{previous_version} vs {pin[0]}"
+                        )
+                inspection = inspect_cached(downloads, str(source["sha256"]))
+                result[subject_id] = {
+                    "id": source["id"],
+                    "label": source["label"],
+                    "version": source["version"],
+                    "authority_path": str(
+                        Path(str(pack["catalog_path"])).relative_to(root)
+                    ),
+                    "authority_sha256": pack["catalog_sha256"],
+                    "cache_state": inspection.state,
+                    "cache_bytes": inspection.bytes,
+                }
+
+    merge_tier(calibration_paths, override_previous_tier=False)
+    merge_tier(four_source_paths, override_previous_tier=True)
     return result
 
 

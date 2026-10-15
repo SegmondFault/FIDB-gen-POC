@@ -55,6 +55,22 @@ subject_id = "sqlite"
 candidate_key = "xz-utils"
 subject_id = "xz"
 
+[[identity_aliases]]
+candidate_key = "libtool"
+subject_id = "libltdl"
+
+[[identity_aliases]]
+candidate_key = "dbus"
+subject_id = "libdbus"
+
+[[identity_aliases]]
+candidate_key = "imagemagick"
+subject_id = "magickcore"
+
+[[identity_aliases]]
+candidate_key = "krb5"
+subject_id = "libkrb5"
+
 [[cohorts]]
 id = "c80-001-010"
 order = 1

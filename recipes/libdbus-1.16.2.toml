@@ -1,0 +1,14 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "libdbus"
+version = "1.16.2"
+url = "https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz"
+sha256 = "0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2"
+source_directory = "dbus-1.16.2"
+project_markers = ["meson.build", "dbus/dbus.h"]
+allowed_build_systems = ["libdbus-meson", "meson", "cmake"]
+preferred_build_system = "libdbus-meson"
+static_archives = ["libdbus-1.a"]
+# This subject is the reusable client library, not dbus-daemon or the tools.
+# Begin with Linux and admit other target OSes only after qualification.
+supported_target_os = ["linux"]

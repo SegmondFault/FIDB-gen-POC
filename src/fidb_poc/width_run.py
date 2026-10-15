@@ -344,6 +344,9 @@ def width_run_preview(
         for route, treatments in plan.route_treatments
         for treatment in treatments
     ]
+    if len(plan.configuration.libraries) != 1:
+        raise ValueError("width run must resolve exactly one fixed recipe")
+    fixed_library = plan.configuration.libraries[0]
     return {
         "schema_version": WIDTH_RUN_SCHEMA,
         "state": "disarmed-preview",
@@ -351,6 +354,7 @@ def width_run_preview(
         "width_id": plan.compilation["id"],
         "compilation_digest": plan.compilation["compilation_digest"],
         "fixed_recipe": plan.compilation["fixed_recipe"],
+        "fixed_recipe_sha256": fixed_library.sha256,
         "replays": plan.replays,
         "build_cells_per_replay": plan.cell_count,
         "scheduled_executions": plan.cell_count * plan.replays,
@@ -998,6 +1002,7 @@ def execute_width_run(
         "compilation_digest": plan.compilation["compilation_digest"],
         "route_profile_digest": plan.compilation["route_profile_digest"],
         "fixed_recipe": plan.compilation["fixed_recipe"],
+        "fixed_recipe_sha256": preview["fixed_recipe_sha256"],
         "started_at_utc": started_at,
         "finished_at_utc": utc_now(),
         "wall_time_ns": max(0, time.monotonic_ns() - started_ns),

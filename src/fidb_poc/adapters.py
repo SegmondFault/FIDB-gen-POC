@@ -23,11 +23,34 @@ BUILD_MARKERS = {
     "openssl-configure": ("Configure",),
     "boringssl-cmake": ("src/CMakeLists.txt", "src/include/openssl/ssl.h"),
     "harfbuzz-cmake": ("CMakeLists.txt", "src/hb.h"),
+    "fmt-cmake": ("CMakeLists.txt", "include/fmt/format.h"),
     "brotli-cmake": ("CMakeLists.txt", "c/include/brotli/encode.h"),
     "libjpeg-turbo-cmake": ("CMakeLists.txt", "src/jpeglib.h"),
+    "libjpeg-autoconf": ("configure", "jpeglib.h", "jcapimin.c"),
+    "qtbase-cmake": (
+        "CMakeLists.txt",
+        "src/corelib/global/qglobal.h",
+        "src/corelib/text/qstring.cpp",
+    ),
+    "libyaml-cmake": ("CMakeLists.txt", "include/yaml.h", "src/api.c"),
+    "poppler-cmake": ("CMakeLists.txt", "poppler/PDFDoc.h", "poppler/GlobalParams.cc"),
     "libpng-cmake": ("CMakeLists.txt", "png.h"),
     "glib-meson": ("meson.build", "glib/glib.h"),
+    "gdk-pixbuf-meson": (
+        "meson.build",
+        "gdk-pixbuf/gdk-pixbuf.h",
+        "gdk-pixbuf/gdk-pixbuf.c",
+    ),
+    "pango-meson": ("meson.build", "pango/pango.h", "pango/pango-layout.c"),
+    "libdbus-meson": ("meson.build", "dbus/dbus.h"),
+    "fontconfig-meson": ("meson.build", "fontconfig/fontconfig.h.in"),
+    "cairo-meson": ("meson.build", "src/cairo.h"),
+    "magickcore-autoconf": ("configure", "MagickCore/MagickCore.h"),
     "freetype-autoconf": ("configure", "include/freetype/freetype.h"),
+    "libltdl-autoconf": ("configure", "libltdl/ltdl.c", "libltdl/ltdl.h"),
+    "libxcb-autoconf": ("configure", "src/xcb.h", "src/xcb_conn.c"),
+    "libx11-autoconf": ("configure", "include/X11/Xlib.h", "src/XlibInt.c"),
+    "libiconv-autoconf": ("configure", "include/iconv.h.in", "lib/iconv.c"),
     "expat-autoconf": ("configure", "lib/expat.h"),
     "libunistring-autoconf": ("configure", "lib/unistr.in.h"),
     "libtiff-autoconf": ("configure", "libtiff/tiff.h"),
@@ -296,7 +319,61 @@ username_completion_function(const char *text, int state)
             encoding="utf-8",
         )
         return
-    if build_system != "glib-meson":
+    if build_system == "pango-meson":
+        # Pango 1.58.2 promotes -Wunused-but-set-variable to an error.  Clang
+        # 23 widened that warning group to include otherwise-valid static
+        # parent-class variables emitted by GLib's type macros, while the
+        # reviewed Clang 15 lane does not.  Remove only this upstream warning
+        # promotion; ordinary warnings and every other explicit -Werror stay
+        # intact, and generated code is unchanged.
+        meson_build = source_root / "meson.build"
+        text = meson_build.read_text(encoding="utf-8")
+        warning_policy = "    '-Werror=unused-but-set-variable',\n"
+        if text.count(warning_policy) != 1:
+            raise AdapterError("Pango warning-policy patch no longer applies")
+        meson_build.write_text(
+            text.replace(warning_policy, "", 1),
+            encoding="utf-8",
+        )
+    if (
+        build_system == "glib-meson"
+        and route.id == "windows-x86-64-llvm-mingw-clang-15"
+    ):
+        # GLib 2.88's UWP package enumerator needs WinRT headers which are not
+        # present in the reviewed 2022 llvm-mingw SDK used by the Clang 15
+        # edge route.  Keep ordinary Win32 GIO intact and replace only that
+        # optional enumerator with an explicit, link-complete unsupported
+        # result.  Newer llvm-mingw routes retain the upstream implementation.
+        package_parser = source_root / "gio/gwin32packageparser.c"
+        if not package_parser.is_file():
+            raise AdapterError("GLib Win32 package parser source is missing")
+        package_parser.write_text(
+            """/* FIDB compatibility adapter for the reviewed llvm-mingw 2022 SDK. */
+#include "config.h"
+#include "gwin32packageparser.h"
+
+gboolean
+g_win32_package_parser_enum_packages (GWin32PackageParserCallback   callback,
+                                      gpointer                      user_data,
+                                      GError                      **error)
+{
+  (void) callback;
+  (void) user_data;
+  g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                       "UWP package enumeration is unavailable with this SDK");
+  return FALSE;
+}
+""",
+            encoding="utf-8",
+        )
+    if build_system not in {
+        "glib-meson",
+        "gdk-pixbuf-meson",
+        "pango-meson",
+        "libdbus-meson",
+        "fontconfig-meson",
+        "cairo-meson",
+    }:
         return
     machines = {
         ("linux", "x86_64"): ("linux", "x86_64", "x86_64", "little"),
@@ -319,14 +396,34 @@ username_completion_function(const char *text, int state)
             f"no reviewed Meson machine for {route.target_os}/{route.architecture}"
         )
     system, cpu_family, cpu, endian = machine
+    binary_rows = [
+        "[binaries]",
+        f"c = {_meson_values(route.compiler)}",
+        f"cpp = {_meson_values((_cxx_compiler(route),))}",
+        f"ar = {_meson_values(route.archiver)}",
+        "pkg-config = 'pkg-config'",
+    ]
+    if build_system in {"gdk-pixbuf-meson", "pango-meson"}:
+        glib_tools = source_root / "fidb-inputs/glib-2.88.3/gobject"
+        binary_rows.extend(
+            (
+                "glib-genmarshal = "
+                f"{_meson_values(('/usr/bin/python3', str(glib_tools / 'glib-genmarshal.in')))}",
+                "glib-mkenums = "
+                f"{_meson_values(('/usr/bin/python3', str(glib_tools / 'glib-mkenums.in')))}",
+            )
+        )
+    meson_c_args = compiler_flags
+    meson_c_link_args: tuple[str, ...] = ()
+    if build_system == "glib-meson" and route.target_os == "android":
+        iconv_prefix = source_root / "fidb-deps/libiconv-install"
+        meson_c_args = (*meson_c_args, f"-I{iconv_prefix}/include")
+        meson_c_link_args = (f"-L{iconv_prefix}/lib", "-liconv")
     path = source_root / "fidb-cross.ini"
     path.write_text(
         "\n".join(
             (
-                "[binaries]",
-                f"c = {_meson_values(route.compiler)}",
-                f"cpp = {_meson_values((_cxx_compiler(route),))}",
-                f"ar = {_meson_values(route.archiver)}",
+                *binary_rows,
                 "",
                 "[host_machine]",
                 f"system = '{system}'",
@@ -340,8 +437,10 @@ username_completion_function(const char *text, int state)
                 "",
                 "[built-in options]",
                 "default_library = 'static'",
-                f"c_args = {_meson_values(compiler_flags)}",
-                f"cpp_args = {_meson_values(compiler_flags)}",
+                f"c_args = {_meson_values(meson_c_args)}",
+                f"cpp_args = {_meson_values(meson_c_args)}",
+                f"c_link_args = {_meson_values(meson_c_link_args)}",
+                f"cpp_link_args = {_meson_values(meson_c_link_args)}",
                 "",
             )
         ),
@@ -414,6 +513,29 @@ AUTOCONF_ADAPTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ),
         ("all",),
     ),
+    "libltdl-autoconf": (
+        (
+            "--disable-shared",
+            "--enable-static",
+            "--enable-ltdl-install",
+        ),
+        ("libltdl/libltdl.la",),
+    ),
+    "libiconv-autoconf": (
+        (
+            "--disable-shared",
+            "--enable-static",
+            "--disable-nls",
+        ),
+        ("all",),
+    ),
+    "libjpeg-autoconf": (
+        (
+            "--disable-shared",
+            "--enable-static",
+        ),
+        ("libjpeg.la",),
+    ),
     "expat-autoconf": (
         (
             "--disable-shared",
@@ -427,7 +549,10 @@ AUTOCONF_ADAPTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     "libunistring-autoconf": (
         ("--disable-shared", "--enable-static", "--disable-rpath"),
-        ("-C", "lib", "libunistring.la"),
+        # The library target alone does not depend on generated public
+        # headers such as unictype.h.  The directory's all target supplies
+        # those ordering edges while remaining scoped to the library.
+        ("-C", "lib", "all"),
     ),
     "libtiff-autoconf": (
         (
@@ -449,6 +574,48 @@ AUTOCONF_ADAPTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "--disable-sphinx",
         ),
         ("-C", "libtiff", "libtiff.la"),
+    ),
+    "magickcore-autoconf": (
+        (
+            "--disable-shared",
+            "--enable-static",
+            "--disable-openmp",
+            "--disable-opencl",
+            "--disable-docs",
+            "--disable-installed",
+            "--enable-hdri",
+            "--with-quantum-depth=16",
+            "--without-utilities",
+            "--without-magick-plus-plus",
+            "--without-perl",
+            "--without-bzlib",
+            "--without-zip",
+            "--without-zlib",
+            "--without-zstd",
+            "--without-djvu",
+            "--without-fontconfig",
+            "--without-freetype",
+            "--without-raqm",
+            "--without-gdi32",
+            "--without-dmr",
+            "--without-heic",
+            "--without-jbig",
+            "--without-jpeg",
+            "--without-jxl",
+            "--without-lcms",
+            "--without-openjp2",
+            "--without-lqr",
+            "--without-lzma",
+            "--without-openexr",
+            "--without-pango",
+            "--without-png",
+            "--without-raw",
+            "--without-tiff",
+            "--without-webp",
+            "--without-xml",
+            "--without-x",
+        ),
+        ("MagickCore/libMagickCore-7.Q16HDRI.la",),
     ),
     "libffi-autoconf": (
         (
@@ -602,6 +769,18 @@ CMAKE_ADAPTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "harfbuzz-gpu",
         ),
     ),
+    "fmt-cmake": (
+        (
+            "-DFMT_DOC=OFF",
+            "-DFMT_TEST=OFF",
+            "-DFMT_INSTALL=OFF",
+            "-DFMT_OS=OFF",
+            "-DFMT_MODULE=OFF",
+            "-DFMT_PEDANTIC=OFF",
+            "-DFMT_WERROR=OFF",
+        ),
+        ("fmt",),
+    ),
     "brotli-cmake": (
         ("-DBROTLI_BUILD_TOOLS=OFF", "-DBROTLI_DISABLE_TESTS=ON"),
         ("brotlicommon", "brotlidec", "brotlienc"),
@@ -618,6 +797,50 @@ CMAKE_ADAPTERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
             "-DWITH_SYSTEM_SPNG=OFF",
         ),
         ("jpeg-static", "turbojpeg-static"),
+    ),
+    "libyaml-cmake": (
+        (
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DBUILD_TESTING=OFF",
+            "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+        ),
+        ("yaml",),
+    ),
+    "poppler-cmake": (
+        (
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DBUILD_GTK_TESTS=OFF",
+            "-DBUILD_QT5_TESTS=OFF",
+            "-DBUILD_QT6_TESTS=OFF",
+            "-DBUILD_CPP_TESTS=OFF",
+            "-DBUILD_MANUAL_TESTS=OFF",
+            "-DENABLE_UTILS=OFF",
+            "-DENABLE_CPP=OFF",
+            "-DENABLE_GLIB=OFF",
+            "-DENABLE_GOBJECT_INTROSPECTION=OFF",
+            "-DENABLE_GTK_DOC=OFF",
+            "-DENABLE_QT5=OFF",
+            "-DENABLE_QT6=OFF",
+            "-DENABLE_LIBOPENJPEG=OFF",
+            "-DENABLE_LIBJPEG=OFF",
+            "-DENABLE_LIBPNG=OFF",
+            "-DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON",
+            "-DENABLE_LCMS=OFF",
+            "-DENABLE_LIBCURL=OFF",
+            "-DENABLE_LIBTIFF=OFF",
+            "-DENABLE_NSS3=OFF",
+            "-DENABLE_GPGME=OFF",
+            "-DENABLE_ZLIB_UNCOMPRESS=OFF",
+            "-DENABLE_HARFBUZZ=OFF",
+            "-DENABLE_BOOST=OFF",
+            "-DRUN_GPERF_IF_PRESENT=OFF",
+            # Poppler does not define C++ modules.  CMake otherwise enables
+            # dependency scanning for its C++23 sources and invokes the host
+            # clang-scan-deps binary, which cannot discover the pinned
+            # llvm-mingw clang-17 target's standard-library headers.
+            "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF",
+        ),
+        ("poppler",),
     ),
     "libpng-cmake": (
         (
@@ -1014,6 +1237,331 @@ def build_commands(
             ),
             ("make", f"-j{jobs}", "-C", "src", "libssh2.la"),
         )
+    if build_system == "libxcb-autoconf":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("libxcb adapter requires an absolute source root")
+        dependency_root = source_root / "fidb-deps"
+        dependency_prefix = dependency_root / "xcb-prefix"
+        xorgproto_source = source_root / "fidb-inputs/xorgproto-2024.1"
+        xcbproto_source = source_root / "fidb-inputs/xcb-proto-1.17.0"
+        libxau_source = source_root / "fidb-inputs/libxau-1.0.12"
+        xorgproto_build = dependency_root / "xorgproto-build"
+        xcbproto_build = dependency_root / "xcb-proto-build"
+        libxau_build = dependency_root / "libxau-build"
+        pkg_config_libdir = (
+            f"{dependency_prefix}/lib/pkgconfig:" f"{dependency_prefix}/share/pkgconfig"
+        )
+        dependency_environment = (
+            "env",
+            f"PKG_CONFIG_LIBDIR={pkg_config_libdir}",
+            "PKG_CONFIG_PATH=",
+            "PKG_CONFIG_SYSROOT_DIR=",
+        )
+        extension_options = tuple(
+            f"--disable-{name}"
+            for name in (
+                "composite",
+                "damage",
+                "dbe",
+                "dpms",
+                "dri2",
+                "dri3",
+                "ge",
+                "glx",
+                "present",
+                "randr",
+                "record",
+                "render",
+                "resource",
+                "screensaver",
+                "shape",
+                "shm",
+                "sync",
+                "xevie",
+                "xfixes",
+                "xfree86-dri",
+                "xinerama",
+                "xinput",
+                "xkb",
+                "xprint",
+                "selinux",
+                "xtest",
+                "xv",
+                "xvmc",
+            )
+        )
+        return (
+            (
+                "cmake",
+                "-E",
+                "make_directory",
+                str(dependency_prefix),
+                str(xorgproto_build),
+                str(xcbproto_build),
+                str(libxau_build),
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(xorgproto_build),
+                "env",
+                "CC=/usr/bin/cc",
+                "sh",
+                str(xorgproto_source / "configure"),
+                f"--prefix={dependency_prefix}",
+                "--disable-specs",
+            ),
+            ("make", f"-j{jobs}", "-C", str(xorgproto_build), "install"),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(xcbproto_build),
+                "env",
+                "CC=/usr/bin/cc",
+                "PYTHON=/usr/bin/python3",
+                "sh",
+                str(xcbproto_source / "configure"),
+                f"--prefix={dependency_prefix}",
+            ),
+            ("make", f"-j{jobs}", "-C", str(xcbproto_build), "install"),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(libxau_build),
+                *dependency_environment,
+                "sh",
+                str(libxau_source / "configure"),
+                f"--host={_configure_host(route)}",
+                f"--prefix={dependency_prefix}",
+                "--disable-shared",
+                "--enable-static",
+                "--disable-xthreads",
+            ),
+            ("make", f"-j{jobs}", "-C", str(libxau_build), "install"),
+            (
+                *dependency_environment,
+                f"CPPFLAGS=-I{dependency_prefix}/include",
+                f"LDFLAGS=-L{dependency_prefix}/lib",
+                "PYTHON=/usr/bin/python3",
+                "sh",
+                "configure",
+                f"--host={_configure_host(route)}",
+                "--disable-shared",
+                "--enable-static",
+                "--disable-devel-docs",
+                *extension_options,
+            ),
+            (
+                "make",
+                "-C",
+                "src",
+                "xproto.c",
+                "bigreq.c",
+                "xc_misc.c",
+            ),
+            ("make", f"-j{jobs}", "-C", "src", "libxcb.la"),
+        )
+    if build_system == "libx11-autoconf":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("libX11 adapter requires an absolute source root")
+        dependency_root = source_root / "fidb-deps"
+        dependency_prefix = dependency_root / "x11-prefix"
+        xorgproto_source = source_root / "fidb-inputs/xorgproto-2024.1"
+        xcbproto_source = source_root / "fidb-inputs/xcb-proto-1.17.0"
+        libxau_source = source_root / "fidb-inputs/libxau-1.0.12"
+        libxcb_source = source_root / "fidb-inputs/libxcb-1.17.0"
+        xtrans_source = source_root / "fidb-inputs/xtrans-1.6.0"
+        xorgproto_build = dependency_root / "xorgproto-build"
+        xcbproto_build = dependency_root / "xcb-proto-build"
+        libxau_build = dependency_root / "libxau-build"
+        libxcb_build = dependency_root / "libxcb-build"
+        xtrans_build = dependency_root / "xtrans-build"
+        pkg_config_libdir = (
+            f"{dependency_prefix}/lib/pkgconfig:" f"{dependency_prefix}/share/pkgconfig"
+        )
+        dependency_environment = (
+            "env",
+            f"PKG_CONFIG_LIBDIR={pkg_config_libdir}",
+            "PKG_CONFIG_PATH=",
+            "PKG_CONFIG_SYSROOT_DIR=",
+        )
+        host_environment = (
+            "env",
+            "CC=/usr/bin/cc",
+            "CXX=/usr/bin/c++",
+            "AR=/usr/bin/ar",
+            "RANLIB=/usr/bin/ranlib",
+        )
+        extension_options = tuple(
+            f"--disable-{name}"
+            for name in (
+                "composite",
+                "damage",
+                "dbe",
+                "dpms",
+                "dri2",
+                "dri3",
+                "ge",
+                "glx",
+                "present",
+                "randr",
+                "record",
+                "render",
+                "resource",
+                "screensaver",
+                "shape",
+                "shm",
+                "sync",
+                "xevie",
+                "xfixes",
+                "xfree86-dri",
+                "xinerama",
+                "xinput",
+                "xkb",
+                "xprint",
+                "selinux",
+                "xtest",
+                "xv",
+                "xvmc",
+            )
+        )
+        return (
+            (
+                "cmake",
+                "-E",
+                "make_directory",
+                str(dependency_prefix),
+                str(xorgproto_build),
+                str(xcbproto_build),
+                str(libxau_build),
+                str(libxcb_build),
+                str(xtrans_build),
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(xorgproto_build),
+                *host_environment,
+                "sh",
+                str(xorgproto_source / "configure"),
+                f"--prefix={dependency_prefix}",
+                "--disable-specs",
+            ),
+            (
+                *host_environment,
+                "make",
+                f"-j{jobs}",
+                "-C",
+                str(xorgproto_build),
+                "install",
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(xcbproto_build),
+                *host_environment,
+                "PYTHON=/usr/bin/python3",
+                "sh",
+                str(xcbproto_source / "configure"),
+                f"--prefix={dependency_prefix}",
+            ),
+            (
+                *host_environment,
+                "make",
+                f"-j{jobs}",
+                "-C",
+                str(xcbproto_build),
+                "install",
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(xtrans_build),
+                *host_environment,
+                "sh",
+                str(xtrans_source / "configure"),
+                f"--prefix={dependency_prefix}",
+            ),
+            (
+                *host_environment,
+                "make",
+                f"-j{jobs}",
+                "-C",
+                str(xtrans_build),
+                "install",
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(libxau_build),
+                *dependency_environment,
+                "sh",
+                str(libxau_source / "configure"),
+                f"--host={_configure_host(route)}",
+                f"--prefix={dependency_prefix}",
+                "--disable-shared",
+                "--enable-static",
+                "--disable-xthreads",
+            ),
+            ("make", f"-j{jobs}", "-C", str(libxau_build), "install"),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(libxcb_build),
+                *dependency_environment,
+                f"CPPFLAGS=-I{dependency_prefix}/include",
+                f"LDFLAGS=-L{dependency_prefix}/lib",
+                "PYTHON=/usr/bin/python3",
+                "sh",
+                str(libxcb_source / "configure"),
+                f"--host={_configure_host(route)}",
+                f"--prefix={dependency_prefix}",
+                "--disable-shared",
+                "--enable-static",
+                "--disable-devel-docs",
+                *extension_options,
+            ),
+            ("make", f"-j{jobs}", "-C", str(libxcb_build), "install"),
+            (
+                *dependency_environment,
+                f"CPPFLAGS=-I{dependency_prefix}/include",
+                f"LDFLAGS=-L{dependency_prefix}/lib",
+                "sh",
+                "configure",
+                f"--host={_configure_host(route)}",
+                "--disable-shared",
+                "--enable-static",
+                "--disable-specs",
+            ),
+            (
+                "make",
+                "-C",
+                "src",
+                "ks_tables.h",
+            ),
+            (
+                "make",
+                f"-j{jobs}",
+                "-C",
+                "modules",
+                "all",
+            ),
+            (
+                "make",
+                f"-j{jobs}",
+                "-C",
+                "src",
+                "all",
+            ),
+        )
     if build_system == "musl-cross":
         if route.target_os != "linux":
             raise AdapterError("musl source builds are reviewed only for Linux")
@@ -1052,6 +1600,66 @@ def build_commands(
             ),
             ("make", f"-j{jobs}", "libperl.a"),
         )
+    if build_system == "qtbase-cmake":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("QtBase adapter requires an absolute source root")
+        if route.target_os != "linux" or route.architecture != "x86_64":
+            raise AdapterError("QtBase QtCore is reviewed only for Linux x86-64")
+        # These routes produce native-compatible x86-64 Linux tools. Avoid
+        # CMAKE_SYSTEM_NAME so Qt can build and execute its exact-source host
+        # generators with the pinned route compiler rather than relying on an
+        # unpinned host Qt installation.
+        return (
+            (
+                "cmake",
+                "-S",
+                ".",
+                "-B",
+                "fidb-build",
+                "-G",
+                "Ninja",
+                "-DBUILD_SHARED_LIBS=OFF",
+                "-DQT_BUILD_SUBMODULES=Core",
+                "-DQT_BUILD_TESTS=OFF",
+                "-DQT_BUILD_EXAMPLES=OFF",
+                "-DQT_BUILD_BENCHMARKS=OFF",
+                "-DQT_BUILD_DOCS=OFF",
+                "-DQT_BUILD_TOOLS_BY_DEFAULT=ON",
+                # Configuration runs natively so Qt's exact-source generators
+                # can execute, but target objects must never inherit optional
+                # libraries from this host. Prefer Qt's pinned bundled copies
+                # for dependencies it ships.
+                "-DFEATURE_force_bundled_libs=ON",
+                "-DFEATURE_system_pcre2=OFF",
+                "-DFEATURE_system_zlib=OFF",
+                "-DINPUT_doubleconversion=qt",
+                # Do not let the native-compatible configure step discover
+                # the host zstd package and then compile target objects
+                # against headers absent from the pinned route toolchain.
+                "-DFEATURE_zstd=OFF",
+                "-DFEATURE_icu=OFF",
+                "-DFEATURE_glib=OFF",
+                "-DFEATURE_journald=OFF",
+                "-DFEATURE_backtrace=OFF",
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+                "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
+                f"-DCMAKE_C_COMPILER={compiler}",
+                f"-DCMAKE_CXX_COMPILER={_cxx_compiler(route)}",
+                f"-DCMAKE_AR={archiver}",
+                f"-DCMAKE_RANLIB={ranlib}",
+                f"-DCMAKE_C_FLAGS={flags}",
+                f"-DCMAKE_CXX_FLAGS={flags}",
+            ),
+            (
+                "cmake",
+                "--build",
+                "fidb-build",
+                "--parallel",
+                str(jobs),
+                "--target",
+                "Core",
+            ),
+        )
     if build_system in AUTOCONF_ADAPTERS:
         configure_options, make_targets = AUTOCONF_ADAPTERS[build_system]
         # curl 8.22's Autoconf probe incorrectly enables IPv6 with the oldest
@@ -1088,7 +1696,26 @@ def build_commands(
                     ),
                 )
             )
+        if build_system == "freetype-autoconf" and route.target_os == "windows":
+            # Wine can make Autoconf believe the Windows target compiler is
+            # native.  FreeType then uses it for the host-only `apinames`
+            # generator and applies the target treatment flags; older
+            # llvm-mingw stack-protector builds consequently require a target
+            # DLL at generator run time.  Keep the library treatment intact,
+            # but force this one build-time generator back onto the host.
+            make_targets = (
+                *make_targets,
+                "CCexe=/usr/bin/cc",
+                "CCexe_CFLAGS=",
+                "CCexe_LDFLAGS=",
+                "E_BUILD=",
+            )
         commands.append(("make", f"-j{jobs}", *make_targets))
+        if build_system == "libiconv-autoconf":
+            # The top-level build copies the bundled charset archive into
+            # lib/ while retaining the byte-identical libtool output. Keep
+            # one canonical copy so archive discovery remains unambiguous.
+            commands.append(("cmake", "-E", "remove", "lib/libcharset.a"))
         return tuple(commands)
     if build_system in CMAKE_ADAPTERS:
         project_options, targets = CMAKE_ADAPTERS[build_system]
@@ -1118,6 +1745,25 @@ def build_commands(
                 *project_options,
                 f"-DGO_EXECUTABLE={source_root}/fidb-boringssl-go",
             )
+        if build_system == "harfbuzz-cmake" and route.target_os == "windows":
+            # HarfBuzz's CMake function probe reports POSIX mmap on llvm-mingw,
+            # then selects that implementation instead of its native Windows
+            # mapping path.  Pin the failed cross-probe off for Windows only.
+            project_options = (*project_options, "-DHAVE_MMAP=OFF")
+        if build_system == "libjpeg-turbo-cmake":
+            if source_root is None or not source_root.is_absolute():
+                raise AdapterError(
+                    "libjpeg-turbo adapter requires an absolute source root"
+                )
+            project_options = (
+                *project_options,
+                f"-DCMAKE_INSTALL_PREFIX={source_root}/fidb-install",
+            )
+        if build_system == "libpng-cmake" and route.architecture == "powerpc":
+            # The generic 32-bit PowerPC authority does not promise VSX.
+            # libpng otherwise enables POWER7 intrinsics from the processor
+            # name alone and fails before producing the portable baseline.
+            project_options = (*project_options, "-DPNG_POWERPC_VSX=off")
         configure = (
             "cmake",
             "-S",
@@ -1147,6 +1793,107 @@ def build_commands(
             "--target",
             *targets,
         )
+        if build_system == "poppler-cmake":
+            if source_root is None or not source_root.is_absolute():
+                raise AdapterError("Poppler adapter requires an absolute source root")
+            dependency_root = source_root / "fidb-deps"
+            dependency_prefix = dependency_root / "poppler-prefix"
+            freetype_source = source_root / "fidb-inputs/freetype-2.14.3"
+            zlib_source = source_root / "fidb-inputs/zlib-1.3.1"
+            freetype_build = dependency_root / "freetype-build"
+            zlib_build = dependency_root / "zlib-build"
+            font_configuration = {
+                "android": "android",
+                "windows": "win32",
+            }.get(route.target_os, "generic")
+            platform_probe_overrides: tuple[str, ...] = ()
+            if route.target_os == "android" and route.architecture in {
+                "arm",
+                "i686",
+            }:
+                # Static-only CMake probes report fseek64 on 32-bit Bionic,
+                # where that API is not declared. Use Poppler's stdio fallback.
+                platform_probe_overrides = ("-DHAVE_FSEEK64=OFF",)
+            elif route.target_os == "windows":
+                # Static try-compiles cannot prove these POSIX functions are
+                # linkable for llvm-mingw. Select Poppler's bundled shims.
+                platform_probe_overrides = (
+                    "-DHAVE_GMTIME_R=OFF",
+                    "-DHAVE_LOCALTIME_R=OFF",
+                    "-DHAVE_TIMEGM=OFF",
+                    "-DHAVE_STRTOK_R=OFF",
+                )
+            zlib_configure = (
+                "cmake",
+                "-S",
+                str(zlib_source),
+                "-B",
+                str(zlib_build),
+                "-G",
+                "Ninja",
+                "-DZLIB_BUILD_EXAMPLES=OFF",
+                "-DSKIP_INSTALL_FILES=ON",
+                "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+                "-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY",
+                f"-DCMAKE_INSTALL_PREFIX={dependency_prefix}",
+                f"-DCMAKE_C_COMPILER={compiler}",
+                f"-DCMAKE_AR={archiver}",
+                f"-DCMAKE_RANLIB={ranlib}",
+                f"-DCMAKE_C_FLAGS={flags}",
+                *_cmake_target_options(route),
+            )
+            return (
+                (
+                    "cmake",
+                    "-E",
+                    "make_directory",
+                    str(dependency_prefix),
+                    str(freetype_build),
+                    str(zlib_build),
+                ),
+                (
+                    "cmake",
+                    "-E",
+                    "chdir",
+                    str(freetype_build),
+                    "sh",
+                    str(freetype_source / "configure"),
+                    f"--host={_configure_host(route)}",
+                    f"--prefix={dependency_prefix}",
+                    "--libdir=" + str(dependency_prefix / "lib"),
+                    "--disable-shared",
+                    "--enable-static",
+                    "--with-zlib=no",
+                    "--with-bzip2=no",
+                    "--with-png=no",
+                    "--with-harfbuzz=no",
+                    "--with-brotli=no",
+                ),
+                ("make", f"-j{jobs}", "-C", str(freetype_build), "all"),
+                ("make", "-C", str(freetype_build), "install"),
+                zlib_configure,
+                (
+                    "cmake",
+                    "--build",
+                    str(zlib_build),
+                    "--parallel",
+                    str(jobs),
+                ),
+                ("cmake", "--install", str(zlib_build)),
+                (
+                    *configure,
+                    f"-DCMAKE_PREFIX_PATH={dependency_prefix}",
+                    f"-DZLIB_ROOT={dependency_prefix}",
+                    f"-DFREETYPE_LIBRARY={dependency_prefix}/lib/libfreetype.a",
+                    "-DFREETYPE_INCLUDE_DIR_ft2build="
+                    f"{dependency_prefix}/include/freetype2",
+                    "-DFREETYPE_INCLUDE_DIR_freetype2="
+                    f"{dependency_prefix}/include/freetype2",
+                    f"-DFONT_CONFIGURATION={font_configuration}",
+                    *platform_probe_overrides,
+                ),
+                build,
+            )
         if build_system != "libpng-cmake":
             if build_system == "opencl-loader-cmake" and route.target_os == "windows":
                 return (
@@ -1230,7 +1977,96 @@ def build_commands(
     if build_system == "glib-meson":
         if source_root is None or not source_root.is_absolute():
             raise AdapterError("GLib adapter requires an absolute source root")
+        commands: list[tuple[str, ...]] = []
+        if route.target_os == "android":
+            iconv_source = source_root / "fidb-inputs/libiconv-1.19"
+            iconv_build = source_root / "fidb-deps/libiconv-build"
+            iconv_install = source_root / "fidb-deps/libiconv-install"
+            commands.extend(
+                (
+                    (
+                        "cmake",
+                        "-E",
+                        "make_directory",
+                        str(iconv_build),
+                        str(iconv_install),
+                    ),
+                    (
+                        "cmake",
+                        "-E",
+                        "chdir",
+                        str(iconv_build),
+                        "env",
+                        f"CC={compiler}",
+                        f"AR={archiver}",
+                        f"RANLIB={ranlib}",
+                        "sh",
+                        str(iconv_source / "configure"),
+                        f"--host={_configure_host(route)}",
+                        f"--prefix={iconv_install}",
+                        "--disable-shared",
+                        "--enable-static",
+                        "--disable-nls",
+                    ),
+                    ("make", f"-j{jobs}", "-C", str(iconv_build), "all"),
+                    ("make", "-C", str(iconv_build), "install"),
+                )
+            )
+        commands.extend(
+            (
+                (
+                    "meson",
+                    "setup",
+                    "fidb-build",
+                    "--cross-file",
+                    str(source_root / "fidb-cross.ini"),
+                    "--wrap-mode=forcefallback",
+                    "--default-library=static",
+                    "--buildtype=plain",
+                    "-Db_lto=false",
+                    "-Dtests=false",
+                    "-Dinstalled_tests=false",
+                    "-Ddocumentation=false",
+                    "-Dintrospection=disabled",
+                    "-Dman-pages=disabled",
+                    "-Dnls=disabled",
+                    "-Dlibmount=disabled",
+                    "-Dselinux=disabled",
+                    "-Dlibelf=disabled",
+                    "-Dxattr=false",
+                    "-Ddtrace=disabled",
+                    "-Dsystemtap=disabled",
+                    "-Dsysprof=disabled",
+                    "-Dglib_debug=disabled",
+                ),
+                (
+                    "meson",
+                    "compile",
+                    "-C",
+                    "fidb-build",
+                    "-j",
+                    str(jobs),
+                    "glib-2.0",
+                    "gmodule-2.0",
+                    "gobject-2.0",
+                    "gio-2.0",
+                ),
+            )
+        )
+        return tuple(commands)
+    if build_system == "gdk-pixbuf-meson":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("GdkPixbuf adapter requires an absolute source root")
+        glib_source = source_root / "fidb-inputs/glib-2.88.3"
+        glib_subproject = source_root / "subprojects/glib"
         return (
+            (
+                "cmake",
+                "-E",
+                "create_symlink",
+                str(glib_source),
+                str(glib_subproject),
+            ),
             (
                 "meson",
                 "setup",
@@ -1241,20 +2077,37 @@ def build_commands(
                 "--default-library=static",
                 "--buildtype=plain",
                 "-Db_lto=false",
+                "-Dpng=disabled",
+                "-Dtiff=disabled",
+                "-Djpeg=disabled",
+                "-Dgif=disabled",
+                "-Dglycin=disabled",
+                "-Dandroid=disabled",
+                "-Dothers=disabled",
+                "-Dbuiltin_loaders=none",
+                "-Dintrospection=disabled",
+                "-Ddocumentation=false",
+                "-Dman=false",
+                "-Dnative_windows_loaders=false",
                 "-Dtests=false",
                 "-Dinstalled_tests=false",
-                "-Ddocumentation=false",
-                "-Dintrospection=disabled",
-                "-Dman-pages=disabled",
-                "-Dnls=disabled",
-                "-Dlibmount=disabled",
-                "-Dselinux=disabled",
-                "-Dlibelf=disabled",
-                "-Dxattr=false",
-                "-Ddtrace=disabled",
-                "-Dsystemtap=disabled",
-                "-Dsysprof=disabled",
-                "-Dglib_debug=disabled",
+                "-Dgio_sniffing=false",
+                "-Dthumbnailer=disabled",
+                "-Dlegacy_xpm=disabled",
+                "-Dglib:tests=false",
+                "-Dglib:installed_tests=false",
+                "-Dglib:documentation=false",
+                "-Dglib:introspection=disabled",
+                "-Dglib:man-pages=disabled",
+                "-Dglib:nls=disabled",
+                "-Dglib:libmount=disabled",
+                "-Dglib:selinux=disabled",
+                "-Dglib:libelf=disabled",
+                "-Dglib:xattr=false",
+                "-Dglib:dtrace=disabled",
+                "-Dglib:systemtap=disabled",
+                "-Dglib:sysprof=disabled",
+                "-Dglib:glib_debug=disabled",
             ),
             (
                 "meson",
@@ -1263,10 +2116,372 @@ def build_commands(
                 "fidb-build",
                 "-j",
                 str(jobs),
-                "glib-2.0",
-                "gmodule-2.0",
-                "gobject-2.0",
-                "gio-2.0",
+                "gdk_pixbuf-2.0",
+            ),
+        )
+    if build_system == "pango-meson":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("Pango adapter requires an absolute source root")
+        glib_source = source_root / "fidb-inputs/glib-2.88.3"
+        harfbuzz_source = source_root / "fidb-inputs/harfbuzz-14.4.0"
+        fribidi_source = source_root / "fidb-inputs/fribidi-1.0.16"
+        return (
+            (
+                "cmake",
+                "-E",
+                "create_symlink",
+                str(glib_source),
+                str(source_root / "subprojects/glib"),
+            ),
+            (
+                "cmake",
+                "-E",
+                "create_symlink",
+                str(harfbuzz_source),
+                str(source_root / "subprojects/harfbuzz"),
+            ),
+            (
+                "cmake",
+                "-E",
+                "create_symlink",
+                str(fribidi_source),
+                str(source_root / "subprojects/fribidi"),
+            ),
+            (
+                "meson",
+                "setup",
+                "fidb-build",
+                "--cross-file",
+                str(source_root / "fidb-cross.ini"),
+                "--wrap-mode=forcefallback",
+                "--default-library=static",
+                "--buildtype=plain",
+                "-Db_lto=false",
+                "-Ddocumentation=false",
+                "-Dman-pages=false",
+                "-Dintrospection=disabled",
+                "-Dbuild-testsuite=false",
+                "-Dbuild-examples=false",
+                "-Dfontconfig=disabled",
+                "-Dfreetype=disabled",
+                "-Dcairo=disabled",
+                "-Dxft=disabled",
+                "-Dlibthai=disabled",
+                "-Dsysprof=disabled",
+                "-Dglib:tests=false",
+                "-Dglib:installed_tests=false",
+                "-Dglib:documentation=false",
+                "-Dglib:introspection=disabled",
+                "-Dglib:man-pages=disabled",
+                "-Dglib:nls=disabled",
+                "-Dglib:libmount=disabled",
+                "-Dglib:selinux=disabled",
+                "-Dglib:libelf=disabled",
+                "-Dglib:xattr=false",
+                "-Dglib:dtrace=disabled",
+                "-Dglib:systemtap=disabled",
+                "-Dglib:sysprof=disabled",
+                "-Dglib:glib_debug=disabled",
+                "-Dharfbuzz:cairo=disabled",
+                "-Dharfbuzz:docs=disabled",
+                "-Dharfbuzz:utilities=disabled",
+                "-Dharfbuzz:tests=disabled",
+                "-Dharfbuzz:freetype=disabled",
+                "-Dharfbuzz:glib=disabled",
+                "-Dharfbuzz:gobject=disabled",
+                "-Dharfbuzz:icu=disabled",
+                "-Dharfbuzz:introspection=disabled",
+                "-Dfribidi:docs=false",
+                "-Dfribidi:tests=false",
+            ),
+            (
+                "meson",
+                "compile",
+                "-C",
+                "fidb-build",
+                "-j",
+                str(jobs),
+                "pango-1.0",
+            ),
+        )
+    if build_system == "libdbus-meson":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("libdbus adapter requires an absolute source root")
+        return (
+            (
+                "meson",
+                "setup",
+                "fidb-build",
+                "--cross-file",
+                str(source_root / "fidb-cross.ini"),
+                "--wrap-mode=nodownload",
+                "--default-library=static",
+                "--buildtype=plain",
+                "-Db_lto=false",
+                "-Dmessage_bus=false",
+                "-Dtools=false",
+                "-Dmodular_tests=disabled",
+                "-Dintrusive_tests=false",
+                "-Dinstalled_tests=false",
+                "-Dapparmor=disabled",
+                "-Dselinux=disabled",
+                "-Dsystemd=disabled",
+                "-Dlibaudit=disabled",
+                "-Dvalgrind=disabled",
+                "-Dx11_autolaunch=disabled",
+                "-Dxml_docs=disabled",
+                "-Ddoxygen_docs=disabled",
+                "-Dducktype_docs=disabled",
+                "-Dqt_help=disabled",
+                "-Dtraditional_activation=false",
+                "-Duser_session=false",
+                "-Dstats=false",
+            ),
+            (
+                "meson",
+                "compile",
+                "-C",
+                "fidb-build",
+                "-j",
+                str(jobs),
+                "dbus-1",
+            ),
+        )
+    if build_system == "fontconfig-meson":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("Fontconfig adapter requires an absolute source root")
+        dependency_root = source_root / "fidb-deps"
+        dependency_prefix = dependency_root / "fontconfig-prefix"
+        gperf_prefix = dependency_root / "gperf-host"
+        gperf_source = source_root / "fidb-inputs/gperf-3.3"
+        freetype_source = source_root / "fidb-inputs/freetype-2.14.3"
+        expat_source = source_root / "fidb-inputs/expat-2.8.4"
+        gperf_build = dependency_root / "gperf-build"
+        freetype_build = dependency_root / "freetype-build"
+        expat_build = dependency_root / "expat-build"
+        pkg_config_libdir = f"{dependency_prefix}/lib/pkgconfig"
+        host_environment = (
+            "env",
+            "CC=/usr/bin/cc",
+            "CXX=/usr/bin/c++",
+            "AR=/usr/bin/ar",
+            "RANLIB=/usr/bin/ranlib",
+        )
+        dependency_environment = (
+            "env",
+            f"PATH={gperf_prefix}/bin:/usr/bin:/bin",
+            f"PKG_CONFIG_LIBDIR={pkg_config_libdir}",
+            "PKG_CONFIG_PATH=",
+            "PKG_CONFIG_SYSROOT_DIR=",
+        )
+        return (
+            (
+                "cmake",
+                "-E",
+                "make_directory",
+                str(dependency_prefix),
+                str(gperf_prefix),
+                str(gperf_build),
+                str(freetype_build),
+                str(expat_build),
+            ),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(gperf_build),
+                *host_environment,
+                "sh",
+                str(gperf_source / "configure"),
+                f"--prefix={gperf_prefix}",
+            ),
+            (*host_environment, "make", f"-j{jobs}", "-C", str(gperf_build)),
+            (*host_environment, "make", "-C", str(gperf_build), "install"),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(freetype_build),
+                "sh",
+                str(freetype_source / "configure"),
+                f"--host={_configure_host(route)}",
+                f"--prefix={dependency_prefix}",
+                "--libdir=" + str(dependency_prefix / "lib"),
+                "--disable-shared",
+                "--enable-static",
+                "--with-zlib=no",
+                "--with-bzip2=no",
+                "--with-png=no",
+                "--with-harfbuzz=no",
+                "--with-brotli=no",
+            ),
+            ("make", f"-j{jobs}", "-C", str(freetype_build), "all"),
+            ("make", "-C", str(freetype_build), "install"),
+            (
+                "cmake",
+                "-E",
+                "chdir",
+                str(expat_build),
+                "sh",
+                str(expat_source / "configure"),
+                f"--host={_configure_host(route)}",
+                f"--prefix={dependency_prefix}",
+                "--libdir=" + str(dependency_prefix / "lib"),
+                "--disable-shared",
+                "--enable-static",
+                "--without-xmlwf",
+                "--without-examples",
+                "--without-tests",
+                "--without-docbook",
+            ),
+            ("make", f"-j{jobs}", "-C", str(expat_build), "all"),
+            ("make", "-C", str(expat_build), "install"),
+            (
+                *dependency_environment,
+                "meson",
+                "setup",
+                "fidb-build",
+                "--cross-file",
+                str(source_root / "fidb-cross.ini"),
+                "--wrap-mode=nodownload",
+                "--default-library=static",
+                "--buildtype=plain",
+                "--prefix=/usr",
+                "--libdir=lib",
+                "-Db_lto=false",
+                "-Dtests=disabled",
+                "-Dtests-bwrap=disabled",
+                "-Dtests-external-fonts=disabled",
+                "-Dtools=disabled",
+                "-Ddoc=disabled",
+                "-Ddoc-txt=disabled",
+                "-Ddoc-man=disabled",
+                "-Ddoc-pdf=disabled",
+                "-Ddoc-html=disabled",
+                "-Dnls=disabled",
+                "-Dcache-build=disabled",
+                "-Diconv=disabled",
+                "-Dxml-backend=expat",
+                "-Dfontations=disabled",
+            ),
+            (
+                "meson",
+                "compile",
+                "-C",
+                "fidb-build",
+                "-j",
+                str(jobs),
+                "fontconfig",
+            ),
+        )
+    if build_system == "cairo-meson":
+        if source_root is None or not source_root.is_absolute():
+            raise AdapterError("Cairo adapter requires an absolute source root")
+        dependency_root = source_root / "fidb-deps"
+        dependency_prefix = dependency_root / "cairo-prefix"
+        pixman_source = source_root / "fidb-inputs/pixman-0.46.4"
+        pixman_build = dependency_root / "pixman-build"
+        pkg_config_libdir = f"{dependency_prefix}/lib/pkgconfig"
+        dependency_environment = (
+            "env",
+            f"PKG_CONFIG_LIBDIR={pkg_config_libdir}",
+            "PKG_CONFIG_PATH=",
+            "PKG_CONFIG_SYSROOT_DIR=",
+        )
+        # GCC 12.3 for the qualified SH4 route crashes in its split1 RTL pass
+        # while compiling Pixman's fast path at -Os. Pixman is a build-only
+        # dependency here: its objects are not included in the emitted Cairo
+        # archive. Build that dependency at -O2 on this one route while
+        # preserving the requested -Os treatment for Cairo itself.
+        pixman_flags = compiler_flags
+        if route.id == "linux-sh32-gcc-12" and "-Os" in compiler_flags:
+            pixman_flags = tuple(
+                "-O2" if flag == "-Os" else flag for flag in compiler_flags
+            )
+        pixman_flag_option = (
+            (f"-Dc_args={' '.join(pixman_flags)}",)
+            if pixman_flags != compiler_flags
+            else ()
+        )
+        return (
+            (
+                "cmake",
+                "-E",
+                "make_directory",
+                str(dependency_prefix),
+                str(pixman_build),
+            ),
+            (
+                "meson",
+                "setup",
+                str(pixman_build),
+                str(pixman_source),
+                "--cross-file",
+                str(source_root / "fidb-cross.ini"),
+                "--wrap-mode=nodownload",
+                "--default-library=static",
+                "--buildtype=plain",
+                f"--prefix={dependency_prefix}",
+                "--libdir=lib",
+                "-Db_lto=false",
+                *pixman_flag_option,
+                "-Dtests=disabled",
+                "-Ddemos=disabled",
+                "-Dgtk=disabled",
+                "-Dlibpng=disabled",
+                "-Dopenmp=disabled",
+                "-Darm-simd=disabled",
+                "-Dneon=disabled",
+                "-Da64-neon=disabled",
+                "-Dgnu-inline-asm=disabled",
+            ),
+            (
+                "meson",
+                "compile",
+                "-C",
+                str(pixman_build),
+                "-j",
+                str(jobs),
+                "pixman-1",
+            ),
+            ("meson", "install", "-C", str(pixman_build)),
+            (
+                *dependency_environment,
+                "meson",
+                "setup",
+                "fidb-build",
+                "--cross-file",
+                str(source_root / "fidb-cross.ini"),
+                "--wrap-mode=nodownload",
+                "--default-library=static",
+                "--buildtype=plain",
+                "-Db_lto=false",
+                "-Dtests=disabled",
+                "-Dgtk_doc=false",
+                "-Dpng=disabled",
+                "-Dzlib=disabled",
+                "-Dfontconfig=disabled",
+                "-Dfreetype=disabled",
+                "-Dxlib=disabled",
+                "-Dxcb=disabled",
+                "-Dxlib-xcb=disabled",
+                "-Dquartz=disabled",
+                "-Ddwrite=disabled",
+                "-Dtee=disabled",
+                "-Dglib=disabled",
+                "-Dspectre=disabled",
+                "-Dsymbol-lookup=disabled",
+                "-Dlzo=disabled",
+                "-Dgtk2-utils=disabled",
+            ),
+            (
+                "meson",
+                "compile",
+                "-C",
+                "fidb-build",
+                "-j",
+                str(jobs),
+                "cairo",
             ),
         )
     raise AdapterError(
@@ -1286,10 +2501,15 @@ def build_environment(
             "autoconf",
             "openssl-configure",
             "glib-meson",
+            "gdk-pixbuf-meson",
+            "pango-meson",
+            "libdbus-meson",
+            "fontconfig-meson",
+            "cairo-meson",
         }
         and not build_system.endswith("-autoconf")
         and build_system not in CMAKE_ADAPTERS
-        and build_system not in {"musl-cross", "perl-native"}
+        and build_system not in {"musl-cross", "perl-native", "qtbase-cmake"}
     ):
         return {}
     environment = {
@@ -1301,7 +2521,17 @@ def build_environment(
     if build_system in CMAKE_ADAPTERS:
         environment["CXX"] = _cxx_compiler(route)
         environment["CXXFLAGS"] = " ".join(compiler_flags)
-    if build_system == "glib-meson":
+    if build_system == "qtbase-cmake":
+        environment["CXX"] = _cxx_compiler(route)
+        environment["CXXFLAGS"] = " ".join(compiler_flags)
+    if build_system in {
+        "glib-meson",
+        "gdk-pixbuf-meson",
+        "pango-meson",
+        "libdbus-meson",
+        "fontconfig-meson",
+        "cairo-meson",
+    }:
         environment["CXX"] = _cxx_compiler(route)
         environment["CXXFLAGS"] = " ".join(compiler_flags)
         environment["CC_FOR_BUILD"] = "/usr/bin/cc"
@@ -1330,7 +2560,13 @@ def build_environment(
             ).strip()
     elif route.target_os == "windows":
         toolchain_bin = Path(route.compiler[0]).parent
+        target_runtime_bin = toolchain_bin.parent / _configure_host(route) / "bin"
         environment["PATH"] = f"{toolchain_bin}:/usr/bin:/bin"
+        # Stack-protected target executables use libssp-0.dll.  Autoconf and
+        # dependency builds execute some of those target probes through Wine;
+        # expose the runtime shipped by the same pinned LLVM-MinGW toolchain
+        # instead of relying on a host-global Wine installation.
+        environment["WINEPATH"] = str(target_runtime_bin)
         environment["WINDRES"] = str(toolchain_bin / "x86_64-w64-mingw32-windres")
     return environment
 

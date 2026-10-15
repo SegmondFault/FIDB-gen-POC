@@ -1,0 +1,49 @@
+schema_version = "fidb-queue/v1"
+name = "c80-031-040-new-fidb-canary-queue"
+
+[queue]
+armed = true
+performance_profile = "reference-host-127g-throughput"
+max_workers = 32
+batch_order = ["c80-031-040-new-fidb-canary"]
+poll_seconds = 2
+lease_seconds = 3600
+max_attempts = 1
+retry_backoff_seconds = 0
+retry_backoff_max_seconds = 0
+authority_failure_threshold = 1
+
+[schedule]
+enabled = false
+timezone = "Europe/Luxembourg"
+days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start = "00:00"
+stop_claiming = "23:59"
+finish_started_batch = true
+chain_batches = false
+
+[resources]
+min_available_memory_gib = 12
+min_free_disk_gib = 200
+max_load_per_cpu = 1.0
+max_temperature_c = 100
+
+[notifications]
+events = ["job-failed", "queue-drained", "resource-blocked"]
+outbox = "var/fidb-notifications/c80-031-040-new-fidb-canary.jsonl"
+timeout_seconds = 10
+
+[watchdog]
+enabled = true
+cancel_grace_seconds = 30
+
+[[watchdog.stages]]
+stage = "ghidra-import-analysis"
+ceiling_seconds = 9000
+progress_stall_seconds = 2400
+
+[[batch]]
+id = "c80-031-040-new-fidb-canary"
+name = "C80 replenished ranks 31–40 ten-subject FIDB canary"
+plan = "plans/c80-031-040-new-fidb-canary.toml"
+executions = 10

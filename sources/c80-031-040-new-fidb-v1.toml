@@ -1,0 +1,127 @@
+schema_version = "fidb-source-pack/v1"
+id = "c80-031-040-new-fidb-v1"
+label = "C80 replenished ranks 31–40 ten new FIDB subjects"
+language_id = "c"
+study_path = "coverage/c80-ranks-31-40-fidb-ingestion-v1.toml"
+selection_date = "2026-09-25"
+release_policy = "The ten reviewed subjects absent from the sealed C43 corpus, copied exactly from sources/c80-031-040-v1.toml after rank-ordered overlap replenishment."
+
+[[source]]
+rank = 1
+id = "libx11"
+label = "LibX11"
+version = "1.8.13"
+release_page = "https://xorg.freedesktop.org/archive/individual/lib/"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libX11-1.8.13.tar.gz"
+sha256 = "acf0e7cd7541110e6330ecb539441a2d53061f386ec7be6906dfde0de2598470"
+download_bytes = 3217264
+filename = "libX11-1.8.13.tar.gz"
+source_directory = "libX11-1.8.13"
+
+[[source]]
+rank = 2
+id = "libjpeg-turbo"
+label = "libjpeg-turbo"
+version = "3.2.0"
+release_page = "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.2.0"
+url = "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz"
+sha256 = "6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e"
+download_bytes = 2537858
+filename = "libjpeg-turbo-3.2.0.tar.gz"
+source_directory = "libjpeg-turbo-3.2.0"
+
+[[source]]
+rank = 3
+id = "poppler"
+label = "Poppler"
+version = "26.09.0"
+release_page = "https://poppler.freedesktop.org/"
+url = "https://poppler.freedesktop.org/poppler-26.09.0.tar.xz"
+sha256 = "8059eadb6805340768f138c465b57f8164c92b4a0773c37ef031ea6c0d987b2e"
+download_bytes = 2041828
+filename = "poppler-26.09.0.tar.xz"
+source_directory = "poppler-26.09.0"
+
+[[source]]
+rank = 4
+id = "libyaml"
+label = "LibYAML"
+version = "0.2.5"
+release_page = "https://github.com/yaml/libyaml/releases/tag/0.2.5"
+url = "https://github.com/yaml/libyaml/archive/refs/tags/0.2.5.tar.gz"
+sha256 = "fa240dbf262be053f3898006d502d514936c818e422afdcf33921c63bed9bf2e"
+download_bytes = 85055
+filename = "libyaml-0.2.5.tar.gz"
+source_directory = "libyaml-0.2.5"
+
+[[source]]
+rank = 5
+id = "gdk-pixbuf"
+label = "GdkPixbuf"
+version = "2.44.8"
+release_page = "https://download.gnome.org/sources/gdk-pixbuf/2.44/"
+url = "https://download.gnome.org/sources/gdk-pixbuf/2.44/gdk-pixbuf-2.44.8.tar.xz"
+sha256 = "919f529512961a12e81cd4b4b466a48c3933469e7f9a310c6513cd4fb252ba3c"
+download_bytes = 6037756
+filename = "gdk-pixbuf-2.44.8.tar.xz"
+source_directory = "gdk-pixbuf-2.44.8"
+
+[[source]]
+rank = 6
+id = "libiconv"
+label = "GNU libiconv"
+version = "1.19"
+release_page = "https://www.gnu.org/software/libiconv/"
+url = "https://mirrors.kernel.org/gnu/libiconv/libiconv-1.19.tar.gz"
+sha256 = "88dd96a8c0464eca144fc791ae60cd31cd8ee78321e67397e25fc095c4a19aa6"
+download_bytes = 5921103
+filename = "libiconv-1.19.tar.gz"
+source_directory = "libiconv-1.19"
+
+[[source]]
+rank = 7
+id = "brotli"
+label = "Brotli"
+version = "1.2.0"
+release_page = "https://github.com/google/brotli/releases/tag/v1.2.0"
+url = "https://github.com/google/brotli/archive/refs/tags/v1.2.0.tar.gz"
+sha256 = "816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec"
+download_bytes = 646315
+filename = "brotli-1.2.0.tar.gz"
+source_directory = "brotli-1.2.0"
+
+[[source]]
+rank = 8
+id = "libjpeg"
+label = "IJG libjpeg"
+version = "10"
+release_page = "https://www.ijg.org/"
+url = "https://www.ijg.org/files/jpegsrc.v10.tar.gz"
+sha256 = "8b9eaa13242690ebd03e1728ab1edf97a81a78ed6e83624d493655f31ac95ab5"
+download_bytes = 1099508
+filename = "jpegsrc.v10.tar.gz"
+source_directory = "jpeg-10"
+
+[[source]]
+rank = 9
+id = "qtbase"
+label = "QtBase QtCore"
+version = "6.11.2"
+release_page = "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/"
+url = "https://download.qt.io/official_releases/qt/6.11/6.11.2/submodules/qtbase-everywhere-src-6.11.2.tar.xz"
+sha256 = "5b2e00eccaf5a4d8c14134ffa0ea8dfd0a35ae1ffc7f8d87fa4305a1ed23cf22"
+download_bytes = 50582668
+filename = "qtbase-everywhere-src-6.11.2.tar.xz"
+source_directory = "qtbase-everywhere-src-6.11.2"
+
+[[source]]
+rank = 10
+id = "pango"
+label = "Pango"
+version = "1.58.2"
+release_page = "https://download.gnome.org/sources/pango/1.58/"
+url = "https://download.gnome.org/sources/pango/1.58/pango-1.58.2.tar.xz"
+sha256 = "342385b6ca3b7c73455d7c80a13b7dbe4489e00bc3bd4c5bd6ed4dce421e374a"
+download_bytes = 1918112
+filename = "pango-1.58.2.tar.xz"
+source_directory = "pango-1.58.2"

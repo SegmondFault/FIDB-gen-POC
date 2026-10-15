@@ -1,0 +1,81 @@
+schema_version = "fidb-batch-time-model/v1"
+id = "c80-021-030-new-fidb"
+label = "C80 ranks 21–30 · seven missing FIDB subjects"
+state = "draft-disarmed"
+language_id = "c"
+performance_profile = "reference-host-127g-throughput"
+campaign_batch_paths = ["batches/c80-021-030-new-fidb-width.toml"]
+target_block_hours = 4.5
+max_block_hours = 5.0
+uncertainty_fraction = 0.40
+reference_source_id = "magickcore"
+library_complexity_exponent = 0.5
+minimum_complexity_factor = 0.35
+maximum_complexity_factor = 1.0
+
+[reference]
+evidence_path = "benchmarks/ghidra-concurrency-reference-host-127g-2026-09-09.toml"
+evidence_sha256 = "477bb1de4da6a1e00ca56050c3a2e4b3ef9735a6322311d8dd9835980b7baf86"
+case_id = "mixed-thirty-two-routes-thirty-two-workers"
+worker_scaling_exponent = 0.55
+
+# Physical source-line counts across C/C++/assembly/header members of each
+# checksum-pinned primary archive, measured from the sealed canary inputs.
+[[libraries]]
+id = "magickcore"
+rank = 21
+source_lines = 561984
+
+[[libraries]]
+id = "fmt"
+rank = 24
+source_lines = 69886
+
+[[libraries]]
+id = "expat"
+rank = 25
+source_lines = 40792
+
+[[libraries]]
+id = "fontconfig"
+rank = 26
+source_lines = 121171
+
+[[libraries]]
+id = "cairo"
+rank = 27
+source_lines = 43434
+
+[[libraries]]
+id = "bzip2"
+rank = 28
+source_lines = 8127
+
+[[libraries]]
+id = "libtiff"
+rank = 30
+source_lines = 120146
+
+[[treatments]]
+id = "baseline_o2"
+relative_cost = 1.0
+
+[[treatments]]
+id = "optimization_o0"
+relative_cost = 0.83843
+
+[[treatments]]
+id = "optimization_o3"
+relative_cost = 0.99117
+
+[[treatments]]
+id = "optimization_os"
+relative_cost = 0.99467
+
+[[treatments]]
+id = "frame_pointer_omitted"
+relative_cost = 1.01167
+
+[[treatments]]
+id = "stack_protector_strong"
+relative_cost = 0.99937

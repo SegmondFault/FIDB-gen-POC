@@ -1,0 +1,14 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "libltdl"
+version = "2.6.2"
+url = "https://mirrors.kernel.org/gnu/libtool/libtool-2.6.2.tar.xz"
+sha256 = "2ef1067c16c97db930fd740cc9bc3d3ba9a583804ae5ac42cc3e8719e49e191e"
+source_directory = "libtool-2.6.2"
+project_markers = ["configure", "libltdl/ltdl.c", "libltdl/ltdl.h"]
+allowed_build_systems = ["libltdl-autoconf", "autoconf"]
+preferred_build_system = "libltdl-autoconf"
+static_archives = ["libltdl.a"]
+# The portable loader has target-OS-specific behavior. Start fail-closed on the
+# Linux routes and widen only after target-edge qualification proves the ABI.
+supported_target_os = ["linux"]

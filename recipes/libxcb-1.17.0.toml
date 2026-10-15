@@ -1,0 +1,43 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "libxcb"
+version = "1.17.0"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz"
+sha256 = "599ebf9996710fea71622e6e184f3a8ad5b43d0e5fa8c4e407123c88a59a6d55"
+source_directory = "libxcb-1.17.0"
+project_markers = ["configure", "src/xcb.h", "src/xcb_conn.c"]
+allowed_build_systems = ["libxcb-autoconf", "autoconf"]
+preferred_build_system = "libxcb-autoconf"
+static_archives = ["libxcb.a"]
+# The first reviewed subject is the reusable core library only. Its dependency
+# closure and generator are pinned below; no host X11 packages are admitted.
+# Begin on Linux, where pthreads are supplied by the target libc, and widen only
+# after target-edge qualification proves the other ABIs.
+supported_target_os = ["linux"]
+
+[[build_inputs]]
+kind = "source-tree"
+name = "xorgproto"
+version = "2024.1"
+url = "https://xorg.freedesktop.org/archive/individual/proto/xorgproto-2024.1.tar.xz"
+sha256 = "372225fd40815b8423547f5d890c5debc72e88b91088fbfb13158c20495ccb59"
+filename = "xorgproto-2024.1.tar.xz"
+source_directory = "xorgproto-2024.1"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "xcb-proto"
+version = "1.17.0"
+url = "https://xorg.freedesktop.org/archive/individual/proto/xcb-proto-1.17.0.tar.xz"
+sha256 = "2c1bacd2110f4799f74de6ebb714b94cf6f80fb112316b1219480fd22562148c"
+filename = "xcb-proto-1.17.0.tar.xz"
+source_directory = "xcb-proto-1.17.0"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "libxau"
+version = "1.0.12"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libXau-1.0.12.tar.xz"
+sha256 = "74d0e4dfa3d39ad8939e99bda37f5967aba528211076828464d2777d477fc0fb"
+filename = "libXau-1.0.12.tar.xz"
+source_directory = "libXau-1.0.12"

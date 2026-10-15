@@ -41,6 +41,9 @@ class AuthorityCatalogTests(unittest.TestCase):
                 "c-malware-priority-cohort-001",
                 "c-malware-priority-cohort-002",
                 "c-malware-priority-cohort-003",
+                "c80-011-020-fidb-cohort",
+                "c80-021-030-fidb-cohort",
+                "c80-031-040-fidb-cohort",
             },
         )
         validation = machine_validations["c-top10-cohort-001"]
@@ -77,7 +80,7 @@ class AuthorityCatalogTests(unittest.TestCase):
         self.assertEqual(
             lifecycle["active_cohort"]["integration"], "legacy-run-retrofit"
         )
-        self.assertEqual(lifecycle["summary"]["bound_future_cohorts"], 2)
+        self.assertEqual(lifecycle["summary"]["bound_future_cohorts"], 5)
         self.assertEqual(
             len(document["source_digests"]["cohort_validation_sha256"]), 64
         )
@@ -110,6 +113,9 @@ class AuthorityCatalogTests(unittest.TestCase):
             {
                 "c-malware-priority-native-v1-auto-30m-45m",
                 "c-top10-nonapple-width-v2-auto-60m-85m",
+                "c80-011-020-new-fidb-auto-30m-45m",
+                "c80-021-030-new-fidb-auto-30m-45m",
+                "c80-031-040-new-fidb-auto-30m-45m",
             },
         )
         top10 = auto_batch_campaigns["c-top10-nonapple-width-v2-auto-60m-85m"]
@@ -130,7 +136,7 @@ class AuthorityCatalogTests(unittest.TestCase):
             document["performance_profiles"]["linked_reference"]["state"],
             {"ready", "blocked"},
         )
-        self.assertEqual(len(document["recipes"]), 50)
+        self.assertEqual(len(document["recipes"]), 66)
         self.assertEqual(len(document["targets"]), 24)
         self.assertEqual(len(document["lane_registry"]["lanes"]), 15)
         self.assertEqual(
@@ -253,6 +259,9 @@ class AuthorityCatalogTests(unittest.TestCase):
                 "batch-c11-20",
                 "batch-c21-30",
                 "batch-c-malware-priority-native-v1",
+                "batch-c80-011-020-new-fidb",
+                "batch-c80-021-030-new-fidb",
+                "batch-c80-031-040-new-fidb",
                 "batch-openssl-fidbf-recovery",
             },
         )
@@ -282,6 +291,20 @@ class AuthorityCatalogTests(unittest.TestCase):
         self.assertEqual(
             next_cohort["readiness"]["queue_state"],
             "qualification-stale",
+        )
+        four_source_21_30 = next(
+            row
+            for row in document["width_batches"]
+            if row["id"] == "batch-c80-021-030-new-fidb"
+        )
+        self.assertEqual(four_source_21_30["summary"]["libraries"], 7)
+        self.assertEqual(four_source_21_30["summary"]["total_executions"], 1_554)
+        self.assertEqual(
+            four_source_21_30["readiness"]["materializable_executions"], 1_536
+        )
+        self.assertEqual(four_source_21_30["readiness"]["blocked_executions"], 18)
+        self.assertEqual(
+            four_source_21_30["readiness"]["qualification_state"], "qualified"
         )
         time_plan = document["time_block_plan"]
         self.assertEqual(time_plan["state"], "draft-disarmed")

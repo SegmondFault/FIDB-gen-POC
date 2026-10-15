@@ -1,0 +1,19 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "fmt"
+version = "12.2.0"
+url = "https://github.com/fmtlib/fmt/releases/download/12.2.0/fmt-12.2.0.zip"
+sha256 = "a2f4a8d51178f954e4c339007f77edd76ba0cb2e36f87a48e5a5403d9be5878f"
+source_directory = "fmt-12.2.0"
+project_markers = ["CMakeLists.txt", "include/fmt/format.h"]
+allowed_build_systems = ["fmt-cmake", "cmake"]
+preferred_build_system = "fmt-cmake"
+static_archives = ["libfmt.a"]
+# fmt 12.2.0's long-double hexadecimal formatter does not compile for the
+# qualified M68K ABI (uint128 complement is unavailable). Retained target-edge
+# evidence records the exact compiler failure; other target families pass.
+unsupported_routes = [
+  "linux-m68k-gcc-12",
+  "linux-m68k-gcc-13",
+  "linux-m68k-gcc",
+]

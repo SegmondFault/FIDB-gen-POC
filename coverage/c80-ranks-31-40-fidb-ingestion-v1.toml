@@ -1,0 +1,79 @@
+schema_version = "fidb-priority-overlay/v1"
+id = "c80-ranks-31-40-fidb-ingestion-v1"
+label = "C80 four-source ranks 31–40 · replenished FIDB ingestion subjects"
+state = "planned-disarmed"
+language_id = "c"
+cohort_size = 10
+selection_basis = "Screen the published four-source list in rank order after rank 31 krb5 was consumed as the replacement subject in the preceding cohort. Exclude nlohmann-json and Eigen as header-only libraries, Automake and GCC as build/compiler tools, and xorg as a metapackage. Reuse, but do not count, already-sealed libcurl, libxml2, SQLite and XZ evidence; replenish to ten genuinely new subjects through Pango at rank 50."
+component_policy = "Treat LibX11 as libX11 plus libX11-xcb, Poppler and GdkPixbuf as their reusable core libraries, IJG libjpeg as a distinct upstream implementation from libjpeg-turbo, QtBase as QtCore only, and Pango as its core library. Build only reusable static library targets; exclude tools, tests, documentation, wrappers and optional codec/UI stacks."
+scheduling_policy = "Build only the ten subjects absent from the sealed corpus. Keep the batch disarmed and require target-edge qualification plus a representative full-path canary before admission."
+
+[[subject]]
+order = 1
+id = "libx11"
+source_family = "libx11"
+aliases = ["libX11"]
+research_key = "libx11"
+
+[[subject]]
+order = 2
+id = "libjpeg-turbo"
+source_family = "libjpeg-turbo"
+aliases = ["jpeg-turbo"]
+research_key = "libjpeg-turbo"
+
+[[subject]]
+order = 3
+id = "poppler"
+source_family = "poppler"
+aliases = ["libpoppler"]
+research_key = "poppler"
+
+[[subject]]
+order = 4
+id = "libyaml"
+source_family = "libyaml"
+aliases = ["yaml"]
+research_key = "libyaml"
+
+[[subject]]
+order = 5
+id = "gdk-pixbuf"
+source_family = "gdk-pixbuf"
+aliases = ["gdkpixbuf"]
+research_key = "gdk-pixbuf"
+
+[[subject]]
+order = 6
+id = "libiconv"
+source_family = "libiconv"
+aliases = ["iconv"]
+research_key = "libiconv"
+
+[[subject]]
+order = 7
+id = "brotli"
+source_family = "brotli"
+aliases = ["libbrotli"]
+research_key = "brotli"
+
+[[subject]]
+order = 8
+id = "libjpeg"
+source_family = "libjpeg"
+aliases = ["ijg-jpeg"]
+research_key = "libjpeg"
+
+[[subject]]
+order = 9
+id = "qtbase"
+source_family = "qtbase"
+aliases = ["qtcore"]
+research_key = "qtbase"
+
+[[subject]]
+order = 10
+id = "pango"
+source_family = "pango"
+aliases = ["libpango"]
+research_key = "pango"
