@@ -214,6 +214,64 @@ class QualificationPipelineTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "non-canonical"):
                     refresh_plan_qualification_gates(root, [plan])
 
+    def test_manual_plan_gate_refresh_resolves_a_shared_gate_once(self) -> None:
+        old_gate = self._embedded_gate("a")
+        current_gate = self._embedded_gate("b")
+        batch = {"id": "batch-future", "batch_digest": "b" * 64}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = root / "plans/first-canary.toml"
+            second = root / "plans/second-canary.toml"
+            first.parent.mkdir()
+            first.write_text(self._manual_plan(old_gate), encoding="utf-8")
+            second.write_text(self._manual_plan(old_gate), encoding="utf-8")
+            with (
+                patch.object(
+                    qualification_pipeline, "load_width_batch", return_value=batch
+                ),
+                patch.object(
+                    qualification_pipeline,
+                    "require_qualification_gates",
+                    return_value=[current_gate],
+                ) as resolve,
+            ):
+                document = refresh_plan_qualification_gates(root, [first, second])
+
+            resolve.assert_called_once_with(root, [batch])
+            self.assertEqual(
+                document["schema_version"], "fidb-qualification-plan-refresh/v1"
+            )
+            self.assertEqual(document["state"], "stale")
+            self.assertEqual(
+                document["summary"],
+                {"plans": 2, "current": 0, "stale": 2, "written": 0},
+            )
+            self.assertEqual(
+                [row["path"] for row in document["plans"]],
+                ["plans/first-canary.toml", "plans/second-canary.toml"],
+            )
+            self.assertTrue(
+                all(
+                    row["changed_batch_ids"] == ["batch-future"]
+                    for row in document["plans"]
+                )
+            )
+
+            with (
+                patch.object(
+                    qualification_pipeline, "load_width_batch", return_value=batch
+                ),
+                patch.object(
+                    qualification_pipeline,
+                    "require_qualification_gates",
+                    return_value=[],
+                ),
+                self.assertRaisesRegex(
+                    ValueError, "gates do not exactly cover its width batches"
+                ),
+            ):
+                refresh_plan_qualification_gates(root, [first, second])
+
     def test_refresh_plans_cli_requires_mode_and_check_is_read_only(self) -> None:
         old_gate = self._embedded_gate("a")
         batch = {"id": "batch-future"}

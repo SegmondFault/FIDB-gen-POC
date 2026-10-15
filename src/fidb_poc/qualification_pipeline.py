@@ -403,7 +403,11 @@ def _render_embedded_gate(gate: dict[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _refresh_plan_payload(root: Path, path: Path) -> dict[str, object]:
+def _refresh_plan_payload(
+    root: Path,
+    path: Path,
+    gate_cache: dict[tuple[str, str], dict[str, object]],
+) -> dict[str, object]:
     raw = path.read_bytes()
     try:
         text = raw.decode("utf-8")
@@ -444,7 +448,25 @@ def _refresh_plan_payload(root: Path, path: Path) -> dict[str, object]:
             f"qualification refresh plan has no width-native matrix: {path.relative_to(root)}"
         )
 
-    current = require_qualification_gates(root, list(batches.values()))
+    missing = {
+        relative: batch
+        for relative, batch in batches.items()
+        if (relative, str(batch.get("batch_digest", ""))) not in gate_cache
+    }
+    if missing:
+        fresh = require_qualification_gates(root, list(missing.values()))
+        fresh_by_id = {str(gate["batch_id"]): gate for gate in fresh}
+        for relative, batch in missing.items():
+            batch_id = str(batch["id"])
+            if batch_id in fresh_by_id:
+                gate_cache[(relative, str(batch.get("batch_digest", "")))] = (
+                    fresh_by_id[batch_id]
+                )
+    current = [
+        gate_cache[(relative, str(batch.get("batch_digest", "")))]
+        for relative, batch in batches.items()
+        if (relative, str(batch.get("batch_digest", ""))) in gate_cache
+    ]
     current_by_id = {str(row["batch_id"]): row for row in current}
     embedded_by_id = {str(row["batch_id"]): row for row in embedded}
     if len(embedded_by_id) != len(embedded):
@@ -525,7 +547,8 @@ def refresh_plan_qualification_gates(
         raise ValueError("qualification refresh plan paths must be unique")
 
     # Compile and validate the complete requested set before replacing any file.
-    rows = [_refresh_plan_payload(root, path) for path in paths]
+    gate_cache: dict[tuple[str, str], dict[str, object]] = {}
+    rows = [_refresh_plan_payload(root, path, gate_cache) for path in paths]
     stale = [row for row in rows if row["state"] == "stale"]
     if write:
         for row in stale:
