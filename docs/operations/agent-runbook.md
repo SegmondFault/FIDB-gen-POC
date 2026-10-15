@@ -97,6 +97,23 @@ generation before starting a new one. Check unattended timer commands after
 any authority change so a scheduled run cannot wake up only to reject stale
 evidence.
 
+After a replacement seal is current, regenerate `materialize-batches` and
+`auto-batches` outputs with their owning commands. A bespoke hand-authored
+canary or recovery plan may refresh only its exact canonical embedded gate via
+the explicit, read-only-first boundary:
+
+```sh
+uv run fidb-poc qualification refresh-plans --project-root . \
+  --plan plans/<reviewed-manual-plan>.toml --check
+uv run fidb-poc qualification refresh-plans --project-root . \
+  --plan plans/<reviewed-manual-plan>.toml --write
+```
+
+Repeat `--plan` for a reviewed set. The command rejects generated plans and any
+unknown, reordered or manually extended gate table, preserves all other plan
+bytes, and performs no queue, coordinator or execution transition. Never copy
+new digest strings into a plan by hand.
+
 ## Sources and recipes
 
 Prepared campaigns use the content-addressed cache at

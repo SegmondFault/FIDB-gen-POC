@@ -38,6 +38,25 @@ deterministic seal. Failed and interrupted attempts remain diagnostic evidence.
 Never edit a report to make a gate pass and never infer qualification from a
 batch's `materializable_executions` count.
 
+When a current seal supersedes the embedded gate in an explicitly hand-authored
+canary or recovery plan, refresh only that canonical table through the supported
+command. Check first, then write the same explicit path set:
+
+```sh
+uv run fidb-poc qualification refresh-plans --project-root . \
+  --plan plans/example-canary.toml --check
+uv run fidb-poc qualification refresh-plans --project-root . \
+  --plan plans/example-canary.toml --write
+```
+
+Repeat `--plan` for each reviewed manual plan. The command derives replacements
+from current satisfied gates, preserves every byte outside the canonical gate
+tables, and is idempotent. It rejects generated plans, non-canonical or extended
+gate tables, duplicate paths, and paths outside the project. Generated plans
+must instead be recreated by `materialize-batches` or `auto-batches`. Gate
+refresh neither reads nor mutates a coordinator ledger, cannot arm or synchronize
+a queue, and starts no compilation or analysis work.
+
 After the seal is current, the supported promotion chain is:
 
 1. regenerate the time model;
