@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Advance the fixed, digest-bound C10 BSim campaign one chunk at a time."""
+"""Run fixed C10 scratch qualification under a digest-bound legacy ledger."""
 
 from __future__ import annotations
 
@@ -48,6 +48,8 @@ PROGRESS_SCHEMA = "fidb-bsim-c10-supervisor-progress/v1"
 SUPERVISOR_ABORT_SCHEMA = "fidb-bsim-c10-supervisor-abort/v1"
 LEDGER_STATUS_SCHEMA = "fidb-bsim-c10-work-ledger-status/v2"
 CHUNK_STATUS_SCHEMA = "fidb-bsim-c10-work-ledger-chunk-status/v1"
+QUALIFICATION_ONLY_SCOPE = "scratch-canary-qualification-only"
+LEGACY_CAMPAIGN_SCOPE = "legacy-canary-and-production"
 MAX_FRESH_SECONDS = 300
 MAX_RESOLVER_TIMEOUT_SECONDS = 300
 MAX_SUPERVISOR_OVERHEAD_SECONDS = 300
@@ -137,6 +139,7 @@ class Authority:
     plan: dict[str, Any]
     manifest: dict[str, Any]
     campaign_id: str
+    supervisor_scope: str
     selected_population_sha256: str
     runtime_root: Path
     ledger: Path
@@ -409,6 +412,11 @@ def load_authority(
 
     execution = _mapping(plan.get("execution"), "plan execution")
     raw_qualification_execution = plan.get("qualification_execution")
+    supervisor_scope = (
+        QUALIFICATION_ONLY_SCOPE
+        if raw_qualification_execution is not None
+        else LEGACY_CAMPAIGN_SCOPE
+    )
     qualification_execution = (
         _mapping(raw_qualification_execution, "plan qualification execution")
         if raw_qualification_execution is not None
@@ -712,6 +720,7 @@ def load_authority(
         plan=plan,
         manifest=manifest,
         campaign_id=campaign_id,
+        supervisor_scope=supervisor_scope,
         selected_population_sha256=selected_sha,
         runtime_root=runtime_root,
         ledger=ledger,
@@ -927,6 +936,24 @@ class CampaignSupervisor:
     def _require_execute(self, execute: bool) -> None:
         if not execute:
             raise SupervisorError("refusing mutation without explicit --execute")
+
+    def _require_legacy_production_scope(self, operation: str) -> None:
+        """Keep successor qualification state out of the production data path."""
+
+        if self.authority.supervisor_scope == QUALIFICATION_ONLY_SCOPE:
+            raise SupervisorError(
+                "the bespoke C10 supervisor is scratch-canary qualification-only; "
+                f"{operation} must use the supported fidb-poc bsim-queue "
+                "coordinator lifecycle"
+            )
+
+    def _require_chunk_scope(self, chunk: Mapping[str, Any], operation: str) -> None:
+        if chunk.get("kind") == "production":
+            self._require_legacy_production_scope(operation)
+
+    def _require_phase_scope(self, phase: str, operation: str) -> None:
+        if phase == "production":
+            self._require_legacy_production_scope(operation)
 
     def _status(self) -> dict[str, Any]:
         status = self.work.ledger_status(self.authority.ledger)
@@ -1530,6 +1557,7 @@ class CampaignSupervisor:
         chunk: Mapping[str, Any],
         qualification: Path | None,
     ) -> dict[str, Any]:
+        self._require_chunk_scope(chunk, "production worker resolution")
         receipt = _load_json(path, "worker-resolution receipt")
         try:
             validation = self.resolution_validator(
@@ -1620,6 +1648,7 @@ class CampaignSupervisor:
         status: Mapping[str, Any],
         artifacts: dict[str, Any],
     ) -> tuple[Path, Path, dict[str, Any]]:
+        self._require_chunk_scope(chunk, "production chunk resolution")
         qualification = (
             self._qualification_path(chunk, status)
             if chunk.get("kind") == "production"
@@ -1710,6 +1739,7 @@ class CampaignSupervisor:
         status: Mapping[str, Any],
         artifacts: dict[str, Any],
     ) -> tuple[Path, Path, Path]:
+        self._require_chunk_scope(chunk, "production chunk execution")
         resolution, resolution_log, resolution_document = self._resolve_chunk(
             chunk, status, artifacts
         )
@@ -1819,6 +1849,7 @@ class CampaignSupervisor:
         chunk: Mapping[str, Any],
         artifacts: Mapping[str, Any],
     ) -> tuple[Path, str, dict[str, Any]]:
+        self._require_chunk_scope(chunk, "production receipt reconciliation")
         chunk_id = _string(chunk.get("chunk_id"), "chunk ID")
         path = self.authority.receipt_root / "chunks" / f"{chunk_id}.json"
         if not path.is_file() or path.is_symlink():
@@ -2169,6 +2200,7 @@ class CampaignSupervisor:
         chunk: Mapping[str, Any],
         artifacts: Mapping[str, Any],
     ) -> dict[str, Any]:
+        self._require_chunk_scope(chunk, "production completion reconciliation")
         chunk_id = _string(chunk.get("chunk_id"), "chunk ID")
         observed = self.work.chunk_status(self.authority.ledger, chunk_id)
         if observed.get("schema_version") != CHUNK_STATUS_SCHEMA:
@@ -2323,6 +2355,8 @@ class CampaignSupervisor:
         cleanup: Mapping[str, Any],
         reconciliation_error: str,
     ) -> tuple[Path, str]:
+        self._require_phase_scope(phase, "production abort publication")
+        self._require_chunk_scope(chunk, "production abort publication")
         path = self._artifact_path(
             self.authority.report_root / "supervisor-aborts",
             f"abort-{chunk['chunk_id']}",
@@ -2377,6 +2411,9 @@ class CampaignSupervisor:
         chunk: Mapping[str, Any] | None = None,
         artifacts: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
+        self._require_phase_scope(phase, "production failure transition")
+        if chunk is not None:
+            self._require_chunk_scope(chunk, "production failure transition")
         status = self._status()
         campaign = _mapping(status.get("campaign"), "ledger campaign")
         running = _list(status.get("running_chunks"), "running chunks")
@@ -2421,6 +2458,7 @@ class CampaignSupervisor:
     def _committed_chunk_evidence(
         self, chunk: Mapping[str, Any], status: Mapping[str, Any]
     ) -> dict[str, Any] | None:
+        self._require_chunk_scope(chunk, "production completion evidence")
         chunk_id = _string(chunk.get("chunk_id"), "chunk ID")
         observed = self.work.chunk_status(self.authority.ledger, chunk_id)
         if observed.get("schema_version") != CHUNK_STATUS_SCHEMA:
@@ -2465,6 +2503,9 @@ class CampaignSupervisor:
         }
 
     def _advance_kind(self, kind: str) -> list[str]:
+        if kind not in {"canary", "production"}:
+            raise SupervisorError(f"unsupported supervisor chunk kind: {kind}")
+        self._require_phase_scope(kind, "production chunk advancement")
         completed: list[str] = []
         while True:
             chunk_id = "before-next-chunk"
@@ -2614,6 +2655,7 @@ class CampaignSupervisor:
         return {"completed": completed, "status": status, "progress": str(progress)}
 
     def _read_live_preflight_bindings(self, receipt_path: Path) -> dict[str, Any]:
+        self._require_legacy_production_scope("production prearm validation")
         if self.preflight_binding_reader is not None:
             return dict(self.preflight_binding_reader(receipt_path))
         root = self.authority.project_root
@@ -2694,6 +2736,7 @@ class CampaignSupervisor:
     def _validate_preflight(
         self, path: Path
     ) -> tuple[dict[str, Any], Path, str, str, dict[str, Any]]:
+        self._require_legacy_production_scope("production prearm validation")
         path = _inside(
             self.authority.project_root,
             str(path),
@@ -2852,6 +2895,7 @@ class CampaignSupervisor:
 
     def arm(self, preflight: Path, *, execute: bool) -> dict[str, Any]:
         self._require_execute(execute)
+        self._require_legacy_production_scope("arming")
         preflight = _inside(
             self.authority.project_root,
             str(preflight),
@@ -2941,6 +2985,7 @@ class CampaignSupervisor:
 
     def production(self, *, execute: bool) -> dict[str, Any]:
         self._require_execute(execute)
+        self._require_legacy_production_scope("production execution")
         status = self._status()
         if _mapping(status.get("campaign"), "ledger campaign").get("state") != "armed":
             raise SupervisorError("production requires an armed campaign")
@@ -3011,6 +3056,9 @@ def main(argv: list[str] | None = None) -> int:
             arguments.project_root, arguments.plan, arguments.manifest
         )
         supervisor = CampaignSupervisor(authority)
+        if arguments.command in {"arm", "production"}:
+            # Reject before taking the runtime lock or opening mutable state.
+            supervisor._require_legacy_production_scope(arguments.command)
         if arguments.command == "status":
             result = supervisor.status()
         else:
