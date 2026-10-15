@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import hashlib
 import json
 import os
@@ -10,8 +9,8 @@ from pathlib import Path
 import tempfile
 from typing import Any, Mapping
 
-ARM_SCHEMA = "fidb-bsim-c10-arm-admission/v1"
-LIBRARY_SCHEMA = "fidb-bsim-c10-library-admission/v1"
+ARM_SCHEMA = "fidb-bsim-c10-arm-admission/v2"
+LIBRARY_SCHEMA = "fidb-bsim-c10-library-admission/v2"
 ALLOCATION_SCHEMA = "fidb-bsim-c10-allocation-generation/v1"
 
 
@@ -145,6 +144,7 @@ def build_arm_receipt(
     root: Path,
     state: Path,
     queue: Path,
+    predecessor_queue: Path,
     plan: Path,
     manifest: Path,
     preflight: Path,
@@ -154,27 +154,48 @@ def build_arm_receipt(
     expected_active_jobs: int,
 ) -> dict[str, Any]:
     assert_no_chain(config)
+    source_generation = _positive(source_sync_generation, "source sync generation")
+    target_generation = _positive(armed_sync_generation, "armed sync generation")
+    if target_generation != source_generation + 1:
+        raise BSimAdmissionError(
+            "armed sync generation must immediately follow source sync generation"
+        )
     core = {
         "schema_version": ARM_SCHEMA,
-        "created_at": datetime.now(UTC).isoformat(),
         "state_path": state.resolve().relative_to(root.resolve()).as_posix(),
         "queue": _relative_file(root, queue, "armed queue"),
+        "predecessor_queue": _relative_file(
+            root, predecessor_queue, "disarmed predecessor queue"
+        ),
         "plan": _relative_file(root, plan, "generated plan"),
         "manifest": _relative_file(root, manifest, "materialized manifest"),
         "preflight": _relative_file(root, preflight, "preflight receipt"),
-        "source_sync_generation": _positive(
-            source_sync_generation, "source sync generation"
-        ),
-        "armed_sync_generation": _positive(
-            armed_sync_generation, "armed sync generation"
-        ),
+        "source_sync_generation": source_generation,
+        "armed_sync_generation": target_generation,
         "expected_active_jobs": _positive(expected_active_jobs, "active jobs"),
         "max_workers": config.max_workers,
         "batch_order": list(config.batch_order),
         "chain_batches": False,
         "max_active_blocks": 1,
     }
-    return {**core, "arm_id": canonical_sha256("fidb-bsim-c10-arm-admission-v1", core)}
+    return {**core, "arm_id": canonical_sha256("fidb-bsim-c10-arm-admission-v2", core)}
+
+
+def ensure_arm_receipt(path: Path, document: Mapping[str, Any]) -> None:
+    """Create or exact-compare one deterministic guarded-arm receipt."""
+
+    arm_id = document.get("arm_id")
+    if not isinstance(arm_id, str) or path.name != f"{arm_id}.json":
+        raise BSimAdmissionError("arm receipt path differs from its identity")
+    if path.exists() or path.is_symlink():
+        if load_json(path, "arm receipt") != dict(document):
+            raise BSimAdmissionError("arm receipt identity conflict")
+        return
+    try:
+        write_json_exclusive(path, document)
+    except BSimAdmissionError:
+        if not path.is_file() or load_json(path, "arm receipt") != dict(document):
+            raise
 
 
 def validate_arm_receipt(
@@ -183,6 +204,7 @@ def validate_arm_receipt(
     receipt_path: Path,
     state: Path,
     queue: Path,
+    predecessor_queue: Path,
     plan: Path,
     manifest: Path,
     config: Any,
@@ -192,9 +214,9 @@ def validate_arm_receipt(
     receipt = load_json(receipt_path, "arm receipt")
     expected_keys = {
         "schema_version",
-        "created_at",
         "state_path",
         "queue",
+        "predecessor_queue",
         "plan",
         "manifest",
         "preflight",
@@ -209,12 +231,28 @@ def validate_arm_receipt(
     }
     if set(receipt) != expected_keys or receipt.get("schema_version") != ARM_SCHEMA:
         raise BSimAdmissionError("arm receipt field set or schema is invalid")
+    source_generation = _positive(
+        receipt.get("source_sync_generation"), "source sync generation"
+    )
+    target_generation = _positive(
+        receipt.get("armed_sync_generation"), "armed sync generation"
+    )
+    if target_generation != source_generation + 1:
+        raise BSimAdmissionError(
+            "armed sync generation must immediately follow source sync generation"
+        )
     if (
         receipt.get("state_path")
         != state.resolve().relative_to(root.resolve()).as_posix()
     ):
         raise BSimAdmissionError("arm receipt binds a different coordinator")
     _validate_reference(root, receipt.get("queue"), queue, "armed queue")
+    _validate_reference(
+        root,
+        receipt.get("predecessor_queue"),
+        predecessor_queue,
+        "disarmed predecessor queue",
+    )
     _validate_reference(root, receipt.get("plan"), plan, "generated plan")
     _validate_reference(
         root, receipt.get("manifest"), manifest, "materialized manifest"
@@ -226,7 +264,7 @@ def validate_arm_receipt(
         root, preflight, root / str(preflight["path"]), "preflight receipt"
     )
     if (
-        receipt.get("armed_sync_generation") != status.get("sync_generation")
+        target_generation != status.get("sync_generation")
         or receipt.get("expected_active_jobs")
         != sum(int(value) for value in status.get("counts", {}).values())
         or receipt.get("max_workers") != config.max_workers
@@ -238,9 +276,11 @@ def validate_arm_receipt(
         raise BSimAdmissionError("arm receipt differs from durable coordinator state")
     core = {key: value for key, value in receipt.items() if key != "arm_id"}
     if receipt.get("arm_id") != canonical_sha256(
-        "fidb-bsim-c10-arm-admission-v1", core
+        "fidb-bsim-c10-arm-admission-v2", core
     ):
         raise BSimAdmissionError("arm receipt identity is invalid")
+    if receipt_path.name != f"{receipt['arm_id']}.json":
+        raise BSimAdmissionError("arm receipt path differs from its identity")
     return receipt
 
 
@@ -255,7 +295,6 @@ def build_library_admission(
 ) -> dict[str, Any]:
     core = {
         "schema_version": LIBRARY_SCHEMA,
-        "created_at": datetime.now(UTC).isoformat(),
         "arm_receipt": _relative_file(root, arm_receipt, "arm receipt"),
         "batch_id": batch_id,
         "chunk_id": chunk_id,
@@ -266,8 +305,27 @@ def build_library_admission(
     }
     return {
         **core,
-        "admission_id": canonical_sha256("fidb-bsim-c10-library-admission-v1", core),
+        "admission_id": canonical_sha256("fidb-bsim-c10-library-admission-v2", core),
     }
+
+
+def ensure_library_admission(path: Path, document: Mapping[str, Any]) -> None:
+    """Create or exact-compare one deterministic library admission."""
+
+    admission_id = document.get("admission_id")
+    if not isinstance(admission_id, str) or path.name != f"{admission_id}.json":
+        raise BSimAdmissionError("library-admission path differs from its identity")
+    if path.exists() or path.is_symlink():
+        if load_json(path, "library-admission receipt") != dict(document):
+            raise BSimAdmissionError("library-admission identity conflict")
+        return
+    try:
+        write_json_exclusive(path, document)
+    except BSimAdmissionError:
+        if not path.is_file() or load_json(path, "library-admission receipt") != dict(
+            document
+        ):
+            raise
 
 
 def validate_library_admission(
@@ -285,7 +343,6 @@ def validate_library_admission(
         raise BSimAdmissionError("unsupported library-admission schema")
     expected_keys = {
         "schema_version",
-        "created_at",
         "arm_receipt",
         "batch_id",
         "chunk_id",
@@ -316,9 +373,11 @@ def validate_library_admission(
         raise BSimAdmissionError("library admission differs from the active block")
     core = {key: value for key, value in receipt.items() if key != "admission_id"}
     if receipt.get("admission_id") != canonical_sha256(
-        "fidb-bsim-c10-library-admission-v1", core
+        "fidb-bsim-c10-library-admission-v2", core
     ):
         raise BSimAdmissionError("library-admission identity is invalid")
+    if receipt_path.name != f"{receipt['admission_id']}.json":
+        raise BSimAdmissionError("library-admission path differs from its identity")
     return receipt
 
 

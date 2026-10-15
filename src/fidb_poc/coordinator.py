@@ -24,6 +24,7 @@ from .coordinator_config import (
     BatchConfig,
     QueueConfig,
     _identifier,
+    _nonnegative_integer,
     _positive_integer,
     _text,
     load_queue_config,
@@ -1220,6 +1221,9 @@ class Coordinator:
         now: float | datetime | None = None,
         actor: str = "coordinator",
         plan_resolver: Callable[..., dict[str, object]] | None = None,
+        expected_current_sync_generation: int | None = None,
+        expected_current_config_path: str | Path | None = None,
+        expected_current_armed: bool | None = None,
     ) -> dict[str, object]:
         """Resolve and durably synchronize every selected queue row.
 
@@ -1228,10 +1232,28 @@ class Coordinator:
         terminal or in-flight state when the same immutable identity is synced
         again.  Completed jobs and active pathological quarantines may also be
         carried across a metadata-only plan refresh, but only when the queue
-        row and resolved cell remain byte-for-byte identical.
+        row and resolved cell remain byte-for-byte identical. Optional current-
+        state expectations are checked inside the synchronization transaction;
+        guarded authority transitions use them to reject concurrent syncs before
+        any durable mutation.
         """
 
         queue_config = self._coerce_config(config)
+        if expected_current_sync_generation is not None and (
+            isinstance(expected_current_sync_generation, bool)
+            or not isinstance(expected_current_sync_generation, int)
+            or expected_current_sync_generation < 0
+        ):
+            raise ValueError("expected current sync generation must be nonnegative")
+        expected_current_path = (
+            Path(expected_current_config_path).expanduser().resolve()
+            if expected_current_config_path is not None
+            else None
+        )
+        if expected_current_armed is not None and not isinstance(
+            expected_current_armed, bool
+        ):
+            raise ValueError("expected current armed state must be boolean")
         timestamp = self._now(now)
         resolved_batches: list[
             tuple[
@@ -1354,8 +1376,28 @@ class Coordinator:
                     f"{resolved_workload} != {workload_row['workload']}"
                 )
             state = self._connection.execute(
-                "SELECT sync_generation FROM coordinator_state WHERE singleton = 1"
+                "SELECT sync_generation, config_path, armed "
+                "FROM coordinator_state WHERE singleton = 1"
             ).fetchone()
+            if (
+                expected_current_sync_generation is not None
+                and int(state["sync_generation"]) != expected_current_sync_generation
+            ):
+                raise CoordinatorError(
+                    "guarded sync generation changed: "
+                    f"{state['sync_generation']} != "
+                    f"{expected_current_sync_generation}"
+                )
+            if expected_current_path is not None and (
+                state["config_path"] is None
+                or Path(str(state["config_path"])).resolve() != expected_current_path
+            ):
+                raise CoordinatorError("guarded sync queue path changed")
+            if (
+                expected_current_armed is not None
+                and bool(state["armed"]) is not expected_current_armed
+            ):
+                raise CoordinatorError("guarded sync armed state changed")
             generation = int(state["sync_generation"]) + 1
             self._connection.execute("UPDATE batches SET active = 0")
             self._connection.execute("UPDATE jobs SET active = 0")
@@ -1933,7 +1975,7 @@ class Coordinator:
             expected_sync_generation, "expected sync generation"
         )
         expected_jobs = _positive_integer(expected_active_jobs, "expected active jobs")
-        expected_live = _positive_integer(expected_live_jobs, "expected live jobs")
+        expected_live = _nonnegative_integer(expected_live_jobs, "expected live jobs")
         reason_text = _text(reason, "recovery disarm reason")
         if queue_config.armed:
             raise CoordinatorError("recovery disarm requires disarmed queue TOML")

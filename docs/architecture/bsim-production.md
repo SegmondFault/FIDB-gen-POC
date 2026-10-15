@@ -10,11 +10,12 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v10.intent.toml`.  It materializes only a disarmed plan
-and queue after explicit human review.  The v10 namespace is deliberately
-separate: v1-v9 plans, queues,
+`bsim/backfill-c10-fresh-v11.intent.toml`.  After explicit human review it
+materializes a disarmed plan, the exact manifest, the disarmed queue and its
+immutable armed successor queue.  The v11 namespace is deliberately
+separate: v1-v10 plans, queues,
 runtimes, receipts and qualification evidence remain historical and must never
-be overwritten or treated as v10 authority.  The v6 qualification is preserved
+be overwritten or treated as v11 authority.  The v6 qualification is preserved
 as a failed historical generation: its fresh-object entrypoint stopped at an
 obsolete complete-only status check after recording one bounded explicit
 omission.  The v7 OpenSSL capture passed generator, reconciliation, H2 and
@@ -26,8 +27,11 @@ was an occurrence count: 43 imported object Programs canonicalized to 35 exact
 executable-MD5 identities.  The v9 wrapper derived that canonical denominator
 from the separately verified Program mapping while retaining all 43 occurrence
 bindings, then qualified nine strata before an operator-requested pause during
-GMP H2 verification.  The v10 successor uses a new create-only runtime and the
-same corrected implementation; no v9 runtime or partial output is reused.
+GMP H2 verification.  V10 subsequently passed all ten exact qualification
+strata without arming production.  The v11 successor uses a new create-only
+runtime and keeps that scientific contract while pinning the guarded
+production, recovery and multi-worker-drain implementation; no v10 receipt or
+runtime output is reused as v11 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's
 exact ordered object inventory and the independently rechecked SHA-256 of every
@@ -56,7 +60,7 @@ The production-shaped path is:
 reviewed fresh C10 TOML intent
         |
         v
-deterministic generated plan + 2,220-cell manifest + disarmed queue TOML
+deterministic plan + 2,220-cell manifest + disarmed/armed queue TOMLs
         |
         v
 shared FID Coordinator SQLite state machine (BSim sibling resolver/worker)
@@ -105,6 +109,21 @@ requires a separate explicit admission for every library.  Scratch canaries
 are qualification evidence outside the production coordinator population; a
 canary cell remains present in its full production library batch.
 
+The arm receipt is deterministic and content-addressed by the whole transition:
+the coordinator path, armed queue, exact disarmed predecessor, generated plan,
+manifest, fresh prearm receipt, source and target generations, population and
+no-chain policy.  Exact receipt publication is retry-safe.  The coordinator
+also rechecks source generation, source queue path and disarmed state inside the
+same transaction that installs the armed authority, so concurrent callers
+cannot advance the generation twice.  A completed arm may be replayed as an
+idempotent inspection after its prearm window expires; it cannot create a new
+transition.  The CLI derives `admissions/<arm_id>.json` when no exact receipt
+path is supplied.  Recovery disarm likewise requires both immutable queue digests and
+presents the verified predecessor contract under the synchronized armed path.
+When one worker closes a successful drain, its peers exit cleanly; a different
+active admission still fails closed, and a paused or disarmed queue stops new
+claims.
+
 Before workers start, the supported resource resolver produces a short-lived,
 digest-bound allocation receipt over the generated plan, manifest, exact
 library chunk, dispatch policy, qualification evidence and current host facts.
@@ -127,7 +146,7 @@ source or attempt pruning is allowed until this BSim relationship receipt and
 all existing FID retention gates pass.
 
 “Complete emitted vectors” means every vector that Ghidra emitted is retained
-in full; it does not conceal a generator omission.  The v10 semantic format also
+in full; it does not conceal a generator omission.  The v11 semantic format also
 retains each vectorless primary function descriptor as an explicit omission
 record.  An asset can be admitted as partial only when every error is exactly
 one of those records, scratch H2 preserves the same omitted identity, no hash

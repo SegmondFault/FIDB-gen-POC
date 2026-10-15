@@ -9,10 +9,12 @@ from fidb_poc.bsim_admission import (
     BSimAdmissionError,
     build_arm_receipt,
     build_library_admission,
+    canonical_sha256,
     ensure_allocation_generation,
+    ensure_arm_receipt,
+    ensure_library_admission,
     validate_arm_receipt,
     validate_library_admission,
-    write_json_exclusive,
 )
 
 
@@ -24,12 +26,14 @@ class BSimAdmissionTests(unittest.TestCase):
         self.runtime.mkdir(parents=True)
         self.state = self.runtime / "coordinator.sqlite3"
         self.queue = self.root / "queue.toml"
+        self.predecessor_queue = self.root / "disarmed.queue.toml"
         self.plan = self.root / "plan.toml"
         self.manifest = self.root / "manifest.json"
         self.preflight = self.runtime / "preflight.json"
         for path in (
             self.state,
             self.queue,
+            self.predecessor_queue,
             self.plan,
             self.manifest,
             self.preflight,
@@ -65,6 +69,7 @@ class BSimAdmissionTests(unittest.TestCase):
             root=self.root,
             state=self.state,
             queue=self.queue,
+            predecessor_queue=self.predecessor_queue,
             plan=self.plan,
             manifest=self.manifest,
             preflight=self.preflight,
@@ -73,8 +78,8 @@ class BSimAdmissionTests(unittest.TestCase):
             armed_sync_generation=2,
             expected_active_jobs=222,
         )
-        path = self.runtime / "admissions/arm.json"
-        write_json_exclusive(path, document)
+        path = self.runtime / "admissions" / f"{document['arm_id']}.json"
+        ensure_arm_receipt(path, document)
         return path
 
     def test_arm_and_library_receipts_bind_exact_no_chain_state(self) -> None:
@@ -84,12 +89,14 @@ class BSimAdmissionTests(unittest.TestCase):
             receipt_path=arm,
             state=self.state,
             queue=self.queue,
+            predecessor_queue=self.predecessor_queue,
             plan=self.plan,
             manifest=self.manifest,
             config=self.config,
             status=self.status,
         )
         self.assertEqual(2, validated["armed_sync_generation"])
+        self.assertEqual(f"{validated['arm_id']}.json", arm.name)
 
         admission = build_library_admission(
             root=self.root,
@@ -100,7 +107,7 @@ class BSimAdmissionTests(unittest.TestCase):
             expected_batch_jobs=222,
         )
         path = self.runtime / f"admissions/{admission['admission_id']}.json"
-        write_json_exclusive(path, admission)
+        ensure_library_admission(path, admission)
         block = {
             "active": True,
             "batch_id": "c10-openssl",
@@ -121,6 +128,118 @@ class BSimAdmissionTests(unittest.TestCase):
                 expected_batch_jobs=222,
             ),
         )
+        ensure_library_admission(path, admission)
+        with self.assertRaisesRegex(BSimAdmissionError, "identity conflict"):
+            ensure_library_admission(path, {**admission, "expected_batch_jobs": 223})
+
+    def test_arm_receipt_publish_is_idempotent_and_conflicts_fail_closed(self) -> None:
+        arm = self._arm()
+        document = validate_arm_receipt(
+            root=self.root,
+            receipt_path=arm,
+            state=self.state,
+            queue=self.queue,
+            predecessor_queue=self.predecessor_queue,
+            plan=self.plan,
+            manifest=self.manifest,
+            config=self.config,
+            status=self.status,
+        )
+        ensure_arm_receipt(arm, document)
+        conflicting = {**document, "expected_active_jobs": 223}
+        with self.assertRaisesRegex(BSimAdmissionError, "identity conflict"):
+            ensure_arm_receipt(arm, conflicting)
+
+        copied = arm.with_name("copied.json")
+        copied.write_bytes(arm.read_bytes())
+        with self.assertRaisesRegex(BSimAdmissionError, "path differs"):
+            validate_arm_receipt(
+                root=self.root,
+                receipt_path=copied,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                config=self.config,
+                status=self.status,
+            )
+
+        self.predecessor_queue.write_text("changed", encoding="utf-8")
+        with self.assertRaisesRegex(BSimAdmissionError, "predecessor.*changed"):
+            validate_arm_receipt(
+                root=self.root,
+                receipt_path=arm,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                config=self.config,
+                status=self.status,
+            )
+
+    def test_arm_receipt_requires_consecutive_positive_generations(self) -> None:
+        with self.assertRaisesRegex(BSimAdmissionError, "positive integer"):
+            build_arm_receipt(
+                root=self.root,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                preflight=self.preflight,
+                config=self.config,
+                source_sync_generation=0,
+                armed_sync_generation=1,
+                expected_active_jobs=222,
+            )
+        with self.assertRaisesRegex(BSimAdmissionError, "immediately follow"):
+            build_arm_receipt(
+                root=self.root,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                preflight=self.preflight,
+                config=self.config,
+                source_sync_generation=1,
+                armed_sync_generation=3,
+                expected_active_jobs=222,
+            )
+
+        arm = self._arm()
+        receipt = validate_arm_receipt(
+            root=self.root,
+            receipt_path=arm,
+            state=self.state,
+            queue=self.queue,
+            predecessor_queue=self.predecessor_queue,
+            plan=self.plan,
+            manifest=self.manifest,
+            config=self.config,
+            status=self.status,
+        )
+        invalid = {**receipt, "source_sync_generation": 2}
+        invalid_core = {key: value for key, value in invalid.items() if key != "arm_id"}
+        invalid["arm_id"] = canonical_sha256(
+            "fidb-bsim-c10-arm-admission-v2", invalid_core
+        )
+        invalid_path = arm.with_name(f"{invalid['arm_id']}.json")
+        ensure_arm_receipt(invalid_path, invalid)
+        with self.assertRaisesRegex(BSimAdmissionError, "immediately follow"):
+            validate_arm_receipt(
+                root=self.root,
+                receipt_path=invalid_path,
+                state=self.state,
+                queue=self.queue,
+                predecessor_queue=self.predecessor_queue,
+                plan=self.plan,
+                manifest=self.manifest,
+                config=self.config,
+                status=self.status,
+            )
 
     def test_one_admission_cannot_create_two_worker_caps(self) -> None:
         admission = {

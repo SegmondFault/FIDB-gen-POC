@@ -1647,20 +1647,20 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v10.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v11.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce a v10 plan, a
-2,220-cell manifest and a disarmed `fidb-queue/v1` authority with exactly ten
-222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard, PCRE2, LZ4,
-Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
+`user-approved-awaiting-gates` state and must reproduce a v11 plan, a
+2,220-cell manifest, a disarmed `fidb-queue/v1` authority and its immutable
+armed successor queue with exactly ten 222-cell batches in this order: OpenSSL,
+SQLite, XZ, Zstandard, PCRE2, LZ4, Gettext, nghttp2, Readline and GMP.  Canaries are scratch qualifications and
 do not remove their cells from those production batches.
 
 The earlier `backfill-c10-fresh-v1.intent.toml` through
-`backfill-c10-fresh-v9.intent.toml` identities and any generated artifacts
+`backfill-c10-fresh-v10.intent.toml` identities and any generated artifacts
 remain preserved as superseded or historical qualification evidence.  In
 particular, the failed v4 through v8 qualifications remain historical and
 keep their original execution/capture pins.  Never overwrite or silently reuse
-any of those names; the successor uses v10 paths so create-only generation can prove
+any of those names; the successor uses v11 paths so create-only generation can prove
 that no stale plan, queue, runtime or receipt evidence was replaced.  Earlier generated
 queues that carried a stale hard-coded campaign name are not coherent
 successor authorities.
@@ -1703,8 +1703,9 @@ occurrences included eight exact executable-MD5 aliases and therefore
 reconciled to 35 canonical Programs.  Preserve all runtimes and logs.  The v9
 authority proved the corrected entrypoint and wrapper across nine strata before
 an operator-requested pause preserved a partial GMP H2 attempt.  The v10
-authority uses a fresh create-only runtime, derives the canonical denominator
-from the verified Program mapping, and distinguishes `vectorized`,
+authority then qualified all ten exact library strata while production remained
+disarmed.  The v11 authority uses a fresh create-only runtime, derives the
+canonical denominator from the verified Program mapping, and distinguishes `vectorized`,
 `partial-vectorized` and clean `zero-signature` Programs.  It may admit a
 partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,
@@ -1760,9 +1761,16 @@ alias or replace either database with the other.  `arm`, `start-block` and
   failed, blocked, queued or live cells.
 
 The preflight receipt is valid for at most five minutes and is recomputed at
-arm time.  The arm receipt binds the immutable armed successor queue, its
-disarmed predecessor, the plan, manifest, preflight and target coordinator
-generation.  Each explicit `start-block` creates a content-addressed library
+arm time.  The deterministic arm receipt binds the coordinator path, immutable
+armed successor queue, exact disarmed predecessor, plan, manifest, preflight,
+source and target generations, population and no-chain policy.  Its required
+path is `admissions/<arm_id>.json`, which `arm` derives when `--arm-receipt` is
+omitted; exact publication is retry-safe, and an
+already-completed transition may be replayed as an idempotent inspection after
+the preflight expires.  The coordinator rechecks the predecessor generation,
+path and disarmed state inside the armed sync transaction, so concurrent arm
+callers cannot advance the generation twice.  Each explicit `start-block`
+creates a content-addressed library
 admission; a worker rejects any other active block.  The first worker creates
 the sole allocation-generation document for that admission.  A later receipt
 with a different resolved cap conflicts at the same generation path, and all
@@ -1774,8 +1782,13 @@ transaction.  Expired-lease recovery similarly pauses and recovers the exact
 expected set atomically.  Ordinary resume, runtime reconfiguration and requeue
 commands remain disabled until a fresh reviewed recovery admission is added;
 pause, read-only inspection, recovery disarm and exact expired-lease stop stay
-available.  Never bypass these boundaries by calling coordinator methods or
-editing SQLite directly.
+available.  `disarm-for-recovery` must receive the synchronized armed queue,
+its expected SHA-256, the exact disarmed predecessor and its expected SHA-256,
+plus exact generation, active-job and live-job counts.  It verifies both queue
+authorities and performs the supported path-bound transition; never substitute
+a direct SQLite edit.  After a successful drain, the worker that closes the
+block and all peers exit without admitting a successor.  A different active
+admission still fails closed, while pause or disarm stops new claims.
 
 The normal worker template is
 `operations/fidb-bsim-worker@.service`; its reviewed environment example is

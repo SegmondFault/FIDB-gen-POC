@@ -504,6 +504,28 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(event["event_type"], "queue.recovery-disarmed")
             self.assertTrue(event["payload"]["live_evidence_preserved"])
 
+    def test_recovery_disarm_accepts_exact_zero_live_count(self):
+        path = self.write_queue(armed=True, max_workers=4, batch_extra="executions = 6")
+        with Coordinator(self.database) as coordinator:
+            initial = coordinator.sync(self.config(path), now=10)
+            coordinator.pause("pre-worker rollback", now=11)
+
+            self.write_queue(armed=False, max_workers=4, batch_extra="executions = 6")
+            status = coordinator.disarm_for_recovery(
+                self.config(path),
+                expected_sync_generation=initial["sync_generation"],
+                expected_active_jobs=6,
+                expected_live_jobs=0,
+                reason="armed queue rollback before workers",
+                now=12,
+            )
+
+            self.assertFalse(status["armed"])
+            self.assertEqual(status["active_workers"], 0)
+            event = coordinator.events()[-1]
+            self.assertEqual(event["event_type"], "queue.recovery-disarmed")
+            self.assertEqual(event["payload"]["live_jobs"], 0)
+
     def test_recovery_disarm_fails_closed_on_live_count_drift(self):
         path = self.write_queue(armed=True, max_workers=4, batch_extra="executions = 6")
         with Coordinator(self.database) as coordinator:

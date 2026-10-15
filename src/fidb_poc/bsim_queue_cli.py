@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import signal
 import subprocess
@@ -33,11 +34,12 @@ from .bsim_admission import (
     assert_no_chain,
     build_arm_receipt,
     build_library_admission,
+    ensure_arm_receipt,
     ensure_allocation_generation,
+    ensure_library_admission,
     load_json as load_admission_json,
     validate_arm_receipt,
     validate_library_admission,
-    write_json_exclusive as write_admission_exclusive,
 )
 from .bsim_c10_preflight import validate_preflight_receipt
 from .bsim_c10_resources import RECEIPT_SCHEMA, validate_resolution_receipt
@@ -64,7 +66,6 @@ from .coordinator_config import QueueConfig
 from .queue_cli import (
     QueueCliError,
     _Heartbeat,
-    _disarm_for_recovery,
     _events,
     _existing_state,
     _fsync_directory_chains,
@@ -82,9 +83,9 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v10.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v11.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v10/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v11/coordinator.sqlite3"
 )
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
@@ -93,11 +94,8 @@ INDEPENDENT_VERIFICATION_SCHEMA = "fidb-bsim-independent-capture-verification/v1
 CAPTURE_RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
 MAX_BSIM_WORKERS = 10
-PRODUCTION_EXECUTION_ENABLED = False
-PRODUCTION_EXECUTION_BLOCKER = (
-    "BSim production execution is disabled for implementation-only qualification; "
-    "a separately reviewed, digest-bound production admission is required"
-)
+PRODUCTION_EXECUTION_ENABLED = True
+PRODUCTION_EXECUTION_BLOCKER = None
 RECOVERY_MUTATIONS_ENABLED = False
 RECOVERY_MUTATIONS_BLOCKER = (
     "BSim recovery mutations require a fresh reviewed recovery admission; pause, "
@@ -396,7 +394,14 @@ def parser() -> argparse.ArgumentParser:
     arm.add_argument("--predecessor-queue", required=True, type=Path)
     arm.add_argument("--expected-predecessor-queue-sha256", required=True)
     arm.add_argument("--prearm-receipt", required=True, type=Path)
-    arm.add_argument("--arm-receipt", required=True, type=Path)
+    arm.add_argument(
+        "--arm-receipt",
+        type=Path,
+        help=(
+            "optional exact output path; when omitted the content-addressed "
+            "arm path under the materialized runtime root is used"
+        ),
+    )
 
     status = commands.add_parser("status", parents=[_common_parser(queue=False)])
     status.add_argument("--full", action="store_true")
@@ -415,6 +420,9 @@ def parser() -> argparse.ArgumentParser:
     disarm = commands.add_parser(
         "disarm-for-recovery", parents=[_common_parser(queue=True)]
     )
+    disarm.add_argument("--expected-queue-sha256", required=True)
+    disarm.add_argument("--predecessor-queue", required=True, type=Path)
+    disarm.add_argument("--expected-predecessor-queue-sha256", required=True)
     disarm.add_argument("--expected-sync-generation", required=True, type=int)
     disarm.add_argument("--expected-active-jobs", required=True, type=int)
     disarm.add_argument("--expected-live-jobs", required=True, type=int)
@@ -644,6 +652,16 @@ def _preflight_ledger_paths(
     )
 
 
+def _disarmed_queue_for_plan(root: Path, plan: Mapping[str, Any]) -> Path:
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    return _safe_project_path(
+        root,
+        outputs.get("queue_authority"),
+        "disarmed predecessor queue",
+        file=True,
+    )
+
+
 def _production_chunk_for_batch(
     manifest: Mapping[str, Any], batch_id: str
 ) -> dict[str, Any]:
@@ -688,6 +706,101 @@ def _require_recovery_mutations_enabled() -> None:
         raise BSimQueueCliError(RECOVERY_MUTATIONS_BLOCKER)
 
 
+def _bsim_disarm_for_recovery(arguments: argparse.Namespace) -> int:
+    """Bind the disarmed predecessor to the armed queue's durable path.
+
+    BSim arm uses a separate ``armed.queue.toml`` authority, so the generic
+    recovery transition cannot directly load the disarmed predecessor: its
+    source path differs from the path recorded by the armed sync.  Verify both
+    immutable queue files and their identical contract, then present the
+    disarmed predecessor under the already-synchronized path for the one
+    guarded coordinator transition.
+    """
+
+    root, state, queue_path = _paths(arguments, require_queue=True)
+    assert queue_path is not None
+    _existing_state(state)
+    armed = QueueConfig.load(queue_path, root)
+    if not armed.armed:
+        raise BSimQueueCliError("recovery disarm requires the armed BSim queue")
+    assert_no_chain(armed)
+    expected_queue = _sha(
+        arguments.expected_queue_sha256, "expected armed queue digest"
+    )
+    if sha256_file(queue_path) != expected_queue:
+        raise BSimQueueCliError("armed BSim queue digest changed")
+
+    predecessor_path = _inside_project(
+        arguments.predecessor_queue, root, "disarmed predecessor queue"
+    )
+    if not predecessor_path.is_file() or predecessor_path.is_symlink():
+        raise BSimQueueCliError("disarmed predecessor queue is unavailable")
+    predecessor = QueueConfig.load(predecessor_path, root)
+    if predecessor.armed or _queue_contract(predecessor) != _queue_contract(armed):
+        raise BSimQueueCliError(
+            "disarmed predecessor is not the exact contract of the armed queue"
+        )
+    expected_predecessor = _sha(
+        arguments.expected_predecessor_queue_sha256,
+        "expected predecessor queue digest",
+    )
+    if sha256_file(predecessor_path) != expected_predecessor:
+        raise BSimQueueCliError("disarmed predecessor queue digest changed")
+
+    _config_authority(root, armed, state=state)
+    _config_authority(root, predecessor, state=state)
+    recovery_config = replace(predecessor, source_path=armed.source_path)
+    with Coordinator(state, root, expected_workload="bsim") as coordinator:
+        document = coordinator.disarm_for_recovery(
+            recovery_config,
+            expected_sync_generation=arguments.expected_sync_generation,
+            expected_active_jobs=arguments.expected_active_jobs,
+            expected_live_jobs=arguments.expected_live_jobs,
+            reason=arguments.reason,
+            actor="operator:bsim-recovery",
+        )
+        _print_json(document)
+    return 0
+
+
+def _validate_arm_transition_receipt(
+    *,
+    root: Path,
+    receipt_path: Path,
+    state: Path,
+    queue: Path,
+    predecessor_queue: Path,
+    plan: Path,
+    manifest: Path,
+    preflight: Path,
+    config: QueueConfig,
+    status: Mapping[str, Any],
+    source_sync_generation: int,
+) -> dict[str, Any]:
+    """Validate an arm receipt against both durable and requested transition state."""
+
+    receipt = validate_arm_receipt(
+        root=root,
+        receipt_path=receipt_path,
+        state=state,
+        queue=queue,
+        predecessor_queue=predecessor_queue,
+        plan=plan,
+        manifest=manifest,
+        config=config,
+        status=status,
+    )
+    if (
+        receipt.get("preflight") != _relative_identity(preflight, root)
+        or receipt.get("source_sync_generation") != source_sync_generation
+        or receipt.get("armed_sync_generation") != source_sync_generation + 1
+    ):
+        raise BSimQueueCliError(
+            "arm receipt differs from the requested guarded transition"
+        )
+    return receipt
+
+
 def _arm(arguments: argparse.Namespace) -> int:
     _require_production_execution_enabled()
     root, state, queue_path = _paths(arguments, require_queue=True)
@@ -730,56 +843,125 @@ def _arm(arguments: argparse.Namespace) -> int:
     if sha256_file(manifest_path) != expected_manifest:
         raise BSimQueueCliError("materialized manifest digest changed")
     prearm_path = _inside_project(arguments.prearm_receipt, root, "prearm receipt")
-    c10_ledger, c53_ledger, fid_ledger = _preflight_ledger_paths(root, plan)
-    validate_preflight_receipt(
-        project_root=root,
-        receipt_path=prearm_path,
-        plan_path=plan_path,
-        manifest_path=manifest_path,
-        c10_ledger=c10_ledger,
-        c53_ledger=c53_ledger,
-        fid_ledger=fid_ledger,
+    arm_receipt = build_arm_receipt(
+        root=root,
+        state=state,
+        queue=queue_path,
+        predecessor_queue=predecessor_path,
+        plan=plan_path,
+        manifest=manifest_path,
+        preflight=prearm_path,
+        config=config,
+        source_sync_generation=arguments.expected_sync_generation,
+        armed_sync_generation=arguments.expected_sync_generation + 1,
+        expected_active_jobs=arguments.expected_active_jobs,
     )
-    arm_path = _inside_project(arguments.arm_receipt, root, "arm receipt")
-    expected_arm_path = runtime_root / "admissions" / "arm.json"
+    expected_arm_path = runtime_root / "admissions" / f"{arm_receipt['arm_id']}.json"
+    arm_path = (
+        expected_arm_path
+        if arguments.arm_receipt is None
+        else _inside_project(arguments.arm_receipt, root, "arm receipt")
+    )
     if arm_path != expected_arm_path:
         raise BSimQueueCliError(f"arm receipt must use {expected_arm_path}")
     with Coordinator(state, root, expected_workload="bsim") as coordinator:
         before = coordinator.status()
+        if before.get("armed") is True:
+            _assert_synced(
+                before,
+                config,
+                expected_generation=arguments.expected_sync_generation + 1,
+                expected_jobs=arguments.expected_active_jobs,
+            )
+            receipt = _validate_arm_transition_receipt(
+                root=root,
+                receipt_path=arm_path,
+                state=state,
+                queue=queue_path,
+                predecessor_queue=predecessor_path,
+                plan=plan_path,
+                manifest=manifest_path,
+                preflight=prearm_path,
+                config=config,
+                status=before,
+                source_sync_generation=arguments.expected_sync_generation,
+            )
+            if receipt != arm_receipt:
+                raise BSimQueueCliError(
+                    "arm receipt differs from the deterministic transition"
+                )
+            _print_json(
+                {
+                    "queue": before,
+                    "arm_receipt": _relative_identity(arm_path, root),
+                    "transition_reused": True,
+                }
+            )
+            return 0
         _assert_synced(
             before,
             predecessor,
             expected_generation=arguments.expected_sync_generation,
             expected_jobs=arguments.expected_active_jobs,
         )
-        arm_receipt = build_arm_receipt(
-            root=root,
-            state=state,
-            queue=queue_path,
-            plan=plan_path,
-            manifest=manifest_path,
-            preflight=prearm_path,
-            config=config,
-            source_sync_generation=arguments.expected_sync_generation,
-            armed_sync_generation=arguments.expected_sync_generation + 1,
-            expected_active_jobs=arguments.expected_active_jobs,
+        c10_ledger, c53_ledger, fid_ledger = _preflight_ledger_paths(root, plan)
+        validate_preflight_receipt(
+            project_root=root,
+            receipt_path=prearm_path,
+            plan_path=plan_path,
+            manifest_path=manifest_path,
+            c10_ledger=c10_ledger,
+            c53_ledger=c53_ledger,
+            fid_ledger=fid_ledger,
         )
-        write_admission_exclusive(arm_path, arm_receipt)
-        snapshot = coordinator.sync_queue(
-            config, actor="operator:bsim-arm", plan_resolver=resolve_bsim_plan
-        )
-        validate_arm_receipt(
+        intended_status = {
+            "armed": True,
+            "sync_generation": arguments.expected_sync_generation + 1,
+            "counts": {"queued": arguments.expected_active_jobs},
+        }
+        receipt_reused = arm_path.exists() or arm_path.is_symlink()
+        ensure_arm_receipt(arm_path, arm_receipt)
+        _validate_arm_transition_receipt(
             root=root,
             receipt_path=arm_path,
             state=state,
             queue=queue_path,
+            predecessor_queue=predecessor_path,
             plan=plan_path,
             manifest=manifest_path,
+            preflight=prearm_path,
+            config=config,
+            status=intended_status,
+            source_sync_generation=arguments.expected_sync_generation,
+        )
+        snapshot = coordinator.sync_queue(
+            config,
+            actor="operator:bsim-arm",
+            plan_resolver=resolve_bsim_plan,
+            expected_current_sync_generation=arguments.expected_sync_generation,
+            expected_current_config_path=predecessor.source_path,
+            expected_current_armed=False,
+        )
+        _validate_arm_transition_receipt(
+            root=root,
+            receipt_path=arm_path,
+            state=state,
+            queue=queue_path,
+            predecessor_queue=predecessor_path,
+            plan=plan_path,
+            manifest=manifest_path,
+            preflight=prearm_path,
             config=config,
             status=snapshot,
+            source_sync_generation=arguments.expected_sync_generation,
         )
         _print_json(
-            {"queue": snapshot, "arm_receipt": _relative_identity(arm_path, root)}
+            {
+                "queue": snapshot,
+                "arm_receipt": _relative_identity(arm_path, root),
+                "transition_reused": False,
+                "receipt_reused": receipt_reused,
+            }
         )
     return 0
 
@@ -793,9 +975,10 @@ def _start_block(arguments: argparse.Namespace) -> int:
     if not config.armed:
         raise BSimQueueCliError("reviewed BSim queue authority is not armed")
     assert_no_chain(config)
-    manifest_path, manifest, plan_path, _plan, runtime_root = _config_authority(
+    manifest_path, manifest, plan_path, plan, runtime_root = _config_authority(
         root, config, state=state
     )
+    predecessor_path = _disarmed_queue_for_plan(root, plan)
     arm_path = _inside_project(arguments.arm_receipt, root, "arm receipt")
     chunk = _production_chunk_for_batch(manifest, arguments.batch)
     with Coordinator(state, root, expected_workload="bsim") as coordinator:
@@ -813,6 +996,7 @@ def _start_block(arguments: argparse.Namespace) -> int:
             receipt_path=arm_path,
             state=state,
             queue=queue_path,
+            predecessor_queue=predecessor_path,
             plan=plan_path,
             manifest=manifest_path,
             config=config,
@@ -843,7 +1027,7 @@ def _start_block(arguments: argparse.Namespace) -> int:
             raise BSimQueueCliError(
                 f"library admission receipt must use {expected_admission_path}"
             )
-        write_admission_exclusive(admission_path, admission)
+        ensure_library_admission(admission_path, admission)
         block = coordinator.start_next_block(
             str(admission["admission_id"]),
             scheduled=False,
@@ -1031,6 +1215,15 @@ def _bsim_doctor(arguments: argparse.Namespace) -> int:
         },
     }
     state_argument = state.relative_to(root).as_posix()
+    queue_document = _mapping(document.get("queue"), "incident queue")
+    config_path = queue_document.get("config_path")
+    if not isinstance(config_path, str) or not config_path:
+        raise BSimQueueCliError("incident report lacks a synchronized queue path")
+    synchronized_queue = _inside_project(
+        Path(config_path), root, "synchronized BSim queue"
+    )
+    queue_argument = shlex.quote(synchronized_queue.relative_to(root).as_posix())
+    state_argument = shlex.quote(state_argument)
     recovery = _mapping(document.get("recovery"), "incident recovery")
     for candidate in recovery.get("candidates", []):
         if isinstance(candidate, dict):
@@ -1049,7 +1242,10 @@ def _bsim_doctor(arguments: argparse.Namespace) -> int:
             ".venv/bin/fidb-poc bsim-queue resolve-preflight --project-root . "
             f"--state {state_argument}"
         ),
-        "operations": ".venv/bin/fidb-poc bsim-queue preflight --project-root .",
+        "operations": (
+            ".venv/bin/fidb-poc bsim-queue preflight --project-root . "
+            f"--queue {queue_argument} --state {state_argument}"
+        ),
         "pause": (
             ".venv/bin/fidb-poc bsim-queue pause --project-root . "
             f'--state {state_argument} --reason "incident review"'
@@ -1322,11 +1518,13 @@ def _bind_worker_admission(
     if not isinstance(arm_spelling, str) or not arm_spelling:
         raise BSimQueueCliError("library admission lacks an arm receipt path")
     arm_path = _safe_project_path(root, arm_spelling, "arm receipt", file=True)
+    predecessor_path = _disarmed_queue_for_plan(root, allocation.plan)
     validate_arm_receipt(
         root=root,
         receipt_path=arm_path,
         state=state,
         queue=allocation.queue_path,
+        predecessor_queue=predecessor_path,
         plan=allocation.plan_path,
         manifest=allocation.manifest_path,
         config=config,
@@ -2405,11 +2603,20 @@ def _run_worker(arguments: argparse.Namespace) -> int:
         with _worker_slot_lock(root, allocation):
             while True:
                 current = coordinator.execution_block()
-                if (
-                    not current.get("active")
-                    or current.get("batch_id") != allocation.batch_id
-                    or current.get("claim_batch_ids") != [allocation.batch_id]
-                ):
+                if not current.get("active"):
+                    _print_json(
+                        {
+                            "schema_version": "fidb-bsim-worker-stop/v1",
+                            "reason": "admission-inactive",
+                            "batch_id": allocation.batch_id,
+                            "next_batch_started": False,
+                            "queue": coordinator.status(),
+                        }
+                    )
+                    return 0
+                if current.get("batch_id") != allocation.batch_id or current.get(
+                    "claim_batch_ids"
+                ) != [allocation.batch_id]:
                     raise BSimQueueCliError(
                         "explicit BSim library admission changed; worker will not chain"
                     )
@@ -2433,8 +2640,24 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                             }
                         )
                         return 0
+                    status = coordinator.status()
+                    if status.get("paused") is True or status.get("armed") is not True:
+                        _print_json(
+                            {
+                                "schema_version": "fidb-bsim-worker-stop/v1",
+                                "reason": (
+                                    "queue-paused"
+                                    if status.get("paused") is True
+                                    else "queue-disarmed"
+                                ),
+                                "batch_id": allocation.batch_id,
+                                "next_batch_started": False,
+                                "queue": status,
+                            }
+                        )
+                        return 0
                     if arguments.once:
-                        _print_json(coordinator.status())
+                        _print_json(status)
                         return 0
                     time.sleep(config.poll_seconds)
                     continue
@@ -2481,7 +2704,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "pause": _pause,
         "resume": _resume,
         "reconfigure-runtime": _reconfigure_runtime,
-        "disarm-for-recovery": _disarm_for_recovery,
+        "disarm-for-recovery": _bsim_disarm_for_recovery,
         "requeue-failed": _requeue_failed,
         "requeue-interrupted": _requeue_interrupted,
         "requeue-interrupted-set": _requeue_interrupted_set,

@@ -16,7 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v10"
+CURRENT_GENERATION = "v11"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -595,13 +595,14 @@ def main() -> int:
         action="store_true",
         help=(
             "create the generated plan, exact sealed-object manifest, and "
-            "disarmed standard queue; never creates or changes coordinator state"
+            "disarmed and armed standard queues; never creates or changes "
+            "coordinator state"
         ),
     )
     mode.add_argument(
         "--check-closed-set",
         action="store_true",
-        help="byte-check the generated plan, manifest, and disarmed queue",
+        help="byte-check the generated plan, manifest, and both queue authorities",
     )
     args = parser.parse_args()
     intent_path = _project_output(args.intent, "C10 intent")
