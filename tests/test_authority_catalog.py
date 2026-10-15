@@ -290,7 +290,7 @@ class AuthorityCatalogTests(unittest.TestCase):
         self.assertEqual(next_cohort["readiness"]["blocked_executions"], 0)
         self.assertEqual(
             next_cohort["readiness"]["queue_state"],
-            "qualification-stale",
+            "queue-eligible-disarmed",
         )
         four_source_21_30 = next(
             row
