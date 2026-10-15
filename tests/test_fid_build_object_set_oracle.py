@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).parents[1] / "scripts/fid_build_object_set_oracle.py"
 SPEC = importlib.util.spec_from_file_location("fid_build_object_set_oracle", SCRIPT)
@@ -58,6 +59,45 @@ class FidBuildObjectSetOracleTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "identity changed|digest changed"):
                 MODULE._load_objects(manifest_path)
+
+    def test_start_ghidra_appends_override_after_launcher_defaults(self):
+        launcher = mock.Mock()
+        launcher.vm_args = ["-Dcpu.core.override="]
+
+        def add_vmargs(*values):
+            launcher.vm_args.extend(values)
+
+        launcher.add_vmargs.side_effect = add_vmargs
+        with (
+            mock.patch.object(MODULE.pyghidra, "started", return_value=False),
+            mock.patch.object(
+                MODULE.pyghidra,
+                "HeadlessPyGhidraLauncher",
+                return_value=launcher,
+            ),
+            mock.patch.dict(MODULE.os.environ, {}, clear=False),
+        ):
+            started, vm_args = MODULE._start_ghidra(
+                Path("/opt/ghidra"),
+                {"JAVA_HOME": "/example/java"},
+                ["-Dcpu.core.override=1"],
+            )
+
+        self.assertTrue(started)
+        self.assertEqual(
+            vm_args,
+            ["-Dcpu.core.override=", "-Dcpu.core.override=1"],
+        )
+        launcher.start.assert_called_once_with()
+
+    def test_start_ghidra_rejects_vm_args_after_jvm_start(self):
+        with mock.patch.object(MODULE.pyghidra, "started", return_value=True):
+            with self.assertRaisesRegex(RuntimeError, "require a fresh JVM"):
+                MODULE._start_ghidra(
+                    Path("/opt/ghidra"),
+                    {},
+                    ["-Dcpu.core.override=1"],
+                )
 
 
 if __name__ == "__main__":

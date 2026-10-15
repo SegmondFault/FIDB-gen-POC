@@ -1,0 +1,3 @@
+# Presentation notebook and figure builder; release analysis otherwise uses the
+# Python standard library plus the repository-local fidb_poc package.
+matplotlib==3.11.2

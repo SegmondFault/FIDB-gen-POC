@@ -22,6 +22,17 @@ stable contracts from operational procedures and historical research notes.
 - [`../validation/README.md`](../validation/README.md) covers machine and
   ecological validation authorities and generated evidence.
 
+## Research
+
+- [`../studies/fid-production-repeatability/README.md`](../studies/fid-production-repeatability/README.md)
+  is the publication-style fixed-input repeatability study and whole-project
+  viability decision.
+- [`research/fid-production-repeatability-study.md`](research/fid-production-repeatability-study.md)
+  records the documentation/literature review, internal evidence audit and
+  prospective experiment design.
+- [`research/fid-production-repeatability-pilot-2026-10-03.md`](research/fid-production-repeatability-pilot-2026-10-03.md)
+  is the detailed controlled-pilot report behind the compact study package.
+
 ## Operations
 
 - [`operations/agent-runbook.md`](operations/agent-runbook.md) is the durable

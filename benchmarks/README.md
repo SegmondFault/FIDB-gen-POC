@@ -61,6 +61,12 @@ while retaining an identical ledger. These distinctions are recorded in
 `pipeline-reproducibility-reference-host-2026-09-03.toml`; neither is silently
 treated as deduplication.
 
+The controlled Expat follow-up is recorded in
+`fid-production-repeatability-pilot-2026-10-03.toml` and the publication-style
+study under `../studies/fid-production-repeatability/`. It separates signature
+population, native-query, truth-quality and storage layers; it does not promote
+count equality or packed-file hashes into semantic equivalence.
+
 The measured upper bound for merely bypassing PyGhidra is small. Across the
 ten-worker control, Ghidra startup consumed 31.77 aggregate seconds while
 import/analysis consumed 6,867.06 seconds. A direct-Java experiment remains

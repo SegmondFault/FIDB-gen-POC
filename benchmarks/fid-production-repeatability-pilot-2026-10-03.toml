@@ -1,0 +1,261 @@
+schema_version = "fidb-production-repeatability-pilot/v1"
+recorded_at = "2026-10-03"
+status = "bounded-diagnostic-not-production-authority"
+report = "docs/research/fid-production-repeatability-pilot-2026-10-03.md"
+evidence_root = "var/diagnostics/fid-repeatability-pilot-20261003"
+repository_revision = "f67269efff75f3f39c44fb8fda437ece48ab60df"
+repository_worktree_clean = false
+coordinator_state_changed = false
+
+[scope]
+primary_question = "fixed-input FID signature-population repeatability"
+canonical_tuple = [
+  "language",
+  "full_hash",
+  "specific_hash",
+  "specific_hash_additional_size",
+  "code_unit_size",
+]
+relationship_complete = false
+native_query_equivalence_tested = false
+recall_tested = false
+
+[runtime]
+ghidra_version = "12.1.2"
+ghidra_release = "DEV"
+ghidra_build = "2026-Jun-29 1514 GMT"
+ghidra_properties_sha256 = "6c9c4c2ea57918ad96e14e85d0ecb37fe6ccb4648f972bc62392629dbec8b45d"
+pyghidra_version = "3.1.0"
+java_version = "21.0.11"
+java_vendor = "Arch Linux"
+operating_system = "Linux 7.2.6-1-cachyos x86_64"
+available_processors = 32
+locale = "C"
+timezone = "UTC"
+
+[implementation]
+diagnostic_harness_evolved_additively = true
+producer_build_path_unchanged_during_pilot = true
+diagnostic_hash_scope = "final-reviewed-tools-not-every-early-executed-snapshot"
+producer_sha256 = "ff2926528ae5a65b8930c69e866f7036ed08ac8b5651d03a8e8b69b34a6d9aea"
+object_oracle_sha256 = "30eed2ca7592331898fcd2e3f51fe66cb3a6fabac158d36a73503a8b9f833c17"
+population_oracle_sha256 = "b555d988257a4b4b59b1856d4284a32aa7477b3c8d6b4f117edca508f0165074"
+comparator_module_sha256 = "574039a147a8a10685b4674dde21d193cb2056b9a9a1715cfa36f1f5ff9ff7e4"
+comparator_cli_sha256 = "37f412187b43b02ff63815a9b35cf6c07cc3ea1a391fcd0a651f12cc64cb70bf"
+
+[inputs.expat]
+library = "expat-2.8.4"
+route = "linux-x86-64-gcc"
+treatment = "baseline_o2"
+language = "x86:LE:64:default"
+compiler_spec = "gcc"
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+diagnostic_policy = "ghidra-default-diagnostics-v1"
+manifest_sha256 = "69363b63056c7040b0f77f5cdce964ca338096e22ba4801d83a5b4bc3da00a73"
+object_count = 8
+object_bytes = 310560
+diagnostic_import_name_scheme = "source-basenames-not-production-numbered-prefixes"
+
+[[inputs.expat.objects]]
+position = 1
+name = "random_arc4random.o"
+bytes = 1520
+sha256 = "fd00514f3c6648b643291a5f533c01ec1fe133870f8fdaf4bbb3c0ab5497654f"
+
+[[inputs.expat.objects]]
+position = 2
+name = "random_arc4random_buf.o"
+bytes = 1392
+sha256 = "6dad1d5887d8da9b135d4403bad24d100fcb02bde03685b337e934410934932e"
+
+[[inputs.expat.objects]]
+position = 3
+name = "random_dev_urandom.o"
+bytes = 1880
+sha256 = "024826a6db7f7204662ec4f87d766eaa85841f88cd3b271629e353498fe5f0eb"
+
+[[inputs.expat.objects]]
+position = 4
+name = "random_getentropy.o"
+bytes = 1504
+sha256 = "f668171d944e3d4f9db68e8f4ca44428c59711603ae0efd0fedc76ddc9584634"
+
+[[inputs.expat.objects]]
+position = 5
+name = "random_getrandom.o"
+bytes = 2480
+sha256 = "bc2c0fb450e73dee3e6980b496404fd43595b5ec83476b5ad27a9450e4e62cdc"
+
+[[inputs.expat.objects]]
+position = 6
+name = "xmlparse.o"
+bytes = 134472
+sha256 = "5cca4e43af5e985d058066aa97902daa2f951dc9aaa507278de50b65aa0fd080"
+
+[[inputs.expat.objects]]
+position = 7
+name = "xmlrole.o"
+bytes = 21864
+sha256 = "8f3ae8c00b5bd929a1b8b1d3957907d44a62948ca00538d5efd90cce62a600d6"
+
+[[inputs.expat.objects]]
+position = 8
+name = "xmltok.o"
+bytes = 145448
+sha256 = "5d1b926b0a247734d3ccfed1a961593fe403b79a8f76927354a6bda672e9d1cf"
+
+[inputs.xmltok]
+manifest_sha256 = "ca29ca59ec13c558a85e4742aff005bd268abc59fe90272c380857c8faed1420"
+staged_name = "0008-xmltok.o"
+bytes = 145448
+sha256 = "5d1b926b0a247734d3ccfed1a961593fe403b79a8f76927354a6bda672e9d1cf"
+
+[inputs.mips_negative_control]
+role = "companion-policy-oracle-control"
+object_name = "0085-zero_copy_stream_impl.cc.o"
+bytes = 64444
+sha256 = "ce10e52190688ad6bc599ca99771b0a2cec29da492b6bcf07edada5981899591"
+language = "MIPS:LE:32:default"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[results.mips_negative_control]
+runs = 10
+counts = [103, 87, 16]
+ledger_records = 83
+unique_tuples = 61
+distinct_ledgers = 1
+ledger_sha256 = "f87f871d90cda19b193d8563ce42641585742f44dfd77629bb4c1935e9a3533a"
+distinct_fidb = 10
+mean_wall_seconds = 5.090978125
+
+[results.expat_fresh_analysis_default_pool]
+runs = 8
+effective_pool_size = 10
+effective_pool_size_basis = "post-hoc launcher precedence audit plus instrumented same-path run"
+counts = [342, 307, 35]
+ledger_records = 307
+unique_tuples_per_run = 284
+distinct_tuple_sets = 8
+distinct_fidb = 8
+distinct_fidbf = 8
+all_run_tuple_intersection = 247
+all_run_tuple_union = 409
+all_run_tuple_jaccard = 0.6039119804400978
+pairwise_tuple_jaccard_min = 0.7861635220125787
+pairwise_tuple_jaccard_median = 0.8234396899991755
+pairwise_tuple_jaccard_mean = 0.8280853366322714
+pairwise_tuple_jaccard_max = 0.9586206896551724
+mean_wall_seconds = 99.987129511875
+timing_scope = "post-jvm-analysis-and-population"
+ledger_sha256 = [
+  "ee778ad268997dcd26db0be1c30ba2dca9347528ce6d5ce42252f64be618a73d",
+  "36f9ead077b15dfed90ea562b6d3aaa2ce61a7939e10af5a4c0cf1a521a93b53",
+  "042543b4c5a8a4ea8f4380b4b7a827ab8d1a5c3f0a100e342538d4a451b549a6",
+  "aa0ed458ecc7e571ae26e31b972bc7d6667f150d098f344f3d0b0739c20caa8e",
+  "75d02641ed459356b3e6c5a181a55df9bbc7bd6531485d3bf95aecb877ab9d96",
+  "c499f5bce738133cf261add6880083bc44a7e128c48bb49af07f862f2e0b94f8",
+  "c2718e70aac474aab431ca5afc746653c031946a6d8f87b9112004fb8c404879",
+  "da91295cf8424cec5da770d85b310eec90027e353896881363bbfd7c61bfac4a",
+]
+
+[results.xmltok_default_pool]
+runs = 3
+effective_pool_size = 10
+counts = [110, 97, 13]
+ledger_records = 97
+unique_tuples_per_run = 89
+distinct_tuple_sets = 3
+distinct_fidb = 3
+distinct_fidbf = 3
+all_run_tuple_intersection = 68
+all_run_tuple_union = 113
+all_run_tuple_jaccard = 0.6017699115044248
+pairwise_tuple_jaccard = [
+  0.9347826086956522,
+  0.6181818181818182,
+  0.6181818181818182,
+]
+mean_wall_seconds = 88.47418129933332
+ledger_sha256 = [
+  "b10beb0e11fd0c763558d555cf406f766310c0ac020fc9f3611df43bacf5d722",
+  "5cf4506b6cbb713937dcf958af45354d701787cedc48f94558afc8863e90479b",
+  "e7aab1648aaacf8863c1f855ca97a5b5cb8f4ca6e7adcac49d1ea5c6329d0e37",
+]
+
+[results.expat_frozen_project_population]
+runs = 10
+effective_pool_size = 10
+source_tree_algorithm = "sha256-length-framed-project-tree-v1"
+source_tree_sha256 = "da86ef3da42e83ae8755360df608be888f08fd574e4f9797a6e744b35d6fc756"
+source_tree_files = 24
+source_tree_bytes = 15995977
+source_unchanged = true
+disposable_copies_changed_on_open = true
+counts = [342, 307, 35]
+ledger_records = 307
+unique_tuples = 284
+distinct_ledgers = 1
+ledger_sha256 = "ee778ad268997dcd26db0be1c30ba2dca9347528ce6d5ce42252f64be618a73d"
+distinct_fidb = 10
+distinct_fidbf = 10
+mean_wall_seconds = 1.1957281
+timing_scope = "post-jvm-population-only-excludes-project-copy"
+
+[results.exact_pool_one]
+property = "cpu.core.override"
+requested_value = 1
+verified_effective_value = 1
+verified_ghidra_pool_size = 1
+verification_scope = "frozen-project-population-only"
+frozen_population_completed = true
+frozen_population_ledger_sha256 = "ee778ad268997dcd26db0be1c30ba2dca9347528ce6d5ce42252f64be618a73d"
+xmltok_analysis_completed = false
+xmltok_analysis_timeout_seconds = 360
+xmltok_analysis_timeout_observation = "operator-observed-exit-124"
+xmltok_analysis_complete_result_receipt = false
+xmltok_analysis_effective_property_independently_sealed = false
+xmltok_partial_application_log_sha256 = "115763b69ae88281df831ced764dd2f7487116ea357ebd5306fffa7ef24387f7"
+xmltok_partial_application_log_bytes = 861044
+xmltok_partial_application_log_lines = 6230
+xmltok_partial_application_log_first_timestamp = "2026-10-03T14:38:49Z"
+xmltok_partial_application_log_last_timestamp = "2026-10-03T14:44:35Z"
+
+[results.xmltok_exact_pool_two]
+runs = 3
+property = "cpu.core.override"
+requested_value = 2
+verified_effective_value = 2
+verified_ghidra_pool_size = 2
+counts = [110, 97, 13]
+ledger_records = 97
+unique_tuples_per_run = 89
+distinct_tuple_sets = 3
+distinct_fidb = 3
+distinct_fidbf = 3
+all_run_tuple_intersection = 52
+all_run_tuple_union = 146
+all_run_tuple_jaccard = 0.3561643835616438
+pairwise_tuple_jaccard = [
+  0.5213675213675214,
+  0.48333333333333334,
+  0.43548387096774194,
+]
+mean_wall_seconds = 250.436428261
+ledger_sha256 = [
+  "7b75eb15d869041984da242171e25796e900b5bd62ddfbb87c50eb7f91de56c3",
+  "077e80868744022ec5528eb921b29c28a517fa3e662e56d797a3d0667ae39a04",
+  "4edf0e6c7b6e0e1cc5d0d5dcf573ab0065bca8ed43197fa737bc1cacab3b7c15",
+]
+
+[limitations]
+notes = [
+  "The current seven-field ledger omits native FID relationships and query decisions.",
+  "The pilot does not measure producer recovery against independent truth or detector recall.",
+  "The worktree was dirty; retained input/output/runtime hashes and the unchanged producer build-path hash, not a clean commit, bind the evidence.",
+  "Final diagnostic-script hashes do not identify every additive harness snapshot used by earlier runs; the FID build path itself remained unchanged.",
+  "The full Expat diagnostic imported source basenames rather than production's numbered staging names; it is fixed-input evidence, not an exact replay of every production-path detail.",
+  "The reported analysis/population timing ratio uses post-JVM oracle intervals; project copying and JVM startup are outside the compared timers.",
+  "Pairwise comparisons are correlated; the independent unit is the fresh build.",
+  "The two nominal core-limit baseline groups both ran at the default pool because launch.properties shadowed JAVA_TOOL_OPTIONS.",
+  "The exact-pool comparisons are three sequential trials per arm and do not establish a causal monotone concurrency effect.",
+]

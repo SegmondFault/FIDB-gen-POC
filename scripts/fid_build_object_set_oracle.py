@@ -13,8 +13,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import time
+
+import pyghidra
 
 from fidb_poc import ghidra_fid
 from fidb_poc.pipeline import find_ghidra, ghidra_environment, ghidra_identity
@@ -70,6 +73,34 @@ def _load_objects(manifest_path: Path) -> tuple[dict[str, object], list[Path]]:
     return manifest, objects
 
 
+def _start_ghidra(
+    install_dir: Path,
+    environment: dict[str, str],
+    appended_vm_args: list[str],
+) -> tuple[bool, list[str] | None]:
+    """Start PyGhidra, optionally appending arguments after launch.properties.
+
+    PyGhidra passes the arguments loaded from Ghidra's ``launch.properties``
+    after ``JAVA_TOOL_OPTIONS``.  Some installations include empty
+    ``cpu.core.*`` properties there, which shadow values supplied only through
+    the environment.  This diagnostic-only hook appends an explicit override
+    last and records the complete argument list used to start the JVM.
+    """
+
+    if not appended_vm_args:
+        return ghidra_fid.ensure_started(install_dir, environment), None
+    if pyghidra.started():
+        raise RuntimeError("explicit diagnostic VM arguments require a fresh JVM")
+    if any(not value or "\x00" in value for value in appended_vm_args):
+        raise ValueError("--vm-arg values must be non-empty and contain no NUL")
+    os.environ.update(environment)
+    launcher = pyghidra.HeadlessPyGhidraLauncher(install_dir=install_dir.resolve())
+    launcher.add_vmargs(*appended_vm_args)
+    final_vm_args = [str(value) for value in launcher.vm_args]
+    launcher.start()
+    return True, final_vm_args
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest", type=Path)
@@ -92,6 +123,23 @@ def main() -> int:
         ),
         default=GHIDRA_LSDA_BURST_DIAGNOSTIC_POLICY,
     )
+    parser.add_argument(
+        "--emit-comparison-artifacts",
+        action="store_true",
+        help=(
+            "also export the canonical signature ledger and raw FIDBF so "
+            "repeat runs can be compared above the packed-container layer"
+        ),
+    )
+    parser.add_argument(
+        "--vm-arg",
+        action="append",
+        default=[],
+        help=(
+            "diagnostic JVM argument appended after Ghidra launch.properties; "
+            "repeat as needed and use --vm-arg=-Dname=value syntax"
+        ),
+    )
     arguments = parser.parse_args()
 
     manifest_path = arguments.manifest.expanduser().resolve()
@@ -101,9 +149,26 @@ def main() -> int:
     output = arguments.output.expanduser().resolve()
     output.mkdir(parents=True, exist_ok=False)
 
+    requested_environment = {
+        name: os.environ.get(name)
+        for name in ("JAVA_HOME", "JAVA_TOOL_OPTIONS", "LC_ALL", "TZ")
+    }
     headless, install_dir = find_ghidra()
     environment = ghidra_environment(output / "user")
-    started = ghidra_fid.ensure_started(install_dir, environment)
+    started, launcher_vm_args = _start_ghidra(
+        install_dir, environment, arguments.vm_arg
+    )
+    from java.lang import Runtime, System
+    from java.lang.management import ManagementFactory
+    from ghidra.util import SystemUtilities
+
+    default_thread_pool_size = int(SystemUtilities.getDefaultThreadPoolSize())
+    effective_core_properties = {
+        name: (
+            None if System.getProperty(name) is None else str(System.getProperty(name))
+        )
+        for name in ("cpu.core.limit", "cpu.core.override")
+    }
     diagnostics = ghidra_fid.configure_ghidra_diagnostics(arguments.diagnostic_policy)
     fidb = output / "oracle.fidb"
     started_ns = time.monotonic_ns()
@@ -120,6 +185,19 @@ def main() -> int:
         analysis_policy=arguments.analysis_policy,
         diagnostic_policy=arguments.diagnostic_policy,
     )
+    comparison_artifacts: dict[str, object] = {}
+    if arguments.emit_comparison_artifacts:
+        signatures = output / "signatures.jsonl"
+        signature_counts = ghidra_fid.export_fid_signatures(
+            fidb, signatures, arguments.language
+        )
+        fidbf = output / "oracle.fidbf"
+        ghidra_fid.export_raw_fidbf(fidb, fidbf)
+        comparison_artifacts = {
+            "signature_counts": signature_counts,
+            "signatures_sha256": _sha256(signatures),
+            "fidbf_sha256": _sha256(fidbf),
+        }
     wall_ns = time.monotonic_ns() - started_ns
     result = {
         "schema_version": "fidb-fid-build-object-set-oracle/v1",
@@ -135,10 +213,24 @@ def main() -> int:
         "language": arguments.language,
         "compiler_spec": arguments.compiler_spec,
         "ghidra": ghidra_identity(headless, install_dir).__dict__,
+        "execution_environment": {
+            "requested": requested_environment,
+            "effective_java_tool_options": environment.get("JAVA_TOOL_OPTIONS"),
+            "appended_vm_args": arguments.vm_arg,
+            "launcher_vm_args": launcher_vm_args,
+            "jvm_input_args": [
+                str(value)
+                for value in ManagementFactory.getRuntimeMXBean().getInputArguments()
+            ],
+            "effective_core_properties": effective_core_properties,
+            "available_processors": int(Runtime.getRuntime().availableProcessors()),
+            "ghidra_default_thread_pool_size": default_thread_pool_size,
+        },
         "jvm_started": started,
         "wall_time_ns": wall_ns,
         "counts": counts,
         "fidb_sha256": _sha256(fidb),
+        **comparison_artifacts,
     }
     (output / "result.json").write_text(
         json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"

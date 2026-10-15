@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: >-
+  If you use this study, cite the title, version, date, and the FIDB Factory
+  contributors.
+title: FID production repeatability and project viability
+type: dataset
+authors:
+  - name: FIDB Factory contributors
+version: 1.0.0
+date-released: 2026-10-03
+license: Apache-2.0
+abstract: >-
+  A bounded fixed-input study of Ghidra Function ID production that localizes
+  observed Expat signature-population drift to fresh import or analysis for the
+  tested fixture, distinguishes signature stability from container-byte
+  stability, and defines a conditional-GO operating model for FIDB Factory.
+keywords:
+  - Ghidra
+  - Function ID
+  - binary analysis
+  - repeatability
+  - reproducibility
+  - library identification

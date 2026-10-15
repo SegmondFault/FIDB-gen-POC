@@ -1,0 +1,279 @@
+{
+  "schema_version": "fidb-production-repeatability-study/v1",
+  "title": "FID production repeatability and project viability",
+  "executed_on": "2026-10-03",
+  "status": "bounded-diagnostic-not-production-authority",
+  "verdict": {
+    "decision": "conditional-go",
+    "viable_as": [
+      "precision-oriented library-attribution signal",
+      "versioned and provenance-bound corpus",
+      "component of a multi-signal detector with calibrated abstention"
+    ],
+    "not_viable_as": [
+      "complete inventory of all library code",
+      "no-match-as-evidence-of-absence",
+      "deterministically regenerable artifact pipeline"
+    ]
+  },
+  "scope": {
+    "primary_question": "fixed-input FID signature-population repeatability",
+    "canonical_tuple": [
+      "language",
+      "full_hash",
+      "specific_hash",
+      "specific_hash_additional_size",
+      "code_unit_size"
+    ],
+    "measured_layers": [
+      "L1-object-identity",
+      "L3-signature-population",
+      "L5-container-bytes"
+    ],
+    "partially_localized_layer": "L2-analyzed-program",
+    "reference_producer_repeatability_tested": true,
+    "query_side_fresh_analysis_repeatability_tested": false,
+    "containment_scope": "exact reference-artifact retention contains producer regeneration risk only",
+    "untested_layers": [
+      "L4-relationship-complete-native-semantics",
+      "L6-native-query-decisions",
+      "L7-truth-quality"
+    ]
+  },
+  "runtime": {
+    "ghidra_version": "12.1.2",
+    "ghidra_release": "DEV",
+    "ghidra_build": "2026-Jun-29 1514 GMT",
+    "ghidra_properties_sha256": "6c9c4c2ea57918ad96e14e85d0ecb37fe6ccb4648f972bc62392629dbec8b45d",
+    "pyghidra_version": "3.1.0",
+    "java_version": "21.0.11",
+    "operating_system": "Linux 7.2.6-1-cachyos x86_64",
+    "locale": "C",
+    "timezone": "UTC",
+    "timing_scope": "post-JVM-start analysis-or-population plus requested exports"
+  },
+  "inputs": {
+    "expat": {
+      "library": "expat-2.8.4",
+      "route": "linux-x86-64-gcc",
+      "treatment": "baseline_o2",
+      "language": "x86:LE:64:default",
+      "compiler_spec": "gcc",
+      "analysis_policy": "ghidra-fid-safe-analysis-v1",
+      "diagnostic_policy": "ghidra-default-diagnostics-v1",
+      "manifest_sha256": "69363b63056c7040b0f77f5cdce964ca338096e22ba4801d83a5b4bc3da00a73",
+      "object_count": 8,
+      "object_bytes": 310560,
+      "diagnostic_manifest_names_are_unnumbered": true,
+      "production_normally_uses_numbered_staging_names": true,
+      "exact_production_path_replay": false,
+      "fixed_input_comparison_valid": true,
+      "object_names": [
+        "random_arc4random.o",
+        "random_arc4random_buf.o",
+        "random_dev_urandom.o",
+        "random_getentropy.o",
+        "random_getrandom.o",
+        "xmlparse.o",
+        "xmlrole.o",
+        "xmltok.o"
+      ]
+    },
+    "xmltok": {
+      "manifest_sha256": "ca29ca59ec13c558a85e4742aff005bd268abc59fe90272c380857c8faed1420",
+      "staged_name": "0008-xmltok.o",
+      "staged_name_is_label_only": true,
+      "corresponding_full_manifest_name": "xmltok.o",
+      "bytes": 145448,
+      "sha256": "5d1b926b0a247734d3ccfed1a961593fe403b79a8f76927354a6bda672e9d1cf"
+    },
+    "mips_negative_control": {
+      "library": "protobuf-36.1",
+      "object_name": "0085-zero_copy_stream_impl.cc.o",
+      "bytes": 64444,
+      "sha256": "ce10e52190688ad6bc599ca99771b0a2cec29da492b6bcf07edada5981899591",
+      "harness": "scripts/fid_build_policy_oracle.py",
+      "diagnostic_policy": "ghidra-lsda-burst-20-per-minute-v1",
+      "companion_not_symmetric_arm": true,
+      "raw_fidbf_exported": false
+    }
+  },
+  "results": {
+    "mips_negative_control": {
+      "runs": 10,
+      "counts": {
+        "attempted": 103,
+        "added": 87,
+        "excluded": 16
+      },
+      "ledger_records": 83,
+      "unique_tuples": 61,
+      "distinct_ledgers": 1,
+      "ledger_sha256": "f87f871d90cda19b193d8563ce42641585742f44dfd77629bb4c1935e9a3533a",
+      "distinct_fidb": 10,
+      "mean_measured_seconds": 5.090978125
+    },
+    "expat_fresh_analysis_default_pool": {
+      "runs": 8,
+      "effective_pool_size": 10,
+      "effective_pool_size_basis": "post-hoc launcher-precedence audit plus later instrumented same-path execution",
+      "counts": {
+        "attempted": 342,
+        "added": 307,
+        "excluded": 35
+      },
+      "ledger_records": 307,
+      "unique_tuples_per_run": 284,
+      "distinct_tuple_sets": 8,
+      "all_run_intersection": 247,
+      "all_run_union": 409,
+      "all_run_jaccard": 0.6039119804400978,
+      "pairwise_jaccard_min": 0.7861635220125787,
+      "pairwise_jaccard_median": 0.8234396899991755,
+      "pairwise_jaccard_mean": 0.8280853366322714,
+      "pairwise_jaccard_max": 0.9586206896551724,
+      "distinct_fidb": 8,
+      "distinct_fidbf": 8,
+      "mean_measured_seconds": 99.987129511875
+    },
+    "xmltok_default_pool": {
+      "runs": 3,
+      "effective_pool_size": 10,
+      "counts": {
+        "attempted": 110,
+        "added": 97,
+        "excluded": 13
+      },
+      "ledger_records": 97,
+      "unique_tuples_per_run": 89,
+      "distinct_tuple_sets": 3,
+      "all_run_intersection": 68,
+      "all_run_union": 113,
+      "all_run_jaccard": 0.6017699115044248,
+      "pairwise_jaccard": [
+        0.9347826086956522,
+        0.6181818181818182,
+        0.6181818181818182
+      ],
+      "distinct_fidb": 3,
+      "distinct_fidbf": 3,
+      "mean_measured_seconds": 88.47418129933332
+    },
+    "expat_frozen_project_population": {
+      "runs": 10,
+      "counts": {
+        "attempted": 342,
+        "added": 307,
+        "excluded": 35
+      },
+      "ledger_records": 307,
+      "unique_tuples": 284,
+      "distinct_complete_seven_field_ledgers": 1,
+      "ledger_sha256": "ee778ad268997dcd26db0be1c30ba2dca9347528ce6d5ce42252f64be618a73d",
+      "distinct_fidb": 10,
+      "distinct_fidbf": 10,
+      "source_tree_sha256": "da86ef3da42e83ae8755360df608be888f08fd574e4f9797a6e744b35d6fc756",
+      "source_tree_files": 24,
+      "source_tree_bytes": 15995977,
+      "source_unchanged": true,
+      "mean_measured_seconds": 1.1957281
+    },
+    "exact_pool_one": {
+      "property": "cpu.core.override",
+      "verified_value": 1,
+      "verified_pool_size": 1,
+      "verification_scope": "frozen-project-population-only",
+      "xmltok_analysis_completed": false,
+      "timeout_seconds": 360,
+      "timeout_observation": "operator-observed-exit-124",
+      "complete_result_receipt": false,
+      "effective_property_for_failed_analysis_independently_sealed": false,
+      "application_log": {
+        "sha256": "115763b69ae88281df831ced764dd2f7487116ea357ebd5306fffa7ef24387f7",
+        "bytes": 861044,
+        "lines": 6230,
+        "activity_interval_utc": "14:38:49-14:44:35",
+        "corroborates_ongoing_analysis": true,
+        "atomic_timeout_or_effective_runtime_receipt": false
+      }
+    },
+    "xmltok_exact_pool_two": {
+      "runs": 3,
+      "verified_pool_size": 2,
+      "counts": {
+        "attempted": 110,
+        "added": 97,
+        "excluded": 13
+      },
+      "ledger_records": 97,
+      "unique_tuples_per_run": 89,
+      "distinct_tuple_sets": 3,
+      "all_run_intersection": 52,
+      "all_run_union": 146,
+      "all_run_jaccard": 0.3561643835616438,
+      "pairwise_jaccard": [
+        0.5213675213675214,
+        0.48333333333333334,
+        0.43548387096774194
+      ],
+      "distinct_fidb": 3,
+      "distinct_fidbf": 3,
+      "mean_measured_seconds": 250.436428261
+    }
+  },
+  "statistical_notes": {
+    "independent_unit": "fresh build or population trial",
+    "pairwise_comparisons_are_correlated": true,
+    "zero_events_in_ten_one_sided_95_percent_upper_bound": 0.2588655508930523,
+    "upper_bound_model": "independent-identically-distributed Bernoulli trials",
+    "iid_assumption_proven": false,
+    "concurrency_causal_effect_claimed": false
+  },
+  "bounded_prior_quality_context": {
+    "study": "C10 linked synthetic reference-form harness",
+    "numerical_authority": "validation/evidence/c10-reference-form-comparison-v1.json",
+    "truth_coverage": 0.964184,
+    "recall": 0.914634,
+    "precision": 0.990392,
+    "transferable_to_this_pilot": false,
+    "interpretation": "evidence of useful high-precision recovery and measurable incompleteness on its frozen fixture"
+  },
+  "required_l6_followup": {
+    "stage_one": "compare every reference candidate against identical frozen query projects",
+    "stage_two": "hold one admitted reference artifact fixed and repeat fresh analysis of identical target binaries",
+    "purpose": "separate reference-generation variability from target-analysis variability and bound match, ambiguity, and no-match changes"
+  },
+  "compact_release": {
+    "completed_primary_runs": 34,
+    "deduplicated_exact_signature_ledgers": 15,
+    "signature_encoding": "deterministic-gzip-mtime-zero",
+    "pairwise_l3_rows": 124,
+    "offline_l3_recomputation_supported": true,
+    "incomplete_attempts_recorded_separately": true,
+    "raw_fidb_embedded": false,
+    "raw_fidbf_embedded": false,
+    "raw_projects_receipts_logs_or_objects_embedded": false
+  },
+  "provenance": {
+    "repository_revision": "f67269efff75f3f39c44fb8fda437ece48ab60df",
+    "repository_worktree_clean": false,
+    "diagnostic_harness_evolved_additively": true,
+    "producer_build_path_unchanged_during_pilot": true,
+    "producer_sha256": "ff2926528ae5a65b8930c69e866f7036ed08ac8b5651d03a8e8b69b34a6d9aea",
+    "diagnostic_hash_scope": "final-reviewed-tools-not-every-early-executed-snapshot",
+    "coordinator_state_changed": false,
+    "raw_evidence_root": "var/diagnostics/fid-repeatability-pilot-20261003",
+    "compact_receipt": "benchmarks/fid-production-repeatability-pilot-2026-10-03.toml"
+  },
+  "limitations": [
+    "The current ledger omits native FID relationships and native query decisions.",
+    "The pilot does not measure truth-qualified producer coverage, precision, recall or false-positive rate.",
+    "The full Expat diagnostic used unnumbered basenames rather than production's numbered staging names and is not an exact production-path replay.",
+    "Query-side fresh-analysis repeatability is untested; exact reference-artifact retention contains only producer regeneration risk.",
+    "One unstable Expat fixture and one stable MIPS companion control do not establish a universal incidence rate.",
+    "All recorded means exclude JVM startup and are not full job latency.",
+    "Zero-event binomial bounds are conditional on an unproven i.i.d. model.",
+    "The worktree was dirty and final diagnostic hashes do not identify every additive harness snapshot.",
+    "The three-trial pool comparisons do not establish a monotone causal concurrency effect."
+  ]
+}
