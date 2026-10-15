@@ -5,6 +5,7 @@ import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import tomllib
 from types import SimpleNamespace
@@ -154,6 +155,125 @@ class BSimC10PlanTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(SystemExit, "source-authority gate failed"):
                     _require_cli_source_authority(intent)
+
+    def test_closed_set_import_path_is_exact_and_rejects_ambient_paths(self) -> None:
+        profile = tomllib.loads(
+            (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
+        )["runtime"]
+        standard = [
+            "/usr/lib/python314.zip",
+            "/usr/lib/python3.14",
+            "/usr/lib/python3.14/lib-dynload",
+        ]
+        source = str(REPOSITORY_ROOT / "src")
+        site = str(REPOSITORY_ROOT / ".venv/lib/python3.14/site-packages")
+
+        def seal_import_path(_source: Path, _site: Path) -> None:
+            authority_materializer.sys.path[:] = [*standard[1:], source, site]
+
+        isolated = SimpleNamespace(
+            _seal_import_path=Mock(side_effect=seal_import_path),
+            _verify_tree_authority=Mock(),
+        )
+        with (
+            patch.object(authority_materializer, "_require_isolated_entry"),
+            patch.object(
+                authority_materializer,
+                "_load_verified_module",
+                return_value=isolated,
+            ),
+            patch.object(authority_materializer.sys, "path", [*standard, source]),
+        ):
+            authority_materializer._seal_closed_set_import_path(profile)
+            self.assertEqual(
+                authority_materializer.sys.path,
+                [*standard[1:], source, site],
+            )
+            isolated._seal_import_path.assert_called_once_with(
+                REPOSITORY_ROOT / "src",
+                REPOSITORY_ROOT / ".venv/lib/python3.14/site-packages",
+            )
+            isolated._verify_tree_authority.assert_called_once()
+
+        with (
+            patch.object(authority_materializer, "_require_isolated_entry"),
+            patch.object(
+                authority_materializer.sys,
+                "path",
+                [*standard, source, "/hostile/site-packages"],
+            ),
+            self.assertRaisesRegex(ValueError, "unexpected import path"),
+        ):
+            authority_materializer._seal_closed_set_import_path(profile)
+
+        changed = dict(profile)
+        changed["python_site_packages"] = "/hostile/site-packages"
+        with (
+            patch.object(authority_materializer, "_require_isolated_entry"),
+            self.assertRaisesRegex(ValueError, "python_site_packages"),
+        ):
+            authority_materializer._seal_closed_set_import_path(changed)
+
+    def test_closed_set_planner_loads_reviewed_site_under_exact_isolation(
+        self,
+    ) -> None:
+        executable = REPOSITORY_ROOT / ".venv/bin/python"
+        materializer = REPOSITORY_ROOT / "scripts/materialize_bsim_c10_authority.py"
+        code = f"""
+import os
+from pathlib import Path
+import sys
+import tomllib
+
+root = Path({str(REPOSITORY_ROOT)!r})
+materializer = Path({str(materializer)!r})
+namespace = {{"__file__": str(materializer), "__name__": "_isolated_test"}}
+payload = materializer.read_bytes()
+exec(compile(payload, str(materializer), "exec"), namespace)
+namespace["_require_isolated_entry"]()
+sys.path.append(str(root / "src"))
+profile = tomllib.loads(
+    (root / "bsim/backfill-c10-fresh-v12.intent.toml").read_text()
+)["runtime"]
+api = namespace["_closed_set_api"](profile)
+assert len(api) == 6
+import pyghidra
+site = (root / ".venv/lib/python3.14/site-packages").resolve()
+Path(pyghidra.__file__).resolve().relative_to(site)
+assert sys.path == [
+    "/usr/lib/python3.14",
+    "/usr/lib/python3.14/lib-dynload",
+    str(root / "src"),
+    str(site),
+]
+assert "PYTHONPATH" not in os.environ
+"""
+        result = subprocess.run(
+            [
+                str(executable),
+                "-I",
+                "-S",
+                "-B",
+                "-X",
+                f"pycache_prefix={authority_materializer.PYCACHE_PREFIX}",
+                "-c",
+                code,
+            ],
+            cwd=REPOSITORY_ROOT,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={
+                "HOME": "/nonexistent",
+                "LANG": "C",
+                "LC_ALL": "C",
+                "PATH": "/usr/bin:/bin",
+                "PYTHONPATH": "/hostile",
+                "TZ": "UTC",
+            },
+        )
+        self.assertEqual(0, result.returncode, result.stderr or result.stdout)
 
     @classmethod
     def setUpClass(cls) -> None:

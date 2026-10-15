@@ -251,13 +251,66 @@ def _unlink_exact(path: Path, rendered: str) -> None:
         _fsync_parent(path)
 
 
-def _closed_set_api() -> tuple[Any, Any, Any, Any, Any, Any]:
-    """Load the sibling planner under both script and module invocation."""
+def _seal_closed_set_import_path(profile: Mapping[str, Any]) -> None:
+    """Admit only the reviewed application and third-party import roots.
+
+    ``build_authority`` validates the complete runtime profile before this
+    boundary is reached.  Reuse the worker launcher's reviewed path seal and
+    site-packages tree verifier before the planner can import third-party code.
+    """
+
+    _require_isolated_entry()
+    source_root = PROJECT_ROOT / "src"
+    site_packages = PROJECT_ROOT / ".venv/lib/python3.14/site-packages"
+    if profile.get("python_project_source") != "src":
+        raise ValueError("closed-set planner python_project_source differs from v12")
+    if profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages":
+        raise ValueError("closed-set planner python_site_packages differs from v12")
+    expected_observed = [
+        "/usr/lib/python314.zip",
+        "/usr/lib/python3.14",
+        "/usr/lib/python3.14/lib-dynload",
+        str(source_root),
+    ]
+    if sys.path != expected_observed:
+        raise ValueError("closed-set planner retained an unexpected import path")
+
+    # The reviewed launcher requires the standard-library-only path on entry.
+    # Removing the already authenticated source root is safe only after the
+    # complete observed path has matched the exact expected sequence above.
+    sys.path.pop()
+    isolated = _load_verified_module(
+        "scripts/bsim_isolated_cli.py",
+        "_fidb_verified_bsim_isolated_closed_set_import",
+    )
+    isolated._seal_import_path(source_root, site_packages)
+    isolated._verify_tree_authority(
+        project_root=PROJECT_ROOT,
+        profile=profile,
+        prefix="python_site_packages_manifest",
+        schema="fidb-python-site-packages-regular-file-sha256sum-manifest/v1",
+        root=site_packages,
+        excluded_paths=(),
+        excluded_directory_names=(),
+    )
+    if sys.path != [
+        "/usr/lib/python3.14",
+        "/usr/lib/python3.14/lib-dynload",
+        str(source_root),
+        str(site_packages),
+    ]:
+        raise ValueError(
+            "closed-set planner did not establish the reviewed import path"
+        )
+
+
+def _closed_set_api(
+    profile: Mapping[str, Any],
+) -> tuple[Any, Any, Any, Any, Any, Any]:
+    """Load the sibling planner under the sealed reviewed import boundary."""
 
     _require_scripts_namespace_anchor_absent()
-    source_root = str(PROJECT_ROOT / "src")
-    if source_root not in sys.path:
-        sys.path.append(source_root)
+    _seal_closed_set_import_path(profile)
     planner = _load_verified_module(
         "scripts/plan_bsim_c10.py", "_fidb_verified_plan_bsim_c10"
     )
@@ -1231,6 +1284,9 @@ def main() -> int:
             raise SystemExit(
                 "requested typed-canary queue output differs from the generated authority"
             )
+        profile = generated.get("profile")
+        if not isinstance(profile, dict):
+            raise SystemExit("generated C10 authority lacks its runtime profile")
         (
             build_manifest,
             render_armed_queue,
@@ -1238,7 +1294,7 @@ def main() -> int:
             render_manifest,
             render_typed_canary_queue,
             write_closed_outputs,
-        ) = _closed_set_api()
+        ) = _closed_set_api(profile)
         if check:
             if not output.is_file() or output.read_text(encoding="utf-8") != rendered:
                 raise SystemExit("generated C10 BSim authority is stale or absent")
