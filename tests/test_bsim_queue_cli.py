@@ -598,9 +598,12 @@ class BSimQueueCliTests(unittest.TestCase):
         self.assertEqual(fake.workload, "bsim")
         self.assertEqual(fake.batch_id, "c10-openssl")
 
-    def test_production_execution_uses_guarded_admission(self) -> None:
-        self.assertTrue(bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED)
-        self.assertIsNone(bsim_queue_cli.PRODUCTION_EXECUTION_BLOCKER)
+    def test_production_execution_is_disabled_pending_separate_admission(self) -> None:
+        self.assertFalse(bsim_queue_cli.PRODUCTION_EXECUTION_ENABLED)
+        self.assertIn(
+            "separately reviewed, digest-bound production admission",
+            bsim_queue_cli.PRODUCTION_EXECUTION_BLOCKER,
+        )
 
     def test_executor_pin_drift_stops_worker_before_any_claim(self) -> None:
         config = SimpleNamespace(
