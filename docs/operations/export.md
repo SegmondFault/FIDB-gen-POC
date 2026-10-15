@@ -30,6 +30,10 @@ The direct-use C10 package contains:
 - `index/catalogue.sqlite3`, mapping each packaged file to library, route,
   treatment, source, toolchain, Ghidra language/compiler specification,
   coordinator job, provenance seal and SHA-256;
+- `index/cell-coverage-matrix.csv`, a generated wide matrix with one library
+  release per row and one route/treatment identity per build column. Cells are
+  `BUILT`, `N/A` under the reviewed applicability authority, or `MISSING` when
+  expected evidence is absent;
 - a consistent SQLite snapshot of the current versioned cross-library
   hash-quality evidence at `index/hash-quality.sqlite3`;
 - the C10 archive-plus-linked validation report and lane registry;
@@ -45,6 +49,10 @@ completion timestamp is used as the release timestamp, so rebuilding from
 unchanged inputs produces the same bytes. The builder verifies every FIDBF
 against its ledger digest, snapshots and checks SQLite, tests the zstd stream,
 and reopens the tar member list before atomically replacing the final package.
+The matrix is regenerated during every build from the exact expected identity
+set and sealed artifact population; it is never maintained by hand. Because
+release construction is fail-closed on expected identities, a completed package
+normally has zero `MISSING` cells.
 
 This is a usable raw-FIDBF research bundle for downstream integration work. It is
 not the later admitted lane-pack publication boundary: sealed per-cell FIDBFs,

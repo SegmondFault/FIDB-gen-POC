@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -21,6 +23,8 @@ from .c_width import compile_c_width
 EXPORT_STATUS_SCHEMA = "fidb-export-status/v1"
 EXPORT_MANIFEST_SCHEMA = "fidb-export-release/v1"
 EXPORT_SAFEGUARD_SCHEMA = "fidb-export-safeguard/v1"
+CELL_MATRIX_SCHEMA = "fidb-export-cell-matrix/v1"
+CELL_MATRIX_PACKAGE_PATH = "index/cell-coverage-matrix.csv"
 CATALOGUE_APPLICATION_ID = 0x46494458  # FIDX
 CATALOGUE_USER_VERSION = 1
 DEFAULT_AUTHORITY = Path("export/c10-fidbf-v1.toml")
@@ -824,6 +828,96 @@ def _snapshot_sqlite(source: Path, destination: Path) -> None:
         opened.close()
 
 
+def _cell_matrix_csv(
+    source_by_id: Mapping[str, Mapping[str, object]],
+    expected_identities: set[str],
+    artifacts_by_id: Mapping[str, _Artifact],
+) -> tuple[str, dict[str, int]]:
+    """Render the applicability-aware library-by-build-cell export matrix."""
+
+    variants: set[tuple[str, str]] = set()
+    expected_by_library: dict[str, set[tuple[str, str]]] = {
+        source_id: set() for source_id in source_by_id
+    }
+    for source_id, source in source_by_id.items():
+        prefix = f"{source_id}@{source['version']}:"
+        for identity in expected_identities:
+            if not identity.startswith(prefix):
+                continue
+            route_id, separator, treatment_id = identity[len(prefix) :].rpartition(":")
+            if not separator or not route_id or not treatment_id:
+                raise ExportError(f"invalid exact export identity: {identity}")
+            variant = (route_id, treatment_id)
+            variants.add(variant)
+            expected_by_library[source_id].add(variant)
+    ordered_variants = sorted(variants)
+    ordered_sources = sorted(
+        source_by_id.items(), key=lambda item: int(item[1]["rank"])
+    )
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(
+        [
+            "library_rank",
+            "library_id",
+            "library_label",
+            "library_version",
+            "expected_cells",
+            "built_cells",
+            "not_applicable_cells",
+            "missing_cells",
+            *[
+                f"{route_id}::{treatment_id}"
+                for route_id, treatment_id in ordered_variants
+            ],
+        ]
+    )
+    built_total = 0
+    not_applicable_total = 0
+    missing_total = 0
+    for source_id, source in ordered_sources:
+        version = str(source["version"])
+        library_expected = expected_by_library[source_id]
+        states: list[str] = []
+        for route_id, treatment_id in ordered_variants:
+            identity = f"{source_id}@{version}:{route_id}:{treatment_id}"
+            variant = (route_id, treatment_id)
+            if variant not in library_expected:
+                state = "N/A"
+                not_applicable_total += 1
+            elif identity in artifacts_by_id:
+                state = "BUILT"
+                built_total += 1
+            else:
+                state = "MISSING"
+                missing_total += 1
+            states.append(state)
+        writer.writerow(
+            [
+                int(source["rank"]),
+                source_id,
+                str(source.get("label", source_id)),
+                version,
+                len(library_expected),
+                sum(state == "BUILT" for state in states),
+                sum(state == "N/A" for state in states),
+                sum(state == "MISSING" for state in states),
+                *states,
+            ]
+        )
+    possible_cells = len(ordered_sources) * len(ordered_variants)
+    if built_total + not_applicable_total + missing_total != possible_cells:
+        raise ExportError("generated cell matrix does not cover its complete rectangle")
+    return output.getvalue(), {
+        "rows": len(ordered_sources),
+        "variant_columns": len(ordered_variants),
+        "possible_cells": possible_cells,
+        "built_cells": built_total,
+        "not_applicable_cells": not_applicable_total,
+        "missing_cells": missing_total,
+    }
+
+
 def safeguard_export(
     project_root: str | Path, authority_path: Path = DEFAULT_AUTHORITY
 ) -> dict[str, object]:
@@ -923,7 +1017,10 @@ def _toml_string(value: object) -> str:
 
 
 def _release_toml(
-    authority: Mapping[str, object], status: Mapping[str, object], built_at: str
+    authority: Mapping[str, object],
+    status: Mapping[str, object],
+    built_at: str,
+    matrix_summary: Mapping[str, int],
 ) -> str:
     population = status["population"]
     quality = status["hash_quality"]
@@ -953,6 +1050,17 @@ def _release_toml(
         "[catalogue]",
         f"schema_version = {_toml_string('fidb-export-catalogue/v1')}",
         f"path = {_toml_string(authority['catalogue']['path'])}",  # type: ignore[index]
+        "",
+        "[cell_matrix]",
+        f"schema_version = {_toml_string(CELL_MATRIX_SCHEMA)}",
+        f"path = {_toml_string(CELL_MATRIX_PACKAGE_PATH)}",
+        f"library_rows = {int(matrix_summary['rows'])}",
+        f"variant_columns = {int(matrix_summary['variant_columns'])}",
+        f"possible_cells = {int(matrix_summary['possible_cells'])}",
+        f"built_cells = {int(matrix_summary['built_cells'])}",
+        f"not_applicable_cells = {int(matrix_summary['not_applicable_cells'])}",
+        f"missing_cells = {int(matrix_summary['missing_cells'])}",
+        'states = ["BUILT", "N/A", "MISSING"]',
         "",
         "[hash_quality]",
         f"path = {_toml_string(authority['hash_quality']['package_path'])}",  # type: ignore[index]
@@ -996,6 +1104,8 @@ every file back to its library, build identity, provenance seal and digest.
 
 Start with `manifest.md` for the complete human-readable inventory: covered
 libraries and versions, execution variants, database schemas and file counts.
+`index/cell-coverage-matrix.csv` is the wide, applicability-aware build matrix:
+one library release per row and one route/treatment identity per build column.
 
 `index/hash-quality.sqlite3` is a separate, versioned evidence sidecar. It
 records cross-library signature ownership and validation observations.
@@ -1075,6 +1185,7 @@ def _manifest_markdown(
     catalogue: Path,
     quality: Path,
     built_at: str,
+    matrix_summary: Mapping[str, int],
 ) -> str:
     population = status["population"]
     libraries = status["libraries"]
@@ -1107,6 +1218,11 @@ def _manifest_markdown(
         "| Native Ghidra `.fidb` files | 0 |",
         f"| Raw Ghidra `.fidbf` files | {len(artifacts):,} |",
         f"| Raw `.fidbf` bytes | {_human_bytes(int(population['raw_bytes']))} |",
+        f"| Cell-matrix rows | {int(matrix_summary['rows']):,} |",
+        f"| Cell-matrix build columns | {int(matrix_summary['variant_columns']):,} |",
+        f"| Cell-matrix `BUILT` cells | {int(matrix_summary['built_cells']):,} |",
+        f"| Cell-matrix `N/A` cells | {int(matrix_summary['not_applicable_cells']):,} |",
+        f"| Cell-matrix `MISSING` cells | {int(matrix_summary['missing_cells']):,} |",
         "| SQLite database files | 2 |",
         "",
         "This release deliberately exports raw `.fidbf` files. It does not contain a",
@@ -1149,6 +1265,19 @@ def _manifest_markdown(
             "",
             *[f"- `{treatment}`" for treatment in treatments],
             "",
+            "## Cell coverage matrix",
+            "",
+            f"`{CELL_MATRIX_PACKAGE_PATH}` contains one row per library release and",
+            "one column per route/treatment identity. Leading columns carry the",
+            "library identity and row totals. Every build cell is one of:",
+            "",
+            "- `BUILT` — a sealed FIDBF is present in this release;",
+            "- `N/A` — the reviewed applicability authority excludes the cell; or",
+            "- `MISSING` — the authority expects the cell but no sealed FIDBF exists.",
+            "",
+            "Release construction remains fail-closed, so a successfully built package",
+            "normally contains zero `MISSING` cells.",
+            "",
             "## Database files",
             "",
             "- `index/catalogue.sqlite3` is the package map. Its `fidbf_artifact` rows",
@@ -1171,6 +1300,7 @@ def _manifest_markdown(
                 for row in _validation_config_rows(authority["validation"])  # type: ignore[arg-type]
             ],
             f"- `{authority['compatibility']['package_path']}` — lane compatibility authority",  # type: ignore[index]
+            f"- `{CELL_MATRIX_PACKAGE_PATH}` — library-by-route/treatment cell coverage matrix",
             "- `release.toml` — machine-readable release identity and generation binding",
             f"- `{authority['safeguard']['package_path']}` — pre-export source safeguard receipt",  # type: ignore[index]
             "- `checksums.sha256` — SHA-256 for every packaged payload member",
@@ -1203,6 +1333,9 @@ def build_export(
     ledger = _managed_path(root, population["ledger"])
     artifacts_by_id, _ = _read_artifacts(root, ledger, source_by_id)
     artifacts = [artifacts_by_id[key] for key in sorted(expected)]
+    matrix_csv, matrix_summary = _cell_matrix_csv(
+        source_by_id, expected, artifacts_by_id
+    )
     safeguard_status = _safeguard_status(
         root,
         authority,
@@ -1238,8 +1371,13 @@ def build_export(
         quality_source = _managed_path(root, authority["hash_quality"]["database"])  # type: ignore[index]
         quality_snapshot = temp / "hash-quality.sqlite3"
         _snapshot_sqlite(quality_source, quality_snapshot)
+        cell_matrix = temp / "cell-coverage-matrix.csv"
+        cell_matrix.write_text(matrix_csv, encoding="utf-8")
         release = temp / "release.toml"
-        release.write_text(_release_toml(authority, status, built_at), encoding="utf-8")
+        release.write_text(
+            _release_toml(authority, status, built_at, matrix_summary),
+            encoding="utf-8",
+        )
         readme = temp / "README.md"
         readme.write_text(
             _readme(
@@ -1257,6 +1395,7 @@ def build_export(
                 catalogue,
                 quality_snapshot,
                 built_at,
+                matrix_summary,
             ),
             encoding="utf-8",
         )
@@ -1270,6 +1409,7 @@ def build_export(
             (readme, "README.md"),
             (manifest, "manifest.md"),
             (safeguard_receipt, str(authority["safeguard"]["package_path"])),  # type: ignore[index]
+            (cell_matrix, CELL_MATRIX_PACKAGE_PATH),
             (catalogue, str(authority["catalogue"]["path"])),  # type: ignore[index]
             (quality_snapshot, str(authority["hash_quality"]["package_path"])),  # type: ignore[index]
             *((row["path"], str(row["package_path"])) for row in validation_reports),

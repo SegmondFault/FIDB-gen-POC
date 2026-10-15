@@ -1,4 +1,6 @@
+import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -8,8 +10,10 @@ import unittest
 from unittest.mock import patch
 
 from fidb_poc.database_export import (
+    CELL_MATRIX_PACKAGE_PATH,
     EXPORT_SAFEGUARD_SCHEMA,
     _Artifact,
+    _cell_matrix_csv,
     _expected_identities,
     _population_digest,
     _safeguard_status,
@@ -225,6 +229,7 @@ class DatabaseExportTests(unittest.TestCase):
         ).stdout.splitlines()
         self.assertIn(self.artifact.package_path, members)
         self.assertIn("index/catalogue.sqlite3", members)
+        self.assertIn(CELL_MATRIX_PACKAGE_PATH, members)
         self.assertIn("index/hash-quality.sqlite3", members)
         self.assertIn("evidence/source-safeguard.json", members)
         self.assertIn("manifest.md", members)
@@ -255,6 +260,8 @@ every file back to its library, build identity, provenance seal and digest.
 
 Start with `manifest.md` for the complete human-readable inventory: covered
 libraries and versions, execution variants, database schemas and file counts.
+`index/cell-coverage-matrix.csv` is the wide, applicability-aware build matrix:
+one library release per row and one route/treatment identity per build column.
 
 `index/hash-quality.sqlite3` is a separate, versioned evidence sidecar. It
 records cross-library signature ownership and validation observations.
@@ -277,6 +284,9 @@ records cross-library signature ownership and validation observations.
         self.assertIn("| `library` | `1.0` |", manifest)
         self.assertIn("## Execution variants covered", manifest)
         self.assertIn("`linux-x86-64-gcc`", manifest)
+        self.assertIn("## Cell coverage matrix", manifest)
+        self.assertIn("Cell-matrix `BUILT` cells | 1", manifest)
+        self.assertIn("Cell-matrix `MISSING` cells | 0", manifest)
         self.assertIn("## Database files", manifest)
         self.assertIn("#### `fidbf_artifact`", manifest)
         self.assertIn("#### `evidence`", manifest)
@@ -284,6 +294,76 @@ records cross-library signature ownership and validation observations.
         self.assertIn("| Raw Ghidra `.fidbf` files | 1 |", manifest)
         self.assertIn("cohort-1 matching/validation report", manifest)
         self.assertIn("cohort-2 matching/validation report", manifest)
+
+        matrix = subprocess.run(
+            [
+                "tar",
+                "--use-compress-program=zstd",
+                "-xOf",
+                str(package),
+                CELL_MATRIX_PACKAGE_PATH,
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        rows = list(csv.DictReader(io.StringIO(matrix)))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["library_id"], "library")
+        self.assertEqual(rows[0]["library_version"], "1.0")
+        self.assertEqual(rows[0]["built_cells"], "1")
+        self.assertEqual(rows[0]["linux-x86-64-gcc::baseline_o2"], "BUILT")
+
+        release = subprocess.run(
+            [
+                "tar",
+                "--use-compress-program=zstd",
+                "-xOf",
+                str(package),
+                "release.toml",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        self.assertIn("[cell_matrix]", release)
+        self.assertIn('path = "index/cell-coverage-matrix.csv"', release)
+        self.assertIn("missing_cells = 0", release)
+
+    def test_cell_matrix_distinguishes_built_not_applicable_and_missing(self):
+        sources = {
+            "library": {
+                "id": "library",
+                "label": "Library, Core",
+                "version": "1.0",
+                "rank": 1,
+            },
+            "other": {
+                "id": "other",
+                "label": "Other",
+                "version": "2.0",
+                "rank": 2,
+            },
+        }
+        other_identity = "other@2.0:android-arm64-clang:optimization_o0"
+        expected = {self.identity, other_identity}
+
+        rendered, summary = _cell_matrix_csv(
+            sources, expected, {self.identity: self.artifact}
+        )
+
+        rows = list(csv.DictReader(io.StringIO(rendered)))
+        self.assertEqual(summary["rows"], 2)
+        self.assertEqual(summary["variant_columns"], 2)
+        self.assertEqual(summary["possible_cells"], 4)
+        self.assertEqual(summary["built_cells"], 1)
+        self.assertEqual(summary["not_applicable_cells"], 2)
+        self.assertEqual(summary["missing_cells"], 1)
+        self.assertEqual(rows[0]["library_label"], "Library, Core")
+        self.assertEqual(rows[0]["linux-x86-64-gcc::baseline_o2"], "BUILT")
+        self.assertEqual(rows[0]["android-arm64-clang::optimization_o0"], "N/A")
+        self.assertEqual(rows[1]["linux-x86-64-gcc::baseline_o2"], "N/A")
+        self.assertEqual(rows[1]["android-arm64-clang::optimization_o0"], "MISSING")
 
     def test_applicability_aware_campaign_group_resolves_exact_identities(self):
         (self.root / "sources").mkdir()
