@@ -4,7 +4,7 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v15.intent.toml`.  The prior `v1`-`v14` intents and generated
+`backfill-c10-fresh-v16.intent.toml`.  The prior `v1`-`v15` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  V12 was materialized but never
 initialized, qualified, armed or executed; its inherited catalogue-builder pin
@@ -31,11 +31,24 @@ or scheduled report was created.  Preserve the complete v14 closed set, typed
 root, installed failed unit state and journal.  Never reset, retry, overwrite,
 clean up or repair v14 in place.
 
-The current v15 intent is immutable review input and never stores leases,
+V15 fixed the fresh-child SQLite bootstrap and its capture driver completed
+successfully.  The retained `capture-result.json` has `status = pass` and
+SHA-256
+`dc41606e733646dada718a42f2fdf66040f67be49de5a8fdaa1f3387dcb103d1`,
+but independent verification failed after capture because its external-path
+allowlist did not include the plan-pinned native runtime libraries.  The first
+reported path was `/usr/lib/libpython3.14.so.1.0`.  The typed unit exited 1 and
+the isolated scratch coordinator atomically retained one failed job and paused;
+no typed result, qualification ledger/root, production coordinator/root or
+scheduled report was created.  Preserve the complete v15 closed set, typed
+root, passing producer evidence, verifier failure, installed unit state and
+journal.  Never reset, retry, overwrite, clean up or repair v15 in place.
+
+The current v16 intent is immutable review input and never stores leases,
 attempts or completion state.  The supported materializer derives a
-digest-bound v15 plan, an exact 2,220-cell sealed-object manifest, a disarmed
+digest-bound v16 plan, an exact 2,220-cell sealed-object manifest, a disarmed
 ten-library FID coordinator queue, its immutable armed successor queue, and its
-isolated one-cell typed-canary queue at new v15 paths.
+isolated one-cell typed-canary queue at new v16 paths.
 It refuses the candidate state and accepts only the explicit
 `user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
@@ -54,7 +67,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v15 qualification or authorize execution.
+substitute for the exact v16 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -83,9 +96,14 @@ imports stdlib `sqlite3` only after the exact native-library authority and
 sealed Python import-tree bytes have been verified, then still requires
 `/proc/self/maps` to contain the exact plan-pinned resolved `libpython`,
 `libsqlite3` and `libcrypto` paths.  Import failure, unreadable or deleted maps,
-or a missing pinned mapping fails closed.  This changes pinned bytes and uses a
-new create-only namespace, so v15 requires its own typed canary and ten exact
-library qualifications.  A vectorless primary function descriptor is an explicit
+or a missing pinned mapping fails closed.  Its typed capture then passed, but
+the independent verifier rejected the first plan-pinned native-library path as
+external, as recorded above.  V16 extends that verifier admission boundary only
+to the exact plan-pinned four native libraries, three host tools and installed
+byte-identical unit fragment that the verifier must reopen; file identity,
+digest and authoritative runtime/unit comparisons remain mandatory.  The new
+create-only namespace requires its own typed canary and ten exact library
+qualifications.  A vectorless primary function descriptor is an explicit
 function omission, not a vector.  Admission permits at most one such omission
 per asset and at most 100 parts per million of statically eligible functions,
 requires zero unexplained errors and zero vector-hash conflicts, and requires
@@ -95,7 +113,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v15.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v16.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -133,5 +151,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v15 command path does not arm the
+production block is admitted.  Enabling the v16 command path does not arm the
 generated queue or admit a library by itself.

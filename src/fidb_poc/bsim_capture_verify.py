@@ -44,9 +44,11 @@ from .bsim_sealed_objects import (
 from .bsim_runtime import (
     BSimRuntimeError,
     GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+    NATIVE_RUNTIME_LIBRARY_PATHS,
     RUNTIME_MANIFEST_ALGORITHM,
     RUNTIME_MANIFEST_PATH_SPELLING,
     RUNTIME_MANIFEST_STATE,
+    SEALED_TOOL_EXECUTABLE_PATHS,
     regular_tree_manifest_payload,
     resolve_executable,
     sealed_runtime_requested,
@@ -229,27 +231,213 @@ def _inside(root: Path, value: object, label: str) -> Path:
     return path
 
 
-def _allowed_external_paths(plan: Mapping[str, Any]) -> set[Path]:
-    profile = _mapping(plan.get("profile"), "capture plan profile")
-    result: set[Path] = set()
-    for key in (
-        "ghidra_application_properties",
-        "bsim_jar",
-        "generic_jar",
-        "decompiler_jar",
-        "software_modeling_jar",
-        "base_jar",
-        "native_decompiler",
-        "configuration_path",
-        "weights_path",
-        "bsim_launcher",
-        "java_executable",
-        "python_resolved_executable",
-        "zstd_executable",
+def _add_external_authority(
+    result: dict[Path, str],
+    *,
+    spelling: object,
+    raw_sha256: object,
+    label: str,
+) -> None:
+    if (
+        not isinstance(spelling, str)
+        or not spelling
+        or not Path(spelling).is_absolute()
     ):
-        value = profile.get(key)
-        if isinstance(value, str) and value:
-            result.add(Path(value).resolve())
+        raise BSimCaptureVerificationError(f"{label} must be an absolute path")
+    expected_sha256 = _lower_hex(raw_sha256, 64, f"{label} SHA-256")
+    raw_path = Path(spelling)
+    path = raw_path.resolve()
+    if raw_path != path:
+        raise BSimCaptureVerificationError(f"{label} is unavailable or unsafe")
+    previous = result.setdefault(path, expected_sha256)
+    if previous != expected_sha256:
+        raise BSimCaptureVerificationError(
+            f"conflicting external authority for path: {path}"
+        )
+
+
+def _add_worker_fragment_authority(
+    result: dict[Path, str],
+    *,
+    project_root: Path,
+    capture: Mapping[str, Any],
+    plan: Mapping[str, Any],
+) -> None:
+    environment = capture.get("execution_environment")
+    if not isinstance(environment, Mapping):
+        return
+    worker = environment.get("worker_runtime")
+    if not isinstance(worker, Mapping):
+        return
+    document = worker.get("document")
+    if not isinstance(document, Mapping):
+        return
+    sandbox = document.get("sandbox")
+    if not isinstance(sandbox, Mapping):
+        return
+    service_keys = {
+        "fidb-bsim-typed-canary-systemd-sandbox/v1": (
+            "typed_canary_service_template",
+            "typed_canary_service_template_sha256",
+        ),
+        "fidb-bsim-production-systemd-sandbox/v1": (
+            "worker_service_template",
+            "worker_service_template_sha256",
+        ),
+    }
+    selected = service_keys.get(sandbox.get("schema_version"))
+    if selected is None:
+        return
+
+    execution = _mapping(plan.get("execution"), "capture plan execution")
+    path_key, digest_key = selected
+    service_spelling = execution.get(path_key)
+    service_relative = _safe_relative_path(service_spelling, f"capture plan {path_key}")
+    service_path = _regular_beneath(
+        project_root, service_relative, f"capture plan {path_key}"
+    )
+    service_sha256 = _lower_hex(
+        execution.get(digest_key), 64, f"capture plan {path_key} SHA-256"
+    )
+    service_bytes = service_path.stat().st_size
+    reviewed = _mapping(
+        sandbox.get("reviewed_fragment"), "capture reviewed systemd fragment"
+    )
+    expected_reviewed = {
+        "path": service_spelling,
+        "bytes": service_bytes,
+        "sha256": service_sha256,
+    }
+    if set(reviewed) != set(expected_reviewed) or reviewed != expected_reviewed:
+        raise BSimCaptureVerificationError(
+            "capture reviewed systemd fragment differs from the plan authority"
+        )
+
+    fragment = _mapping(sandbox.get("fragment"), "capture installed systemd fragment")
+    fragment_spelling = fragment.get("path")
+    if (
+        set(fragment) != {"path", "bytes", "sha256"}
+        or not isinstance(fragment_spelling, str)
+        or not Path(fragment_spelling).is_absolute()
+        or Path(fragment_spelling).name != service_path.name
+        or fragment.get("bytes") != service_bytes
+        or fragment.get("sha256") != service_sha256
+    ):
+        raise BSimCaptureVerificationError(
+            "capture installed systemd fragment differs from the reviewed authority"
+        )
+    properties = _mapping(
+        sandbox.get("properties"), "capture effective systemd properties"
+    )
+    if properties.get("FragmentPath") != fragment_spelling:
+        raise BSimCaptureVerificationError(
+            "capture installed systemd fragment path differs from systemd evidence"
+        )
+    _add_external_authority(
+        result,
+        spelling=fragment_spelling,
+        raw_sha256=service_sha256,
+        label="capture installed systemd fragment",
+    )
+
+
+def _allowed_external_paths(
+    plan: Mapping[str, Any],
+    *,
+    project_root: Path | None = None,
+    capture: Mapping[str, Any] | None = None,
+) -> dict[Path, str]:
+    profile = _mapping(plan.get("profile"), "capture plan profile")
+    result: dict[Path, str] = {}
+    for path_key, digest_key in (
+        (
+            "ghidra_application_properties",
+            "ghidra_application_properties_sha256",
+        ),
+        ("bsim_jar", "bsim_jar_sha256"),
+        ("generic_jar", "generic_jar_sha256"),
+        ("decompiler_jar", "decompiler_jar_sha256"),
+        ("software_modeling_jar", "software_modeling_jar_sha256"),
+        ("base_jar", "base_jar_sha256"),
+        ("native_decompiler", "native_decompiler_sha256"),
+        ("configuration_path", "configuration_sha256"),
+        ("weights_path", "weights_sha256"),
+        ("bsim_launcher", "bsim_launcher_sha256"),
+        ("java_executable", "java_executable_sha256"),
+        ("python_resolved_executable", "python_executable_sha256"),
+        ("zstd_executable", "zstd_executable_sha256"),
+    ):
+        spelling = profile.get(path_key)
+        raw_sha256 = profile.get(digest_key)
+        if spelling is None and raw_sha256 is None:
+            continue
+        _add_external_authority(
+            result,
+            spelling=spelling,
+            raw_sha256=raw_sha256,
+            label=f"capture plan profile {path_key}",
+        )
+
+    raw_native_libraries = profile.get("native_runtime_libraries")
+    if raw_native_libraries is not None:
+        if not isinstance(raw_native_libraries, list) or len(
+            raw_native_libraries
+        ) != len(NATIVE_RUNTIME_LIBRARY_PATHS):
+            raise BSimCaptureVerificationError(
+                "capture plan native runtime-library authority is incomplete"
+            )
+        for ordinal, (raw, (expected_role, expected_path)) in enumerate(
+            zip(
+                raw_native_libraries,
+                NATIVE_RUNTIME_LIBRARY_PATHS,
+                strict=True,
+            )
+        ):
+            if (
+                not isinstance(raw, Mapping)
+                or set(raw) != {"role", "path", "sha256"}
+                or raw.get("role") != expected_role
+                or raw.get("path") != expected_path
+            ):
+                raise BSimCaptureVerificationError(
+                    f"capture plan native runtime library {ordinal} is malformed"
+                )
+            _add_external_authority(
+                result,
+                spelling=raw.get("path"),
+                raw_sha256=raw.get("sha256"),
+                label=f"capture plan native runtime library {expected_role}",
+            )
+
+    for role, expected_path in SEALED_TOOL_EXECUTABLE_PATHS:
+        path_key = f"{role}_executable"
+        digest_key = f"{path_key}_sha256"
+        spelling = profile.get(path_key)
+        raw_sha256 = profile.get(digest_key)
+        if spelling is None and raw_sha256 is None:
+            continue
+        if spelling != expected_path:
+            raise BSimCaptureVerificationError(
+                f"capture plan sealed tool path differs: {role}"
+            )
+        _add_external_authority(
+            result,
+            spelling=spelling,
+            raw_sha256=raw_sha256,
+            label=f"capture plan sealed tool {role}",
+        )
+
+    if capture is not None:
+        if project_root is None:
+            raise BSimCaptureVerificationError(
+                "capture external authority requires the project root"
+            )
+        _add_worker_fragment_authority(
+            result,
+            project_root=project_root,
+            capture=capture,
+            plan=plan,
+        )
     return result
 
 
@@ -258,9 +446,10 @@ def _resolve_file_identity(
     value: object,
     label: str,
     *,
-    allowed_external_paths: set[Path],
+    allowed_external_paths: Mapping[Path, str],
     expected_path: Path | None = None,
     allow_missing_bytes: bool = False,
+    verified_identities: dict[Path, tuple[str, int]] | None = None,
 ) -> Path:
     reference = _mapping(value, label)
     spelling = reference.get("path")
@@ -272,28 +461,53 @@ def _resolve_file_identity(
         if candidate.is_absolute()
         else (project_root / candidate).resolve()
     )
+    expected_sha256 = _lower_hex(reference.get("sha256"), 64, f"{label} SHA-256")
     try:
         path.relative_to(project_root)
     except ValueError:
-        if path not in allowed_external_paths:
+        external_sha256 = allowed_external_paths.get(path)
+        if not candidate.is_absolute() or candidate != path or external_sha256 is None:
             raise BSimCaptureVerificationError(
                 f"{label} references an unpinned external path: {path}"
             )
+        if expected_sha256 != external_sha256:
+            raise BSimCaptureVerificationError(
+                f"{label} differs from its plan-pinned external identity"
+            )
     if expected_path is not None and path != expected_path.resolve():
         raise BSimCaptureVerificationError(f"{label} path differs from the contract")
-    if not path.is_file() or path.is_symlink():
-        raise BSimCaptureVerificationError(f"{label} is unavailable or unsafe: {path}")
-    expected_sha256 = _lower_hex(reference.get("sha256"), 64, f"{label} SHA-256")
     expected_bytes = reference.get("bytes")
     if expected_bytes is None and not allow_missing_bytes:
         raise BSimCaptureVerificationError(f"{label} lacks a byte count")
     if expected_bytes is not None:
         expected_bytes = _nonnegative_int(expected_bytes, f"{label} byte count")
+    previous = None if verified_identities is None else verified_identities.get(path)
+    if previous is not None:
+        if expected_sha256 != previous[0] or (
+            expected_bytes is not None and expected_bytes != previous[1]
+        ):
+            raise BSimCaptureVerificationError(
+                f"one file has conflicting provenance identities: {path}"
+            )
+        # Captures run under a read-only authority mount.  Re-stat duplicate
+        # references to detect disappearance or size drift without repeatedly
+        # hashing large runtime files duplicated in result and provenance.
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or path.stat().st_size != previous[1]
+        ):
+            raise BSimCaptureVerificationError(f"{label} file identity changed: {path}")
+        return path
+    if not path.is_file() or path.is_symlink():
+        raise BSimCaptureVerificationError(f"{label} is unavailable or unsafe: {path}")
     observed_bytes = path.stat().st_size
     if (expected_bytes is not None and observed_bytes != expected_bytes) or sha256_file(
         path
     ) != expected_sha256:
         raise BSimCaptureVerificationError(f"{label} file identity changed: {path}")
+    if verified_identities is not None:
+        verified_identities[path] = (expected_sha256, observed_bytes)
     return path
 
 
@@ -316,13 +530,15 @@ def _verify_all_file_identities(
     provenance: Mapping[str, Any],
     plan: Mapping[str, Any],
 ) -> int:
-    allowed_external = _allowed_external_paths(plan)
+    allowed_external = _allowed_external_paths(
+        plan, project_root=project_root, capture=capture
+    )
     observed: dict[Path, tuple[str, int]] = {}
     count = 0
     for root_label, document in (("capture", capture), ("provenance", provenance)):
         for label, raw_reference in _walk_file_identities(document, root_label):
             reference = _mapping(raw_reference, label)
-            path = _resolve_file_identity(
+            _resolve_file_identity(
                 project_root,
                 reference,
                 label,
@@ -332,21 +548,8 @@ def _verify_all_file_identities(
                     "capture.fresh_import.inventory",
                     "provenance.fresh_import.inventory",
                 },
+                verified_identities=observed,
             )
-            byte_count = reference.get("bytes")
-            identity = (
-                _lower_hex(reference.get("sha256"), 64, f"{label} SHA-256"),
-                (
-                    path.stat().st_size
-                    if byte_count is None
-                    else _nonnegative_int(byte_count, f"{label} byte count")
-                ),
-            )
-            previous = observed.setdefault(path, identity)
-            if previous != identity:
-                raise BSimCaptureVerificationError(
-                    f"one file has conflicting provenance identities: {path}"
-                )
             count += 1
     return count
 
@@ -735,7 +938,7 @@ def _verify_v12_execution_manifest(
         project_root,
         wrapper.get("manifest"),
         "capture Ghidra execution manifest",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "profile/ghidra-execution.manifest",
     )
     payload, file_count = _runtime_manifest_bytes(root)
@@ -773,7 +976,7 @@ def _verify_v12_execution_manifest(
         project_root,
         captured_object,
         "capture Ghidra execution-manifest authority object",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=object_path,
     )
     if (
@@ -826,7 +1029,7 @@ def _verify_v12_runtime_and_worker(
             project_root,
             wrapper.get("file"),
             "capture worker runtime evidence",
-            allowed_external_paths=set(),
+            allowed_external_paths={},
         )
         document = _load_json(evidence_path, "capture worker runtime evidence")
         if (
@@ -975,7 +1178,7 @@ def _verify_fresh_profile_and_runtime(
         project_root,
         runtime.get("manifest"),
         "capture Ghidra runtime manifest",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "profile/ghidra-runtime.manifest",
     )
     expected_manifest_sha256 = _lower_hex(
@@ -1021,7 +1224,7 @@ def _verify_fresh_profile_and_runtime(
         project_root,
         captured_object,
         "capture Ghidra runtime-manifest authority object",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=object_path,
     )
     if (
@@ -1101,7 +1304,7 @@ def _verify_fresh_generation(
         project_root,
         fresh_import.get("receipt"),
         "fresh import receipt for generation",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/fresh-import-receipt.json",
     )
     receipt = _load_json(receipt_path, "fresh import receipt for generation")
@@ -1154,7 +1357,7 @@ def _verify_fresh_generation(
         project_root,
         generation.get("log"),
         "fresh generation log",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "logs/generatesigs.log",
     )
 
@@ -1450,7 +1653,7 @@ def _verify_fresh_code_identity(
             project_root,
             reference,
             f"fresh code identity {key}",
-            allowed_external_paths=set(),
+            allowed_external_paths={},
             expected_path=project_root / relative,
         )
         expected_sha256 = _lower_hex(
@@ -1480,7 +1683,7 @@ def _verify_logs_manifest(
         project_root,
         wrapper.get("manifest"),
         "capture logs manifest file",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/logs.manifest",
     )
     try:
@@ -1539,7 +1742,7 @@ def _verify_sealed_inventory(
         project_root,
         wrapper.get("inventory"),
         "sealed-object inventory",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/sealed-object-inventory.json",
     )
     document = _load_json(inventory_path, "sealed-object inventory")
@@ -1581,7 +1784,7 @@ def _verify_sealed_inventory(
         project_root,
         cell_seal_reference,
         "capture source cell seal",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
     )
     if (
         document.get("cell_seal_sha256") != cell_seal_reference.get("sha256")
@@ -1704,7 +1907,7 @@ def _verify_staged_inventory(
         project_root,
         wrapper.get("staged_inventory"),
         "staged-object inventory",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/staged-object-inventory.json",
     )
     document = _load_json(staged_path, "staged-object inventory")
@@ -1822,7 +2025,7 @@ def _verify_fresh_import(
         project_root,
         wrapper.get("receipt"),
         "fresh import receipt",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/fresh-import-receipt.json",
     )
     receipt = _load_json(receipt_path, "fresh import receipt")
@@ -2173,7 +2376,7 @@ def _verify_fresh_program_mapping(
         project_root,
         wrapper.get("evidence"),
         "fresh Program mapping evidence",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/fresh-program-mapping.json",
     )
     document = _load_json(mapping_path, "fresh Program mapping evidence")
@@ -2322,7 +2525,7 @@ def _verify_fresh_capture_chain(
         project_root,
         capture.get("program_inventory"),
         "fresh Program inventory",
-        allowed_external_paths=set(),
+        allowed_external_paths={},
         expected_path=output / "evidence/program-inventory.json",
     )
     program_inventory = load_program_inventory(program_inventory_path)

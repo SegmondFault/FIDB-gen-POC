@@ -12,6 +12,7 @@ from unittest import mock
 from fidb_poc.bsim_capture_verify import (
     BSimCaptureVerificationError,
     _extract_and_hash_bundle,
+    _verify_all_file_identities,
     _verify_unique_fresh_bsim_reconciliation,
     guard_md5_identity_rows,
     verify_capture_output,
@@ -724,6 +725,317 @@ class CaptureFixture:
             self.capture["provenance_receipt"] = self.capture[
                 "pre_cleanup_pass_receipt"
             ]
+
+
+class ExternalCaptureIdentityTests(unittest.TestCase):
+    def _documents(
+        self, project_root: Path, external_root: Path, *, production: bool = False
+    ) -> tuple[
+        dict[str, object],
+        dict[str, object],
+        tuple[tuple[str, str], ...],
+        tuple[tuple[str, str], ...],
+        list[Path],
+    ]:
+        native_paths = tuple(
+            (role, external_root / filename)
+            for role, filename in (
+                ("libpython", "libpython.so"),
+                ("libsqlite3", "libsqlite3.so"),
+                ("libcrypto", "libcrypto.so"),
+                ("libzstd", "libzstd.so"),
+            )
+        )
+        tool_paths = tuple(
+            (role, external_root / filename)
+            for role, filename in (
+                ("source_revision", "git"),
+                ("hardware_sensors", "sensors"),
+                ("systemctl", "systemctl"),
+            )
+        )
+        for role, path in (*native_paths, *tool_paths):
+            path.write_bytes(f"sealed {role}\n".encode("ascii"))
+
+        if production:
+            service_relative = "operations/fidb-bsim-worker@.service"
+            service_key = "worker_service_template"
+            sandbox_schema = "fidb-bsim-production-systemd-sandbox/v1"
+        else:
+            service_relative = "operations/fidb-bsim-typed-canary-v15.service"
+            service_key = "typed_canary_service_template"
+            sandbox_schema = "fidb-bsim-typed-canary-systemd-sandbox/v1"
+        service = project_root / service_relative
+        service.parent.mkdir(parents=True)
+        service.write_text("[Service]\nProtectSystem=strict\n", encoding="utf-8")
+        installed_service = external_root / service.name
+        shutil.copy2(service, installed_service)
+        service_identity = file_identity(service)
+        reviewed_service_identity = {
+            **service_identity,
+            "path": service_relative,
+        }
+        installed_service_identity = file_identity(installed_service)
+
+        plan = {
+            "profile": {
+                "native_runtime_libraries": [
+                    {
+                        "role": role,
+                        "path": str(path),
+                        "sha256": sha256_file(path),
+                    }
+                    for role, path in native_paths
+                ],
+                **{f"{role}_executable": str(path) for role, path in tool_paths},
+                **{
+                    f"{role}_executable_sha256": sha256_file(path)
+                    for role, path in tool_paths
+                },
+            },
+            "execution": {
+                service_key: service_relative,
+                f"{service_key}_sha256": sha256_file(service),
+            },
+        }
+        capture = {
+            "execution_environment": {
+                "sealed_runtime": {
+                    "native_runtime_libraries": [
+                        {"role": role, **file_identity(path)}
+                        for role, path in native_paths
+                    ],
+                    "tools": {role: file_identity(path) for role, path in tool_paths},
+                },
+                "worker_runtime": {
+                    "document": {
+                        "sandbox": {
+                            "schema_version": sandbox_schema,
+                            "fragment": installed_service_identity,
+                            "reviewed_fragment": reviewed_service_identity,
+                            "properties": {
+                                "FragmentPath": str(installed_service),
+                            },
+                        }
+                    }
+                },
+            }
+        }
+        native_contract = tuple((role, str(path)) for role, path in native_paths)
+        tool_contract = tuple((role, str(path)) for role, path in tool_paths)
+        identity_paths = [
+            *(path for _role, path in native_paths),
+            *(path for _role, path in tool_paths),
+            service,
+            installed_service,
+        ]
+        return plan, capture, native_contract, tool_contract, identity_paths
+
+    def _verify(
+        self,
+        project_root: Path,
+        plan: dict[str, object],
+        capture: dict[str, object],
+        native_contract: tuple[tuple[str, str], ...],
+        tool_contract: tuple[tuple[str, str], ...],
+    ) -> int:
+        with (
+            mock.patch(
+                "fidb_poc.bsim_capture_verify.NATIVE_RUNTIME_LIBRARY_PATHS",
+                native_contract,
+            ),
+            mock.patch(
+                "fidb_poc.bsim_capture_verify.SEALED_TOOL_EXECUTABLE_PATHS",
+                tool_contract,
+            ),
+        ):
+            return _verify_all_file_identities(
+                project_root,
+                capture,
+                copy.deepcopy(capture),
+                plan,
+            )
+
+    def test_rehashes_four_native_libraries_tools_and_bound_fragment_once(
+        self,
+    ) -> None:
+        with (
+            tempfile.TemporaryDirectory() as project_temporary,
+            tempfile.TemporaryDirectory() as external_temporary,
+        ):
+            project_root = Path(project_temporary)
+            external_root = Path(external_temporary)
+            plan, capture, native, tools, identity_paths = self._documents(
+                project_root, external_root
+            )
+            with mock.patch(
+                "fidb_poc.bsim_capture_verify.sha256_file", wraps=sha256_file
+            ) as digest:
+                count = self._verify(project_root, plan, capture, native, tools)
+
+            self.assertEqual(2 * len(identity_paths), count)
+            self.assertEqual(len(identity_paths), digest.call_count)
+            self.assertEqual(
+                {path.resolve() for path in identity_paths},
+                {call.args[0].resolve() for call in digest.call_args_list},
+            )
+
+    def test_accepts_plan_bound_production_worker_fragment(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as project_temporary,
+            tempfile.TemporaryDirectory() as external_temporary,
+        ):
+            project_root = Path(project_temporary)
+            plan, capture, native, tools, identity_paths = self._documents(
+                project_root, Path(external_temporary), production=True
+            )
+
+            count = self._verify(project_root, plan, capture, native, tools)
+
+            self.assertEqual(2 * len(identity_paths), count)
+
+    def test_cached_duplicate_rejects_file_disappearance(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as project_temporary,
+            tempfile.TemporaryDirectory() as external_temporary,
+        ):
+            project_root = Path(project_temporary)
+            plan, capture, native, tools, _identity_paths = self._documents(
+                project_root, Path(external_temporary)
+            )
+            target = Path(native[0][1])
+
+            def remove_after_first_hash(path: Path) -> str:
+                digest = sha256_file(path)
+                if path.resolve() == target.resolve() and target.exists():
+                    target.unlink()
+                return digest
+
+            with (
+                mock.patch(
+                    "fidb_poc.bsim_capture_verify.sha256_file",
+                    side_effect=remove_after_first_hash,
+                ),
+                self.assertRaisesRegex(
+                    BSimCaptureVerificationError, "file identity changed"
+                ),
+            ):
+                self._verify(project_root, plan, capture, native, tools)
+
+    def test_rejects_malformed_native_runtime_authority_rows(self) -> None:
+        mutations = {
+            "missing digest": lambda row: row.pop("sha256"),
+            "extra field": lambda row: row.__setitem__("extra", "rejected"),
+            "wrong role": lambda row: row.__setitem__("role", "other"),
+            "uppercase digest": lambda row: row.__setitem__(
+                "sha256", str(row["sha256"]).upper()
+            ),
+        }
+        for label, mutate in mutations.items():
+            with (
+                self.subTest(label=label),
+                tempfile.TemporaryDirectory() as project_temporary,
+                tempfile.TemporaryDirectory() as external_temporary,
+            ):
+                project_root = Path(project_temporary)
+                plan, capture, native, tools, _identity_paths = self._documents(
+                    project_root, Path(external_temporary)
+                )
+                profile = plan["profile"]
+                assert isinstance(profile, dict)
+                rows = profile["native_runtime_libraries"]
+                assert isinstance(rows, list)
+                row = rows[0]
+                assert isinstance(row, dict)
+                mutate(row)
+
+                with self.assertRaisesRegex(
+                    BSimCaptureVerificationError,
+                    "malformed|lowercase hexadecimal",
+                ):
+                    self._verify(project_root, plan, capture, native, tools)
+
+    def test_rejects_unlisted_rebound_and_byte_tampered_external_paths(self) -> None:
+        cases = ("unlisted", "alias", "rebound", "tampered")
+        for case in cases:
+            with (
+                self.subTest(case=case),
+                tempfile.TemporaryDirectory() as project_temporary,
+                tempfile.TemporaryDirectory() as external_temporary,
+            ):
+                project_root = Path(project_temporary)
+                external_root = Path(external_temporary)
+                plan, capture, native, tools, _identity_paths = self._documents(
+                    project_root, external_root
+                )
+                environment = capture["execution_environment"]
+                assert isinstance(environment, dict)
+                sealed = environment["sealed_runtime"]
+                assert isinstance(sealed, dict)
+                libraries = sealed["native_runtime_libraries"]
+                assert isinstance(libraries, list)
+                first = libraries[0]
+                assert isinstance(first, dict)
+                if case == "unlisted":
+                    unlisted = external_root / "unlisted"
+                    unlisted.write_text("not in the plan\n", encoding="utf-8")
+                    capture["unexpected"] = file_identity(unlisted)
+                    pattern = "unpinned external path"
+                elif case == "alias":
+                    alias = external_root / "unlisted-alias"
+                    alias.symlink_to(Path(str(first["path"])))
+                    capture["unexpected"] = file_identity(alias)
+                    pattern = "unpinned external path"
+                elif case == "rebound":
+                    first["sha256"] = "0" * 64
+                    pattern = "differs from its plan-pinned external identity"
+                else:
+                    Path(str(first["path"])).write_text(
+                        "changed after capture\n", encoding="utf-8"
+                    )
+                    pattern = "file identity changed"
+
+                with self.assertRaisesRegex(BSimCaptureVerificationError, pattern):
+                    self._verify(project_root, plan, capture, native, tools)
+
+    def test_rejects_tool_and_installed_fragment_authority_drift(self) -> None:
+        cases = ("tool path", "reviewed fragment", "installed fragment")
+        for case in cases:
+            with (
+                self.subTest(case=case),
+                tempfile.TemporaryDirectory() as project_temporary,
+                tempfile.TemporaryDirectory() as external_temporary,
+            ):
+                project_root = Path(project_temporary)
+                plan, capture, native, tools, _identity_paths = self._documents(
+                    project_root, Path(external_temporary)
+                )
+                environment = capture["execution_environment"]
+                assert isinstance(environment, dict)
+                worker = environment["worker_runtime"]
+                assert isinstance(worker, dict)
+                document = worker["document"]
+                assert isinstance(document, dict)
+                sandbox = document["sandbox"]
+                assert isinstance(sandbox, dict)
+                if case == "tool path":
+                    profile = plan["profile"]
+                    assert isinstance(profile, dict)
+                    profile["source_revision_executable"] = "/not/reviewed/git"
+                    pattern = "sealed tool path differs"
+                elif case == "reviewed fragment":
+                    reviewed = sandbox["reviewed_fragment"]
+                    assert isinstance(reviewed, dict)
+                    reviewed["sha256"] = "0" * 64
+                    pattern = "reviewed systemd fragment differs"
+                else:
+                    fragment = sandbox["fragment"]
+                    assert isinstance(fragment, dict)
+                    fragment["sha256"] = "0" * 64
+                    pattern = "installed systemd fragment differs"
+
+                with self.assertRaisesRegex(BSimCaptureVerificationError, pattern):
+                    self._verify(project_root, plan, capture, native, tools)
 
 
 class BSimCaptureVerificationTests(unittest.TestCase):

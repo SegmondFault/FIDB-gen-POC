@@ -418,7 +418,7 @@ def resolve_bsim_typed_canary_plan(
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v15.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v16.service",
         "production_admission_effect": "none",
     }
     for key, value in expected.items():

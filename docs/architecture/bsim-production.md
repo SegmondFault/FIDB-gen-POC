@@ -10,19 +10,19 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v15.intent.toml`.  After explicit human review it
+`bsim/backfill-c10-fresh-v16.intent.toml`.  After explicit human review it
 materializes a disarmed plan, the exact manifest, the disarmed queue, its
-immutable armed successor queue and the isolated typed-canary queue.  The v15
+immutable armed successor queue and the isolated typed-canary queue.  The v16
 plan binds the clean source commit that generated it, so every source and
 intent commit must precede closed-set generation and no generated member may
 be committed afterward.  Any later commit invalidates that authority and
-requires a new successor generation rather than an overwrite.  The v15
-namespace is deliberately separate: v1-v14 plans, queues, runtimes, receipts
+requires a new successor generation rather than an overwrite.  The v16
+namespace is deliberately separate: v1-v15 plans, queues, runtimes, receipts
 and qualification evidence remain historical and must never be overwritten or
-treated as v15 authority.  Its runtime root is
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15`, its operator-report root
-is `var/fidb-bsim/scheduled-c10-20261015-v15`, and its typed service is
-`fidb-bsim-typed-canary-v15.service`.
+treated as v16 authority.  Its runtime root is
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v16`, its operator-report root
+is `var/fidb-bsim/scheduled-c10-20261015-v16`, and its typed service is
+`fidb-bsim-typed-canary-v16.service`.
 
 V11 was materialized but never qualified or executed.  V12 added the sealed
 runtime and typed path, but its inherited catalogue-builder pin did not match
@@ -60,8 +60,25 @@ and still requires the exact plan-pinned resolved paths for `libpython`,
 `libsqlite3` and `libcrypto`.  Import failure, unreadable or deleted maps, or a
 missing pinned mapping fails closed.  `libcrypto` is not newly bootstrapped; it
 remains loaded through the sealed runtime/hash path and is checked by the same
-map invariant.  These pinned-byte and namespace changes require a fresh v15
-clean-commit materialization, typed canary and ten exact qualifications.
+map invariant.  Its capture driver completed successfully and retained a
+passing `capture-result.json` with SHA-256
+`dc41606e733646dada718a42f2fdf66040f67be49de5a8fdaa1f3387dcb103d1`.
+Independent verification then failed at the first plan-pinned native path,
+`/usr/lib/libpython3.14.so.1.0`, because the verifier's external-path allowlist
+did not include the native runtime-library authority.  The typed unit exited 1
+and the isolated scratch coordinator retained one failed job and paused.  No
+typed result, qualification ledger/root, production coordinator/root or report
+was created.  Preserve the complete v15 closed set, typed evidence, installed
+unit state and journal; do not reset, retry, overwrite, clean up or repair v15
+in place.
+
+V16 repairs that independent-verifier boundary for the exact plan-pinned four
+native libraries, three host tools and installed byte-identical unit fragment.
+It retains per-reference byte/digest checks and the independent authoritative
+runtime, tool and systemd-fragment comparisons; it does not admit arbitrary
+external files or path prefixes.  Those changed verifier, wrapper and namespace
+bytes require a fresh v16 clean-commit materialization, typed canary and ten
+exact qualifications.
 
 The v6 qualification is preserved as a failed historical generation: its
 fresh-object entrypoint stopped at an obsolete complete-only status check after
@@ -75,10 +92,10 @@ canonicalized to 35 exact executable-MD5 identities.  The v9 wrapper derived
 that canonical denominator from the separately verified Program mapping while
 retaining all 43 occurrence bindings, then qualified nine strata before an
 operator-requested pause during GMP H2 verification.  V10 subsequently passed
-all ten exact qualification strata without arming production.  The v15
+all ten exact qualification strata without arming production.  The v16
 successor keeps that scientific contract while pinning the corrected complete
 file-alias closure, guarded production, recovery and multi-worker-drain
-implementation.  No earlier receipt or runtime output is reused as v15
+implementation.  No earlier receipt or runtime output is reused as v16
 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's

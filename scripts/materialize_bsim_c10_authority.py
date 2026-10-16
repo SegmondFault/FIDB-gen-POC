@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v15"
+CURRENT_GENERATION = "v16"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -263,9 +263,9 @@ def _seal_closed_set_import_path(profile: Mapping[str, Any]) -> None:
     source_root = PROJECT_ROOT / "src"
     site_packages = PROJECT_ROOT / ".venv/lib/python3.14/site-packages"
     if profile.get("python_project_source") != "src":
-        raise ValueError("closed-set planner python_project_source differs from v15")
+        raise ValueError("closed-set planner python_project_source differs from v16")
     if profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages":
-        raise ValueError("closed-set planner python_site_packages differs from v15")
+        raise ValueError("closed-set planner python_site_packages differs from v16")
     expected_observed = [
         "/usr/lib/python314.zip",
         "/usr/lib/python3.14",
@@ -337,14 +337,14 @@ def _require_cli_source_authority(intent_path: Path) -> dict[str, str]:
         intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
         runtime = intent.get("runtime")
         if not isinstance(runtime, dict):
-            raise ValueError("v15 intent lacks its runtime authority")
+            raise ValueError("v16 intent lacks its runtime authority")
         return helper.require_clean_source_authority(
             PROJECT_ROOT,
             intent_path=intent_path,
             runtime=runtime,
         )
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError) as error:
-        raise SystemExit(f"v15 source-authority gate failed: {error}") from error
+        raise SystemExit(f"v16 source-authority gate failed: {error}") from error
 
 
 def sha256_file(path: Path) -> str:
@@ -532,7 +532,7 @@ def build_authority(
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
         "worker_service_template": "operations/fidb-bsim-worker@.service",
         "typed_canary_service_template": (
-            "operations/fidb-bsim-typed-canary-v15.service"
+            "operations/fidb-bsim-typed-canary-v16.service"
         ),
         "worker_environment_template": "operations/bsim-worker.env.example",
         "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -549,9 +549,9 @@ def build_authority(
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
     qualification_code_paths = {
-        "campaign_supervisor": "scripts/supervise_bsim_c10_v15.py",
+        "campaign_supervisor": "scripts/supervise_bsim_c10_v16.py",
         "legacy_campaign_supervisor": "scripts/supervise_bsim_c10.py",
-        "work_runner": "scripts/bsim_c10_work_v15.py",
+        "work_runner": "scripts/bsim_c10_work_v16.py",
         "legacy_work_runner": "scripts/bsim_c10_work.py",
         "work_module": "src/fidb_poc/bsim_c10_work.py",
         "work_ledger_schema": "bsim/work-ledger-v2.sql",
@@ -841,7 +841,7 @@ def build_authority(
             "production C10 materialization requires sealed tool executables"
         )
     if runtime != expected_runtime:
-        raise ValueError("C10 runtime identity is not the reviewed v15 boundary")
+        raise ValueError("C10 runtime identity is not the reviewed v16 boundary")
     execution_root = Path(str(runtime["ghidra_execution_root"])).resolve()
     execution_manifest_object = _verified_path(
         runtime["ghidra_execution_manifest_object_key"],
@@ -1142,7 +1142,7 @@ def build_authority(
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v15.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v16.service",
     }
     if typed_canary != expected_typed_canary:
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")

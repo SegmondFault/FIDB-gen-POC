@@ -102,17 +102,23 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v15.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v16.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v16/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v15.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v15.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v16.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v16.armed.queue.toml")
 _V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
 _V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 _V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
 _V14_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v14/coordinator.sqlite3"
+)
+_V15_QUEUE = Path("bsim/backfill-c10-fresh-v15.queue.toml")
+_V15_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v15.armed.queue.toml")
+_V15_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v15.typed-canary.queue.toml")
+_V15_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15/coordinator.sqlite3"
 )
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
@@ -165,8 +171,10 @@ _DISABLED_DB_RECOVERY_COMMANDS = frozenset(
 )
 _V14_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V15_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V16_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V16_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
     "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
@@ -181,7 +189,7 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v15.service"),
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v16.service"),
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "runtime_module": "src/fidb_poc/bsim_runtime.py",
@@ -1565,7 +1573,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v15.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v16.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -4515,7 +4523,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v15",
+        "typed-canary-v16",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -4597,13 +4605,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v15",
+            worker_id="typed-canary-v16",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v15",
+                "typed-canary-v16",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -4736,7 +4744,18 @@ def _targets_v14_authority(arguments: argparse.Namespace, root: Path) -> bool:
 
 
 def _targets_v15_authority(arguments: argparse.Namespace, root: Path) -> bool:
-    """Recognize current v15 authority, including hardlink aliases."""
+    """Recognize historical v15 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V15_QUEUE, _V15_ARMED_QUEUE, _V15_TYPED_CANARY_QUEUE),
+        state_path=_V15_STATE,
+    )
+
+
+def _targets_v16_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v16 authority, including hardlink aliases."""
 
     return _targets_generation_authority(
         arguments,
@@ -4765,6 +4784,7 @@ def _require_generation_sealed_entry(
         for generation, predicate in (
             ("v14", _targets_v14_authority),
             ("v15", _targets_v15_authority),
+            ("v16", _targets_v16_authority),
         )
         if generation in generations and predicate(arguments, root)
     )
@@ -4804,17 +4824,23 @@ def _require_v14_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_v15_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Apply the current v15 fail-closed entry boundary."""
+    """Preserve the historical v15 fail-closed entry boundary."""
 
     _require_generation_sealed_entry(arguments, generations=frozenset({"v15"}))
 
 
+def _require_v16_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v16 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v16"}))
+
+
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect both preserved v14 and current v15 authority routes."""
+    """Protect preserved v14/v15 and current v16 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
-        generations=frozenset({"v14", "v15"}),
+        generations=frozenset({"v14", "v15", "v16"}),
     )
 
 
