@@ -102,12 +102,18 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v15.queue.toml")
 DEFAULT_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15/coordinator.sqlite3"
+)
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v15.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v15.armed.queue.toml")
+_V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
+_V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
+_V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
+_V14_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v14/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -121,7 +127,8 @@ PRODUCTION_EXECUTION_ENABLED = True
 PRODUCTION_EXECUTION_BLOCKER = None
 RECOVERY_MUTATIONS_ENABLED = False
 RECOVERY_MUTATIONS_BLOCKER = (
-    "BSim v14 database recovery mutations require a reviewed recovery authority; "
+    "BSim sealed-generation database recovery mutations require a reviewed "
+    "recovery authority; "
     "use /usr/bin/systemctl --user stop for emergency process stop only"
 )
 _PRODUCTION_FORWARD_COMMANDS = frozenset(
@@ -133,7 +140,7 @@ _PRODUCTION_FORWARD_COMMANDS = frozenset(
         "requeue-interrupted-set",
     }
 )
-_V14_SEALED_ENTRY_COMMANDS = frozenset(
+_SEALED_ENTRY_COMMANDS = frozenset(
     {
         "sync",
         "arm",
@@ -144,7 +151,7 @@ _V14_SEALED_ENTRY_COMMANDS = frozenset(
         "typed-canary",
     }
 )
-_V14_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
+_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
     {
         "pause",
         "resume",
@@ -156,6 +163,10 @@ _V14_DISABLED_DB_RECOVERY_COMMANDS = frozenset(
         "recover-expired",
     }
 )
+_V14_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V15_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
     "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
@@ -170,7 +181,7 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v14.service"),
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v15.service"),
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "runtime_module": "src/fidb_poc/bsim_runtime.py",
@@ -1554,7 +1565,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v14.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v15.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -4504,7 +4515,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v14",
+        "typed-canary-v15",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -4586,13 +4597,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v14",
+            worker_id="typed-canary-v15",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v14",
+                "typed-canary-v15",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -4692,37 +4703,79 @@ def _same_authority_path(candidate: Path, expected: Path) -> bool:
         return False
 
 
-def _targets_v14_authority(arguments: argparse.Namespace, root: Path) -> bool:
+def _targets_generation_authority(
+    arguments: argparse.Namespace,
+    root: Path,
+    *,
+    queues: Sequence[Path],
+    state_path: Path,
+) -> bool:
     queue = getattr(arguments, "queue", None)
     if isinstance(queue, Path):
         candidate = queue if queue.is_absolute() else root / queue
-        supported = (
-            root / DEFAULT_QUEUE,
-            root / DEFAULT_ARMED_QUEUE,
-            root / DEFAULT_TYPED_CANARY_QUEUE,
-        )
+        supported = tuple(root / path for path in queues)
         if any(_same_authority_path(candidate, expected) for expected in supported):
             return True
     state = getattr(arguments, "state", None)
     if isinstance(state, Path):
         candidate = state if state.is_absolute() else root / state
-        if _same_authority_path(candidate, root / DEFAULT_STATE):
+        if _same_authority_path(candidate, root / state_path):
             return True
     return False
 
 
-def _require_v14_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Reject ambient-console access before any v14 coordinator/state access."""
+def _targets_v14_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize historical v14 authority, including hardlink aliases."""
 
-    if arguments.command in _V14_DISABLED_DB_RECOVERY_COMMANDS:
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V14_QUEUE, _V14_ARMED_QUEUE, _V14_TYPED_CANARY_QUEUE),
+        state_path=_V14_STATE,
+    )
+
+
+def _targets_v15_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v15 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(DEFAULT_QUEUE, DEFAULT_ARMED_QUEUE, DEFAULT_TYPED_CANARY_QUEUE),
+        state_path=DEFAULT_STATE,
+    )
+
+
+def _require_generation_sealed_entry(
+    arguments: argparse.Namespace,
+    *,
+    generations: frozenset[str],
+) -> None:
+    """Reject ambient-console access before sealed coordinator/state access."""
+
+    if arguments.command in _DISABLED_DB_RECOVERY_COMMANDS:
         raise BSimQueueCliError(
-            "v14 database recovery mutations are disabled; stop worker units with "
+            "sealed-generation database recovery mutations are disabled; stop "
+            "worker units with "
             "/usr/bin/systemctl --user stop and obtain a reviewed recovery authority"
         )
     root = _project_root(arguments.project_root)
-    if not _targets_v14_authority(arguments, root):
+    targets = tuple(
+        generation
+        for generation, predicate in (
+            ("v14", _targets_v14_authority),
+            ("v15", _targets_v15_authority),
+        )
+        if generation in generations and predicate(arguments, root)
+    )
+    if not targets:
         return
-    if arguments.command not in _V14_SEALED_ENTRY_COMMANDS:
+    if len(targets) != 1:
+        raise BSimQueueCliError(
+            "sealed BSim authority path ambiguously aliases multiple generations"
+        )
+    generation = targets[0]
+    if arguments.command not in _SEALED_ENTRY_COMMANDS:
         return
     launcher = (root / "scripts/bsim_isolated_cli.py").resolve()
     main_module = sys.modules.get("__main__")
@@ -4739,8 +4792,30 @@ def _require_v14_sealed_entry(arguments: argparse.Namespace) -> None:
         or sys.pycache_prefix != PYTHON_PYCACHE_PREFIX
     ):
         raise BSimQueueCliError(
-            "v14 control/admission commands require the reviewed isolated BSim launcher"
+            f"{generation} control/admission commands require the reviewed isolated "
+            "BSim launcher"
         )
+
+
+def _require_v14_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Preserve the historical v14 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v14"}))
+
+
+def _require_v15_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v15 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v15"}))
+
+
+def _require_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Protect both preserved v14 and current v15 authority routes."""
+
+    _require_generation_sealed_entry(
+        arguments,
+        generations=frozenset({"v14", "v15"}),
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -4767,7 +4842,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "typed-canary": _typed_canary,
     }
     try:
-        _require_v14_sealed_entry(arguments)
+        _require_sealed_entry(arguments)
         if arguments.command in _PRODUCTION_FORWARD_COMMANDS:
             _require_recovery_mutations_enabled()
         return handlers[arguments.command](arguments)

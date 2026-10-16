@@ -405,6 +405,39 @@ def _loaded_shared_objects() -> set[Path]:
     return result
 
 
+def _bootstrap_and_validate_loaded_python_runtime(
+    native_by_role: Mapping[str, Mapping[str, object]],
+) -> None:
+    """Load sealed SQLite bytes, then require each Python-native mapping.
+
+    A fresh isolated capture process has not otherwise imported ``sqlite3``
+    when it validates its runtime.  Import it only after the callers have
+    checked the pinned native-library bytes and every Python import tree.  The
+    subsequent map check remains fail closed: successful import is not enough
+    unless the loader selected each exact plan-pinned path.
+    """
+
+    try:
+        __import__("sqlite3")
+    except Exception as error:
+        raise BSimRuntimeError(
+            "current Python could not bootstrap the plan-pinned libsqlite3"
+        ) from error
+    loaded = _loaded_shared_objects()
+    for role in ("libpython", "libsqlite3", "libcrypto"):
+        identity = native_by_role.get(role)
+        if not isinstance(identity, Mapping) or not isinstance(
+            identity.get("path"), str
+        ):
+            raise BSimRuntimeError(
+                f"native runtime-library identity is unavailable for {role}"
+            )
+        if Path(identity["path"]).resolve() not in loaded:
+            raise BSimRuntimeError(
+                f"current Python did not load the plan-pinned {role}"
+            )
+
+
 def sealed_runtime_requested(profile: Mapping[str, Any]) -> bool:
     """Return true when any v12 runtime key is present.
 
@@ -894,12 +927,7 @@ def validate_sealed_runtime_profile(
             raise BSimRuntimeError(
                 "capture requires pinned Python with -I -S -B and the sealed pycache prefix"
             )
-        loaded = _loaded_shared_objects()
-        for role in ("libpython", "libsqlite3", "libcrypto"):
-            if Path(str(native_by_role[role]["path"])).resolve() not in loaded:
-                raise BSimRuntimeError(
-                    f"current Python did not load the plan-pinned {role}"
-                )
+        _bootstrap_and_validate_loaded_python_runtime(native_by_role)
 
     zstd_executable = _absolute_path(profile["zstd_executable"], "zstd executable")
     _regular_file(zstd_executable, "zstd executable", executable=True)
@@ -1177,12 +1205,7 @@ def validate_python_import_authority(
         raise BSimRuntimeError(
             "worker requires pinned Python with -I -S -B and the sealed pycache prefix"
         )
-    loaded = _loaded_shared_objects()
-    for role in ("libpython", "libsqlite3", "libcrypto"):
-        if Path(str(native_by_role[role]["path"])).resolve() not in loaded:
-            raise BSimRuntimeError(
-                f"current Python did not load the plan-pinned {role}"
-            )
+    _bootstrap_and_validate_loaded_python_runtime(native_by_role)
 
     return {
         "python": {

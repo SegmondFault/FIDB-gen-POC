@@ -6,7 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from fidb_poc import bsim_runtime
 from fidb_poc.bsim_capture_verify import (
     BSimCaptureVerificationError,
     _verify_v12_execution_manifest,
@@ -401,6 +403,102 @@ class BSimRuntimeTests(unittest.TestCase):
                 "argument",
             ],
         )
+
+    def test_fresh_isolated_python_bootstraps_exact_pinned_sqlite_mapping(
+        self,
+    ) -> None:
+        project = Path(__file__).resolve().parents[1]
+        script = f"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, {str(project / "src")!r})
+from fidb_poc import bsim_runtime
+
+native_by_role = {{
+    role: {{"path": path}}
+    for role, path in bsim_runtime.NATIVE_RUNTIME_LIBRARY_PATHS
+}}
+sqlite_path = Path(native_by_role["libsqlite3"]["path"]).resolve()
+if sqlite_path in bsim_runtime._loaded_shared_objects():
+    raise RuntimeError("fresh isolated Python unexpectedly preloaded libsqlite3")
+bsim_runtime._bootstrap_and_validate_loaded_python_runtime(native_by_role)
+loaded = bsim_runtime._loaded_shared_objects()
+missing = [
+    role
+    for role in ("libpython", "libsqlite3", "libcrypto")
+    if Path(native_by_role[role]["path"]).resolve() not in loaded
+]
+if missing:
+    raise RuntimeError(f"pinned mappings remain absent: {{missing}}")
+"""
+        result = subprocess.run(
+            [
+                str(project / ".venv/bin/python"),
+                "-I",
+                "-S",
+                "-B",
+                "-X",
+                "pycache_prefix=/proc/fidb-bsim-disabled-pycache",
+                "-c",
+                script,
+            ],
+            cwd=project,
+            env={
+                "HOME": "/nonexistent",
+                "LANG": "C",
+                "LC_ALL": "C",
+                "PATH": "/usr/bin:/bin",
+                "TZ": "UTC",
+            },
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_python_runtime_bootstrap_rejects_missing_pinned_mapping(self) -> None:
+        native_by_role = {
+            role: {"path": path}
+            for role, path in bsim_runtime.NATIVE_RUNTIME_LIBRARY_PATHS
+        }
+        loaded = {
+            Path(native_by_role[role]["path"]).resolve()
+            for role in ("libpython", "libcrypto")
+        }
+        with (
+            patch.object(bsim_runtime, "_loaded_shared_objects", return_value=loaded),
+            self.assertRaisesRegex(BSimRuntimeError, "plan-pinned libsqlite3"),
+        ):
+            bsim_runtime._bootstrap_and_validate_loaded_python_runtime(native_by_role)
+
+    def test_python_runtime_bootstrap_reports_import_error(self) -> None:
+        native_by_role = {
+            role: {"path": path}
+            for role, path in bsim_runtime.NATIVE_RUNTIME_LIBRARY_PATHS
+        }
+        original_import = __import__
+
+        def reject_sqlite(name: str, *args: object, **kwargs: object) -> object:
+            if name == "sqlite3":
+                raise ImportError("sqlite unavailable")
+            return original_import(name, *args, **kwargs)
+
+        with (
+            patch("builtins.__import__", side_effect=reject_sqlite),
+            patch.object(bsim_runtime, "_loaded_shared_objects") as loaded,
+            self.assertRaisesRegex(BSimRuntimeError, "could not bootstrap"),
+        ):
+            bsim_runtime._bootstrap_and_validate_loaded_python_runtime(native_by_role)
+        loaded.assert_not_called()
+
+    def test_loaded_shared_objects_reports_unreadable_process_map(self) -> None:
+        with (
+            patch.object(Path, "read_text", side_effect=OSError("denied")),
+            self.assertRaisesRegex(BSimRuntimeError, "shared objects are unreadable"),
+        ):
+            bsim_runtime._loaded_shared_objects()
 
     def test_forbidden_environment_snapshot_covers_python_and_loader_wildcards(
         self,

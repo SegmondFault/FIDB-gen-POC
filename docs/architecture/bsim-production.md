@@ -10,19 +10,19 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v14.intent.toml`.  After explicit human review it
+`bsim/backfill-c10-fresh-v15.intent.toml`.  After explicit human review it
 materializes a disarmed plan, the exact manifest, the disarmed queue, its
-immutable armed successor queue and the isolated typed-canary queue.  The v14
+immutable armed successor queue and the isolated typed-canary queue.  The v15
 plan binds the clean source commit that generated it, so every source and
 intent commit must precede closed-set generation and no generated member may
 be committed afterward.  Any later commit invalidates that authority and
-requires a new successor generation rather than an overwrite.  The v14
-namespace is deliberately separate: v1-v13 plans, queues, runtimes, receipts
+requires a new successor generation rather than an overwrite.  The v15
+namespace is deliberately separate: v1-v14 plans, queues, runtimes, receipts
 and qualification evidence remain historical and must never be overwritten or
-treated as v14 authority.  Its runtime root is
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v14`, its operator-report root
-is `var/fidb-bsim/scheduled-c10-20261015-v14`, and its typed service is
-`fidb-bsim-typed-canary-v14.service`.
+treated as v15 authority.  Its runtime root is
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15`, its operator-report root
+is `var/fidb-bsim/scheduled-c10-20261015-v15`, and its typed service is
+`fidb-bsim-typed-canary-v15.service`.
 
 V11 was materialized but never qualified or executed.  V12 added the sealed
 runtime and typed path, but its inherited catalogue-builder pin did not match
@@ -39,13 +39,29 @@ result; leave that audited pre-write boundary untouched and preserve the closed
 set, unit status and journal as historical failure evidence.  Do not retry,
 overwrite, clean up or repair v13 in place.
 
-V14 fixes only that serialization boundary: the shared parser normalizes a
+V14 fixed that serialization boundary: the shared parser normalizes a
 wholly absent optional `ExecStartPost` to empty, preserves repeated
 `ExecStartPre`, `ExecStart` and `ExecStartPost` records in order, and continues
 to reject missing required scalar properties, duplicate scalar properties and
-every non-empty post-start command.  This parser change alters pinned executor
-bytes, so v14 requires its own clean-commit materialization, typed canary and
-ten exact library qualifications.
+every non-empty post-start command.  Its typed unit then created the isolated
+scratch coordinator, admission, allocation and one SQLite job, but the fresh
+capture child failed before capture output creation: a truly fresh isolated
+process had not yet imported stdlib `sqlite3`, while runtime validation already
+required the exact pinned `libsqlite3` mapping.  The scratch ledger atomically
+retained one failed job and paused.  No typed result, production
+coordinator/root, qualification ledger/root or scheduled report was created.
+Preserve the complete v14 closed set, typed root, installed failed unit state
+and journal; do not reset, retry, overwrite, clean up or repair v14 in place.
+
+V15 bootstraps only the missing load step.  After both validators have verified
+the exact pinned native-library authority and sealed Python import-tree bytes,
+a shared helper explicitly imports stdlib `sqlite3`, reads `/proc/self/maps`
+and still requires the exact plan-pinned resolved paths for `libpython`,
+`libsqlite3` and `libcrypto`.  Import failure, unreadable or deleted maps, or a
+missing pinned mapping fails closed.  `libcrypto` is not newly bootstrapped; it
+remains loaded through the sealed runtime/hash path and is checked by the same
+map invariant.  These pinned-byte and namespace changes require a fresh v15
+clean-commit materialization, typed canary and ten exact qualifications.
 
 The v6 qualification is preserved as a failed historical generation: its
 fresh-object entrypoint stopped at an obsolete complete-only status check after
@@ -59,10 +75,10 @@ canonicalized to 35 exact executable-MD5 identities.  The v9 wrapper derived
 that canonical denominator from the separately verified Program mapping while
 retaining all 43 occurrence bindings, then qualified nine strata before an
 operator-requested pause during GMP H2 verification.  V10 subsequently passed
-all ten exact qualification strata without arming production.  The v14
+all ten exact qualification strata without arming production.  The v15
 successor keeps that scientific contract while pinning the corrected complete
 file-alias closure, guarded production, recovery and multi-worker-drain
-implementation.  No earlier receipt or runtime output is reused as v14
+implementation.  No earlier receipt or runtime output is reused as v15
 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's

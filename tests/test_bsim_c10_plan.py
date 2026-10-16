@@ -74,6 +74,21 @@ V13_TRACKED_AUTHORITY_SHA256 = {
     ),
 }
 
+V14_TRACKED_AUTHORITY_SHA256 = {
+    "bsim/backfill-c10-fresh-v14.intent.toml": (
+        "0413d4467f651fda40da9d1a0e838997cb578c5e2234fe01457b768fb30206f2"
+    ),
+    "operations/fidb-bsim-typed-canary-v14.service": (
+        "15b7ce2490bd2bcb1213e0bf640680031eae5b6be5758c5025b7ffb637837cbd"
+    ),
+    "scripts/supervise_bsim_c10_v14.py": (
+        "5141145fd9d1f6d5f2cb3bf8b74319974fc7664ebd4214f317a5085ea841f3fd"
+    ),
+    "scripts/bsim_c10_work_v14.py": (
+        "b2f791695e0713c8e8504813b06f98b81b45b1d777db4c96aa2442071c0c8d44"
+    ),
+}
+
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -249,7 +264,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v14.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v15.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -601,7 +616,7 @@ max_workers = 1
 require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
-systemd_unit = "fidb-bsim-typed-canary-v14.service"
+systemd_unit = "fidb-bsim-typed-canary-v15.service"
 
 """
         fresh_text = (
@@ -986,6 +1001,16 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
                     ).hexdigest(),
                 )
 
+    def test_v14_tracked_authority_is_preserved_byte_for_byte(self) -> None:
+        for relative, expected in V14_TRACKED_AUTHORITY_SHA256.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    expected,
+                    hashlib.sha256(
+                        (REPOSITORY_ROOT / relative).read_bytes()
+                    ).hexdigest(),
+                )
+
     def _reviewed_intent(self, directory: Path) -> Path:
         source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         document = tomllib.loads(source)
@@ -1008,7 +1033,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v14_intent_records_explicit_human_review_before_materialization(
+    def test_v15_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1019,7 +1044,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v14_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v15_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1036,7 +1061,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v14_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v15_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1044,9 +1069,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v14.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v15.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v14.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v15.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1159,7 +1184,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v14.py",
+            "scripts/supervise_bsim_c10_v15.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
