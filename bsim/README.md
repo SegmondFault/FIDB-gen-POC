@@ -4,7 +4,7 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v17.intent.toml`.  The prior `v1`-`v16` intents and generated
+`backfill-c10-fresh-v18.intent.toml`.  The prior `v1`-`v17` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  V12 was materialized but never
 initialized, qualified, armed or executed; its inherited catalogue-builder pin
@@ -57,15 +57,28 @@ the literal success/exited/0 gate.  V16 is terminal: preserve its complete
 result, runtime and journal evidence, and do not retry or initialize
 qualifications.
 
-The current v17 intent is immutable review input and never stores leases,
+V17's typed canary passed and its create-only `terminal-evidence.json` retained
+the literal `success`/`exited`/`0` tuple for invocation
+`c5b99f6875444a8e8902385b8bbe9b73`.  Its first OpenSSL qualification then
+failed before Ghidra started because the direct qualification wrapper did not
+provide the worker cgroup-evidence arguments required by the sealed capture
+path.  The qualification ledger atomically retained one failed job and paused;
+no qualification or production vector was published.  V17 is terminal:
+preserve its typed result, terminal receipt, qualification ledger, failed
+attempt log and capture-registry evidence, and do not retry, reset or repair it
+in place.
+
+The current v18 intent is immutable review input and never stores leases,
 attempts or completion state.  The supported materializer derives a
-digest-bound v17 plan, an exact 2,220-cell sealed-object manifest, a disarmed
+digest-bound v18 plan, an exact 2,220-cell sealed-object manifest, a disarmed
 ten-library FID coordinator queue, its immutable armed successor queue, and its
-isolated one-cell typed-canary queue at new v17 paths.  Its reviewed unit runs
-the plan-pinned create-only terminal recorder from `ExecStopPost`; the resulting
-`terminal-evidence.json` binds the exact application result, recorder, installed
-unit, invocation ID and literal systemd `SERVICE_RESULT`/`EXIT_CODE`/`EXIT_STATUS`
-tuple before the unit can be garbage-collected.
+isolated one-cell typed-canary queue at new v18 paths.  In addition to the typed
+unit's durable terminal receipt, the plan pins a separate reviewed qualification
+unit and create-only `ExecStopPost` recorder.  One fixed qualification-worker
+runtime-evidence document proves the service boundary; all ten capture results
+and `qualification-terminal-evidence.json` must bind that same exact systemd
+invocation, reviewed unit bytes, limits and literal
+`success`/`exited`/`0` tuple before prearm.
 It refuses the candidate state and accepts only the explicit
 `user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
@@ -84,7 +97,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v17 qualification or authorize execution.
+substitute for the exact v18 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -120,11 +133,15 @@ to the exact plan-pinned four native libraries, three host tools and installed
 byte-identical unit fragment that the verifier must reopen; file identity,
 digest and authoritative runtime/unit comparisons remain mandatory.  Its
 application passed, but the absent durable kernel exit tuple made the terminal
-gate unprovable.  V17 retains the verifier repair and adds the create-only
-`ExecStopPost` receipt boundary.  Its new namespace requires its own typed
-canary and ten exact library qualifications.  A vectorless primary function
-descriptor is an explicit
-function omission, not a vector.  Admission permits at most one such omission
+gate unprovable.  V17 retained the verifier repair and added the create-only
+typed `ExecStopPost` receipt boundary.  Its typed canary passed, but the direct
+qualification wrapper omitted required worker cgroup evidence and the first
+OpenSSL job failed before Ghidra.  V18 preserves the v17 boundary and adds a
+plan-pinned qualification service, one shared invocation-bound systemd runtime
+receipt and a durable qualification `ExecStopPost` receipt.  Its new namespace
+requires its own typed canary and ten exact library qualifications.  A
+vectorless primary function descriptor is an explicit function omission, not a
+vector.  Admission permits at most one such omission
 per asset and at most 100 parts per million of statically eligible functions,
 requires zero unexplained errors and zero vector-hash conflicts, and requires
 scratch-H2 dump/restore to preserve the exact omission identity.  The known
@@ -133,7 +150,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v17.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v18.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -171,5 +188,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v17 command path does not arm the
+production block is admitted.  Enabling the v18 command path does not arm the
 generated queue or admit a library by itself.

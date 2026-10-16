@@ -262,6 +262,7 @@ def _add_worker_fragment_authority(
     project_root: Path,
     capture: Mapping[str, Any],
     plan: Mapping[str, Any],
+    expected_sandbox_schema: str | None = None,
 ) -> None:
     environment = capture.get("execution_environment")
     if not isinstance(environment, Mapping):
@@ -277,27 +278,42 @@ def _add_worker_fragment_authority(
         return
     service_keys = {
         "fidb-bsim-typed-canary-systemd-sandbox/v1": (
+            "execution",
             "typed_canary_service_template",
             "typed_canary_service_template_sha256",
         ),
         "fidb-bsim-production-systemd-sandbox/v1": (
+            "execution",
             "worker_service_template",
             "worker_service_template_sha256",
         ),
+        "fidb-bsim-qualification-systemd-sandbox/v1": (
+            "qualification_execution",
+            "qualification_service_template",
+            "qualification_service_template_sha256",
+        ),
     }
-    selected = service_keys.get(sandbox.get("schema_version"))
+    sandbox_schema = sandbox.get("schema_version")
+    if (
+        expected_sandbox_schema is not None
+        and sandbox_schema != expected_sandbox_schema
+    ):
+        raise BSimCaptureVerificationError(
+            "capture worker sandbox class differs from its output class"
+        )
+    selected = service_keys.get(sandbox_schema)
     if selected is None:
         return
 
-    execution = _mapping(plan.get("execution"), "capture plan execution")
-    path_key, digest_key = selected
-    service_spelling = execution.get(path_key)
+    section_name, path_key, digest_key = selected
+    authority = _mapping(plan.get(section_name), f"capture plan {section_name}")
+    service_spelling = authority.get(path_key)
     service_relative = _safe_relative_path(service_spelling, f"capture plan {path_key}")
     service_path = _regular_beneath(
         project_root, service_relative, f"capture plan {path_key}"
     )
     service_sha256 = _lower_hex(
-        execution.get(digest_key), 64, f"capture plan {path_key} SHA-256"
+        authority.get(digest_key), 64, f"capture plan {path_key} SHA-256"
     )
     service_bytes = service_path.stat().st_size
     reviewed = _mapping(
@@ -341,11 +357,66 @@ def _add_worker_fragment_authority(
     )
 
 
+def _expected_worker_sandbox_schema(
+    *,
+    project_root: Path,
+    output: Path | None,
+    plan: Mapping[str, Any],
+) -> str | None:
+    """Derive worker class from the plan-owned output root, not the receipt."""
+
+    if output is None:
+        return None
+    outputs = plan.get("outputs")
+    if not isinstance(outputs, Mapping):
+        return None
+    roots: list[tuple[Path, str]] = []
+    for key, schema in (
+        (
+            "typed_canary_root",
+            "fidb-bsim-typed-canary-systemd-sandbox/v1",
+        ),
+        (
+            "production_root",
+            "fidb-bsim-production-systemd-sandbox/v1",
+        ),
+    ):
+        spelling = outputs.get(key)
+        if isinstance(spelling, str) and spelling:
+            roots.append(
+                (_inside(project_root, spelling, f"plan outputs.{key}"), schema)
+            )
+    canary_spelling = outputs.get("canary_root")
+    if isinstance(canary_spelling, str) and canary_spelling:
+        qualification = plan.get("qualification_execution")
+        canary_schema = (
+            "fidb-bsim-qualification-systemd-sandbox/v1"
+            if isinstance(qualification, Mapping)
+            and isinstance(qualification.get("qualification_service_template"), str)
+            else "fidb-bsim-production-systemd-sandbox/v1"
+        )
+        roots.append(
+            (
+                _inside(project_root, canary_spelling, "plan outputs.canary_root"),
+                canary_schema,
+            )
+        )
+    matches = [
+        (root, schema)
+        for root, schema in roots
+        if output == root or output.is_relative_to(root)
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda item: len(item[0].parts))[1]
+
+
 def _allowed_external_paths(
     plan: Mapping[str, Any],
     *,
     project_root: Path | None = None,
     capture: Mapping[str, Any] | None = None,
+    output: Path | None = None,
 ) -> dict[Path, str]:
     profile = _mapping(plan.get("profile"), "capture plan profile")
     result: dict[Path, str] = {}
@@ -437,6 +508,11 @@ def _allowed_external_paths(
             project_root=project_root,
             capture=capture,
             plan=plan,
+            expected_sandbox_schema=_expected_worker_sandbox_schema(
+                project_root=project_root,
+                output=output,
+                plan=plan,
+            ),
         )
     return result
 
@@ -529,9 +605,11 @@ def _verify_all_file_identities(
     capture: Mapping[str, Any],
     provenance: Mapping[str, Any],
     plan: Mapping[str, Any],
+    *,
+    output: Path | None = None,
 ) -> int:
     allowed_external = _allowed_external_paths(
-        plan, project_root=project_root, capture=capture
+        plan, project_root=project_root, capture=capture, output=output
     )
     observed: dict[Path, tuple[str, int]] = {}
     count = 0
@@ -649,7 +727,7 @@ def _verify_provenance_receipt(
                 f"capture provenance omits required binding: {receipt_key}"
             )
     identity_count = _verify_all_file_identities(
-        project_root, capture, provenance, plan
+        project_root, capture, provenance, plan, output=output
     )
     return provenance, receipt_path, identity_count
 

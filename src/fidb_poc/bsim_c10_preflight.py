@@ -59,6 +59,14 @@ MAX_VALIDITY_SECONDS = 300
 TYPED_CANARY_TERMINAL_SCHEMA = "fidb-bsim-typed-canary-terminal-evidence/v1"
 TYPED_CANARY_TERMINAL_DOMAIN = "fidb-bsim-typed-canary-terminal-evidence-v1"
 TYPED_CANARY_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
+QUALIFICATION_TERMINAL_SCHEMA = "fidb-bsim-qualification-terminal-evidence/v1"
+QUALIFICATION_TERMINAL_DOMAIN = "fidb-bsim-qualification-terminal-evidence-v1"
+QUALIFICATION_RUNTIME_DOMAIN = "fidb-bsim-qualification-runtime-evidence-v1"
+QUALIFICATION_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
+QUALIFICATION_SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
+QUALIFICATION_MOUNT_SCHEMA = "fidb-bsim-qualification-mount-sandbox/v1"
+QUALIFICATION_UNIT = "fidb-bsim-qualification-v18.service"
+QUALIFICATION_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
 REQUIRED_PREFLIGHT_GATES = frozenset(
     {
         "generated-plan-recompute",
@@ -69,6 +77,7 @@ REQUIRED_PREFLIGHT_GATES = frozenset(
         "source-cache-10-of-10",
         "typed-coordinator-canary-pass",
         "c10-ledger-post-canary-state",
+        "qualification-systemd-terminal-pass",
         "historical-c53-ledger-idle",
         "main-fid-queue-idle",
         "live-hardware-and-first-production-chunk",
@@ -87,6 +96,7 @@ REQUIRED_PREFLIGHT_BINDINGS = frozenset(
         "source_cache",
         "typed_canary",
         "c10_ledger",
+        "qualification_terminal",
         "historical_c53_ledger",
         "fid_queue",
         "worker_resolution",
@@ -157,13 +167,23 @@ def _load_toml(path: Path, label: str) -> dict[str, Any]:
     return dict(_mapping(value, label))
 
 
+def _reject_symlink_components(path: Path, label: str) -> None:
+    if not path.is_absolute():
+        raise C10PreflightError(f"{label} must be an absolute path")
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current /= part
+        if current.is_symlink():
+            raise C10PreflightError(f"{label} traverses a symlink: {current}")
+
+
 def _inside(project_root: Path, value: Path | str, label: str) -> Path:
     candidate = Path(value)
-    resolved = (
-        candidate.expanduser().resolve()
-        if candidate.is_absolute()
-        else (project_root / candidate).resolve()
+    lexical = (
+        candidate.expanduser() if candidate.is_absolute() else project_root / candidate
     )
+    _reject_symlink_components(lexical, label)
+    resolved = lexical.resolve()
     try:
         resolved.relative_to(project_root)
     except ValueError as error:
@@ -196,6 +216,7 @@ def _file_reference(path: Path, project_root: Path) -> dict[str, Any]:
 
 
 def _regular_file(path: Path, label: str) -> None:
+    _reject_symlink_components(path, label)
     if not path.is_file() or path.is_symlink():
         raise C10PreflightError(f"{label} is unavailable or unsafe: {path}")
 
@@ -602,7 +623,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v17.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v18.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1179,6 +1200,813 @@ def verify_c10_ledger(
     }
 
 
+def _qualification_supervisor_command(
+    project_root: Path, plan_path: Path, manifest_path: Path
+) -> list[str]:
+    return [
+        str(project_root / ".venv/bin/python"),
+        "-I",
+        "-S",
+        "-B",
+        "-X",
+        f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
+        str(project_root / "scripts/supervise_bsim_c10_v18.py"),
+        "--project-root",
+        str(project_root),
+        "--plan",
+        str(plan_path),
+        "--manifest",
+        str(manifest_path),
+        "canaries",
+        "--execute",
+    ]
+
+
+def _qualification_terminal_recorder_command(
+    project_root: Path,
+    plan_path: Path,
+    manifest_path: Path,
+    runtime_root: Path,
+    report_root: Path,
+    installed_fragment: Path,
+) -> list[str]:
+    return [
+        str(project_root / ".venv/bin/python"),
+        "-I",
+        "-S",
+        "-B",
+        "-X",
+        f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
+        str(project_root / "scripts/record_bsim_qualification_terminal.py"),
+        "--project-root",
+        str(project_root),
+        "--plan",
+        str(plan_path),
+        "--manifest",
+        str(manifest_path),
+        "--progress-root",
+        str(report_root / "supervisor-progress"),
+        "--runtime-evidence",
+        str(runtime_root / "qualification-worker-runtime/runtime-evidence.json"),
+        "--output",
+        str(runtime_root / "qualification-terminal-evidence.json"),
+        "--unit",
+        QUALIFICATION_UNIT,
+        "--unit-fragment",
+        str(installed_fragment),
+    ]
+
+
+def _recorded_systemd_commands(value: object, label: str) -> list[str]:
+    if not isinstance(value, str):
+        raise C10PreflightError(f"{label} is not a systemd command property")
+    return [part.split(" ;", 1)[0] for part in value.split("argv[]=")[1:]]
+
+
+def _validate_qualification_mount_sandbox(
+    *,
+    project_root: Path,
+    runtime_root: Path,
+    report_root: Path,
+    manifest_path: Path,
+    typed_canary_root: Path,
+    namespace: Mapping[str, Any],
+) -> None:
+    targets = _mapping(namespace.get("targets"), "qualification mount-sandbox targets")
+    expected_targets = {
+        "runtime_root": runtime_root.resolve(),
+        "report_root": report_root.resolve(),
+        "materialized_manifest": manifest_path.resolve(),
+        "typed_canary_root": typed_canary_root.resolve(),
+        "project_root": project_root.resolve(),
+        "home": Path("/home/grayadmin"),
+        "tmp": Path("/tmp"),
+        "var_tmp": Path("/var/tmp"),
+        "dev_shm": Path("/dev/shm"),
+        "cgroup": Path("/sys/fs/cgroup"),
+    }
+    if (
+        set(namespace)
+        != {
+            "schema_version",
+            "status",
+            "targets",
+            "only_qualification_roots_writable_below_project",
+        }
+        or namespace.get("schema_version") != QUALIFICATION_MOUNT_SCHEMA
+        or namespace.get("status") != "pass"
+        or namespace.get("only_qualification_roots_writable_below_project") is not True
+        or set(targets) != set(expected_targets)
+    ):
+        raise C10PreflightError("qualification mount-sandbox evidence is invalid")
+    writable_names = {"runtime_root", "report_root"}
+    protected_names = {"materialized_manifest", "typed_canary_root"}
+    for name, expected_path in expected_targets.items():
+        target = _mapping(targets.get(name), f"qualification {name} mount")
+        raw_options = target.get("options")
+        options = set(raw_options) if isinstance(raw_options, list) else set()
+        observed_writable = "rw" in options and "ro" not in options
+        if (
+            set(target)
+            != {
+                "path",
+                "mount_id",
+                "mount_point",
+                "options",
+                "filesystem",
+                "source",
+                "writable",
+            }
+            or target.get("path") != str(expected_path)
+            or not isinstance(target.get("mount_id"), str)
+            or not target.get("mount_id")
+            or not isinstance(target.get("mount_point"), str)
+            or not str(target.get("mount_point")).startswith("/")
+            or not isinstance(raw_options, list)
+            or not raw_options
+            or not all(isinstance(option, str) and option for option in raw_options)
+            or not isinstance(target.get("filesystem"), str)
+            or not target.get("filesystem")
+            or not isinstance(target.get("source"), str)
+            or not target.get("source")
+            or target.get("writable") is not (name in writable_names)
+            or observed_writable is not (name in writable_names)
+            or (
+                name in writable_names | protected_names
+                and target.get("mount_point") != str(expected_path)
+            )
+        ):
+            raise C10PreflightError(
+                f"qualification {name} mount differs from the sealed sandbox"
+            )
+
+
+def _validate_qualification_runtime_evidence(
+    *,
+    project_root: Path,
+    plan_path: Path,
+    manifest_path: Path,
+    plan: Mapping[str, Any],
+    runtime_root: Path,
+    report_root: Path,
+    runtime_path: Path,
+    invocation_id: str,
+    reviewed_fragment: Path,
+    installed_fragment: Path,
+) -> dict[str, Any]:
+    _regular_file(runtime_path, "qualification runtime evidence")
+    runtime = _load_json(runtime_path, "qualification runtime evidence")
+    fields = {
+        "schema_version",
+        "status",
+        "worker_id",
+        "worker_ordinal",
+        "unit",
+        "cgroup_path",
+        "invocation_id",
+        "limits",
+        "sandbox",
+        "evidence_id",
+    }
+    core = {key: value for key, value in runtime.items() if key != "evidence_id"}
+    cgroup_path = runtime.get("cgroup_path")
+    if (
+        set(runtime) != fields
+        or runtime.get("schema_version") != QUALIFICATION_RUNTIME_SCHEMA
+        or runtime.get("status") != "pass"
+        or runtime.get("worker_id") != "qualification-v18"
+        or runtime.get("worker_ordinal") != 1
+        or runtime.get("unit") != QUALIFICATION_UNIT
+        or runtime.get("invocation_id") != invocation_id
+        or not isinstance(cgroup_path, str)
+        or not cgroup_path.startswith("/")
+        or ".." in Path(cgroup_path).parts
+        or Path(cgroup_path).name != QUALIFICATION_UNIT
+        or runtime.get("evidence_id")
+        != canonical_sha256({"domain": QUALIFICATION_RUNTIME_DOMAIN, "evidence": core})
+    ):
+        raise C10PreflightError(
+            "qualification runtime evidence is not the exact v18 service receipt"
+        )
+
+    limits = _mapping(runtime.get("limits"), "qualification cgroup limits")
+    if set(limits) != {
+        "cpu_max",
+        "cpu_quota_ratio",
+        "memory_high",
+        "memory_max",
+        "pids_max",
+    }:
+        raise C10PreflightError("qualification cgroup limit field set is not exact")
+    cpu_max = limits.get("cpu_max")
+    try:
+        cpu_parts = str(cpu_max).split()
+        if len(cpu_parts) != 2 or "max" in cpu_parts:
+            raise ValueError
+        quota, period = (int(value) for value in cpu_parts)
+    except (TypeError, ValueError) as error:
+        raise C10PreflightError("qualification CPU limit is malformed") from error
+    numeric_limits = (
+        limits.get("cpu_quota_ratio"),
+        limits.get("memory_high"),
+        limits.get("memory_max"),
+        limits.get("pids_max"),
+    )
+    if (
+        any(
+            isinstance(value, bool) or not isinstance(value, int)
+            for value in numeric_limits
+        )
+        or period < 1
+        or quota != period * 4
+        or limits.get("cpu_quota_ratio") != 4
+        or limits.get("memory_high") != 6 * 1024**3
+        or limits.get("memory_max") != 8 * 1024**3
+        or limits.get("pids_max") != 2048
+    ):
+        raise C10PreflightError("qualification cgroup limits are not 4CPU/6G/8G/2048")
+
+    sandbox = _mapping(runtime.get("sandbox"), "qualification systemd sandbox")
+    sandbox_fields = {
+        "schema_version",
+        "status",
+        "unit",
+        "invocation_id",
+        "fragment",
+        "reviewed_fragment",
+        "properties",
+        "process_argv",
+        "plan",
+        "manifest",
+        "mount_namespace",
+    }
+    expected_plan = _file_reference(plan_path, project_root)
+    expected_manifest = _file_reference(manifest_path, project_root)
+    expected_reviewed = _file_reference(reviewed_fragment, project_root)
+    expected_installed = _file_reference(installed_fragment, project_root)
+    if (
+        set(sandbox) != sandbox_fields
+        or sandbox.get("schema_version") != QUALIFICATION_SANDBOX_SCHEMA
+        or sandbox.get("status") != "pass"
+        or sandbox.get("unit") != QUALIFICATION_UNIT
+        or sandbox.get("invocation_id") != invocation_id
+        or sandbox.get("fragment") != expected_installed
+        or sandbox.get("reviewed_fragment") != expected_reviewed
+        or sandbox.get("plan") != expected_plan
+        or sandbox.get("manifest") != expected_manifest
+        or sandbox.get("process_argv")
+        != _qualification_supervisor_command(project_root, plan_path, manifest_path)
+    ):
+        raise C10PreflightError(
+            "qualification runtime sandbox differs from the reviewed service"
+        )
+
+    properties = _mapping(
+        sandbox.get("properties"), "qualification effective systemd properties"
+    )
+    property_fields = {
+        "FragmentPath",
+        "DropInPaths",
+        "ExecStartPre",
+        "ExecStart",
+        "ExecStartPost",
+        "ExecStopPost",
+        "Environment",
+        "UnsetEnvironment",
+        "ControlGroup",
+        "MainPID",
+        "InvocationID",
+        "ActiveState",
+        "SubState",
+        "ProtectSystem",
+        "ProtectHome",
+        "ReadWritePaths",
+        "ReadOnlyPaths",
+        "PrivateTmp",
+        "PrivateDevices",
+        "PrivateUsers",
+        "ProtectKernelTunables",
+        "NoNewPrivileges",
+        "SystemCallFilter",
+        "RestrictNamespaces",
+        "LimitCORE",
+    }
+    expected_properties = {
+        "FragmentPath": str(installed_fragment),
+        "DropInPaths": "",
+        "ControlGroup": cgroup_path,
+        "InvocationID": invocation_id,
+        "ActiveState": "active",
+        "SubState": "running",
+        "ProtectSystem": "strict",
+        "ProtectHome": "read-only",
+        "ReadWritePaths": f"{runtime_root} {report_root}",
+        "ReadOnlyPaths": (
+            f"{manifest_path} {runtime_root / 'typed-canary'} "
+            "/tmp /var/tmp /dev/shm /sys/fs/cgroup"
+        ),
+        "PrivateTmp": "no",
+        "PrivateDevices": "yes",
+        "PrivateUsers": "yes",
+        "ProtectKernelTunables": "yes",
+        "NoNewPrivileges": "yes",
+        "RestrictNamespaces": "yes",
+        "LimitCORE": "0",
+    }
+    if set(properties) != property_fields or any(
+        properties.get(key) != value for key, value in expected_properties.items()
+    ):
+        raise C10PreflightError(
+            "qualification effective systemd properties differ from authority"
+        )
+    try:
+        main_pid = int(str(properties.get("MainPID")))
+        environment = dict(
+            entry.split("=", 1)
+            for entry in shlex.split(str(properties.get("Environment")))
+        )
+        unset_environment = set(shlex.split(str(properties.get("UnsetEnvironment"))))
+    except (TypeError, ValueError) as error:
+        raise C10PreflightError(
+            "qualification effective systemd environment is malformed"
+        ) from error
+    private_root = runtime_root / ".qualification-runtime"
+    if (
+        main_pid < 1
+        or environment
+        != {
+            "PATH": "/usr/bin:/bin",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TZ": "UTC",
+            "TMPDIR": str(private_root / "tmp"),
+            "TMP": str(private_root / "tmp"),
+            "TEMP": str(private_root / "tmp"),
+            "HOME": str(private_root / "home"),
+        }
+        or unset_environment != set(OUTER_UNSET_ENVIRONMENT)
+    ):
+        raise C10PreflightError(
+            "qualification effective systemd environment differs from authority"
+        )
+    expected_pre = [
+        f"/usr/bin/install -d -m 0700 {private_root / 'tmp'}",
+        f"/usr/bin/install -d -m 0700 {private_root / 'home'}",
+        (
+            "/usr/bin/install -d -m 0700 "
+            f"{runtime_root / 'qualification-worker-runtime'}"
+        ),
+    ]
+    expected_start = " ".join(
+        _qualification_supervisor_command(project_root, plan_path, manifest_path)
+    )
+    expected_stop = " ".join(
+        _qualification_terminal_recorder_command(
+            project_root,
+            plan_path,
+            manifest_path,
+            runtime_root,
+            report_root,
+            installed_fragment,
+        )
+    )
+    if (
+        _recorded_systemd_commands(
+            properties.get("ExecStartPre"), "qualification ExecStartPre"
+        )
+        != expected_pre
+        or _recorded_systemd_commands(
+            properties.get("ExecStart"), "qualification ExecStart"
+        )
+        != [expected_start]
+        or _recorded_systemd_commands(
+            properties.get("ExecStartPost"), "qualification ExecStartPost"
+        )
+        != []
+        or _recorded_systemd_commands(
+            properties.get("ExecStopPost"), "qualification ExecStopPost"
+        )
+        != [expected_stop]
+        or not isinstance(properties.get("SystemCallFilter"), str)
+        or "mount" not in properties["SystemCallFilter"]
+    ):
+        raise C10PreflightError(
+            "qualification effective systemd command boundary differs"
+        )
+    namespace = _mapping(sandbox.get("mount_namespace"), "qualification mount sandbox")
+    _validate_qualification_mount_sandbox(
+        project_root=project_root,
+        runtime_root=runtime_root,
+        report_root=report_root,
+        manifest_path=manifest_path,
+        typed_canary_root=runtime_root / "typed-canary",
+        namespace=namespace,
+    )
+    return runtime
+
+
+def verify_qualification_terminal_evidence(
+    project_root: Path,
+    plan: Mapping[str, Any],
+    manifest: Mapping[str, Any],
+    plan_path: Path,
+    manifest_path: Path,
+    c10_binding: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Revalidate the one durable v18 qualification service invocation."""
+
+    qualification = _mapping(
+        plan.get("qualification_execution"), "plan qualification_execution"
+    )
+    if qualification.get("qualification_systemd_unit") != QUALIFICATION_UNIT:
+        raise C10PreflightError("qualification systemd unit differs from v18")
+    outputs = _mapping(plan.get("outputs"), "plan outputs")
+    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18"
+    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261015-v18"
+    if (
+        outputs.get("runtime_root") != expected_runtime_relative
+        or outputs.get("report_root") != expected_report_relative
+        or outputs.get("qualification_root")
+        != f"{expected_runtime_relative}/qualifications"
+        or outputs.get("canary_root") != f"{expected_runtime_relative}/canaries"
+    ):
+        raise C10PreflightError(
+            "qualification output paths differ from the fixed v18 authority"
+        )
+    runtime_root = _runtime_path(
+        project_root, outputs.get("runtime_root"), "qualification runtime root"
+    )
+    report_root = _runtime_path(
+        project_root, outputs.get("report_root"), "qualification report root"
+    )
+    qualification_root = _runtime_path(
+        project_root,
+        outputs.get("qualification_root"),
+        "qualification receipt root",
+    )
+    canary_root = _runtime_path(
+        project_root, outputs.get("canary_root"), "qualification canary root"
+    )
+    typed_canary_root = runtime_root / "typed-canary"
+    _reject_symlink_components(
+        typed_canary_root, "qualification typed-canary evidence root"
+    )
+    if not typed_canary_root.is_dir():
+        raise C10PreflightError(
+            "qualification typed-canary evidence root is unavailable"
+        )
+    terminal_path = runtime_root / "qualification-terminal-evidence.json"
+    runtime_path = runtime_root / "qualification-worker-runtime/runtime-evidence.json"
+    recorder = _inside(
+        project_root,
+        str(qualification.get("qualification_terminal_recorder")),
+        "qualification terminal recorder",
+    )
+    service = _inside(
+        project_root,
+        str(qualification.get("qualification_service_template")),
+        "qualification service authority",
+    )
+    expected_recorder = (
+        project_root / "scripts/record_bsim_qualification_terminal.py"
+    ).resolve()
+    expected_service = (
+        project_root / "operations/fidb-bsim-qualification-v18.service"
+    ).resolve()
+    recorder_digest = _digest(
+        qualification.get("qualification_terminal_recorder_sha256"),
+        "qualification terminal recorder digest",
+    )
+    service_digest = _digest(
+        qualification.get("qualification_service_template_sha256"),
+        "qualification service authority digest",
+    )
+    installed_fragment = QUALIFICATION_UNIT_ROOT / QUALIFICATION_UNIT
+    for path, label in (
+        (terminal_path, "qualification terminal evidence"),
+        (recorder, "qualification terminal recorder"),
+        (service, "qualification service authority"),
+        (installed_fragment, "qualification installed unit fragment"),
+    ):
+        _regular_file(path, label)
+    if (
+        recorder != expected_recorder
+        or service != expected_service
+        or sha256_file(recorder) != recorder_digest
+        or sha256_file(service) != service_digest
+        or sha256_file(installed_fragment) != service_digest
+        or service.read_bytes() != installed_fragment.read_bytes()
+    ):
+        raise C10PreflightError(
+            "qualification recorder or installed service differs from authority"
+        )
+
+    terminal = _load_json(terminal_path, "qualification terminal evidence")
+    terminal_fields = {
+        "schema_version",
+        "status",
+        "recorded_at",
+        "systemd_unit",
+        "invocation_id",
+        "service_result",
+        "exit_code",
+        "exit_status",
+        "plan",
+        "manifest",
+        "qualification_runtime_evidence",
+        "canaries_complete_progress",
+        "recorder",
+        "reviewed_unit_fragment",
+        "unit_fragment",
+        "failures",
+        "evidence_id",
+    }
+    terminal_core = {
+        key: value for key, value in terminal.items() if key != "evidence_id"
+    }
+    invocation_id = terminal.get("invocation_id")
+    if (
+        set(terminal) != terminal_fields
+        or terminal.get("schema_version") != QUALIFICATION_TERMINAL_SCHEMA
+        or terminal.get("status") != "pass"
+        or terminal.get("systemd_unit") != QUALIFICATION_UNIT
+        or terminal.get("service_result") != "success"
+        or terminal.get("exit_code") != "exited"
+        or terminal.get("exit_status") != "0"
+        or terminal.get("failures") != []
+        or not isinstance(invocation_id, str)
+        or _INVOCATION_ID.fullmatch(invocation_id) is None
+        or terminal.get("evidence_id")
+        != canonical_sha256(
+            {"domain": QUALIFICATION_TERMINAL_DOMAIN, "evidence": terminal_core}
+        )
+    ):
+        raise C10PreflightError(
+            "qualification terminal evidence is not an exact exited/0 pass"
+        )
+    try:
+        recorded_at = datetime.fromisoformat(str(terminal.get("recorded_at")))
+    except ValueError as error:
+        raise C10PreflightError(
+            "qualification terminal evidence has an invalid timestamp"
+        ) from error
+    if recorded_at.tzinfo is None or recorded_at.utcoffset() is None:
+        raise C10PreflightError(
+            "qualification terminal evidence timestamp lacks a timezone"
+        )
+    expected_plan = _file_reference(plan_path, project_root)
+    expected_manifest = _file_reference(manifest_path, project_root)
+    expected_recorder_reference = _file_reference(recorder, project_root)
+    expected_service_reference = _file_reference(service, project_root)
+    expected_installed_reference = _file_reference(installed_fragment, project_root)
+    if (
+        terminal.get("plan") != expected_plan
+        or terminal.get("manifest") != expected_manifest
+        or terminal.get("recorder") != expected_recorder_reference
+        or terminal.get("reviewed_unit_fragment") != expected_service_reference
+        or terminal.get("unit_fragment") != expected_installed_reference
+    ):
+        raise C10PreflightError(
+            "qualification terminal evidence binds different authority bytes"
+        )
+
+    runtime = _validate_qualification_runtime_evidence(
+        project_root=project_root,
+        plan_path=plan_path,
+        manifest_path=manifest_path,
+        plan=plan,
+        runtime_root=runtime_root,
+        report_root=report_root,
+        runtime_path=runtime_path,
+        invocation_id=invocation_id,
+        reviewed_fragment=service,
+        installed_fragment=installed_fragment,
+    )
+    runtime_reference = _file_reference(runtime_path, project_root)
+    if terminal.get("qualification_runtime_evidence") != runtime_reference:
+        raise C10PreflightError(
+            "qualification terminal evidence binds a different runtime receipt"
+        )
+
+    progress_root = report_root / "supervisor-progress"
+    if not progress_root.is_dir() or progress_root.is_symlink():
+        raise C10PreflightError("qualification supervisor progress is unavailable")
+    progress_candidates = sorted(progress_root.glob("*-canaries-complete.json"))
+    if len(progress_candidates) != 1:
+        raise C10PreflightError(
+            "qualification requires exactly one canaries-complete progress receipt"
+        )
+    progress_path = progress_candidates[0]
+    _regular_file(progress_path, "qualification canaries-complete progress")
+    progress = _load_json(progress_path, "qualification canaries-complete progress")
+    if terminal.get("canaries_complete_progress") != _file_reference(
+        progress_path, project_root
+    ):
+        raise C10PreflightError(
+            "qualification terminal binds different completion progress"
+        )
+    plan_binding = {key: expected_plan[key] for key in ("path", "sha256")}
+    manifest_binding = {key: expected_manifest[key] for key in ("path", "sha256")}
+    ledger_status = _mapping(
+        progress.get("ledger_status"), "qualification progress ledger status"
+    )
+    snapshot = _mapping(
+        ledger_status.get("snapshot"), "qualification progress ledger snapshot"
+    )
+    progress_campaign = _mapping(
+        snapshot.get("campaign"), "qualification progress campaign"
+    )
+    progress_chunks = _mapping(
+        snapshot.get("chunks"), "qualification progress chunk counts"
+    )
+    progress_jobs = _mapping(snapshot.get("jobs"), "qualification progress job counts")
+    progress_next = _mapping(
+        snapshot.get("next_chunk"), "qualification progress next chunk"
+    )
+    current_qualifications = _list(
+        c10_binding.get("qualifications"), "current qualification references"
+    )
+    progress_qualifications = _list(
+        snapshot.get("qualifications"), "qualification progress qualifications"
+    )
+    current_rows = [
+        (
+            row.get("library_id"),
+            row.get("workload_stratum_id"),
+            row.get("sha256"),
+        )
+        for row in current_qualifications
+        if isinstance(row, Mapping)
+    ]
+    progress_rows = [
+        (
+            row.get("library_id"),
+            row.get("workload_stratum_id"),
+            row.get("receipt_sha256"),
+        )
+        for row in progress_qualifications
+        if isinstance(row, Mapping) and row.get("state") == "qualified"
+    ]
+    manifest_counts = _mapping(manifest.get("counts"), "manifest counts")
+    expected_ledger_binding = {key: c10_binding.get(key) for key in ("path", "sha256")}
+    if (
+        progress.get("schema_version") != "fidb-bsim-c10-supervisor-progress/v1"
+        or progress.get("event") != "canaries-complete"
+        or progress.get("campaign_id") != plan.get("id")
+        or progress.get("campaign_state") != "disarmed"
+        or progress.get("plan") != plan_binding
+        or progress.get("manifest") != manifest_binding
+        or progress.get("ledger") != expected_ledger_binding
+        or ledger_status.get("schema_version") != "fidb-bsim-c10-work-ledger-status/v2"
+        or ledger_status.get("canonical_sha256") != canonical_sha256(snapshot)
+        or ledger_status.get("canonical_sha256") != c10_binding.get("status_sha256")
+        or progress_campaign.get("campaign_id") != plan.get("id")
+        or progress_campaign.get("state") != "disarmed"
+        or progress_campaign.get("plan_sha256") != expected_plan["sha256"]
+        or progress_campaign.get("manifest_sha256") != expected_manifest["sha256"]
+        or progress_chunks
+        != {
+            "complete": EXPECTED_CANARIES,
+            "planned": manifest_counts.get("production_chunks"),
+        }
+        or progress_jobs
+        != {
+            "complete": EXPECTED_CANARIES,
+            "planned": EXPECTED_CELLS - EXPECTED_CANARIES,
+        }
+        or progress_next != c10_binding.get("next_chunk")
+        or snapshot.get("running_chunks") != []
+        or len(current_rows) != EXPECTED_LIBRARIES
+        or len(progress_qualifications) != EXPECTED_LIBRARIES
+        or progress_rows != current_rows
+    ):
+        raise C10PreflightError(
+            "qualification completion progress is not the exact post-canary state"
+        )
+    try:
+        progress_created_at = datetime.fromisoformat(str(progress.get("created_at")))
+    except ValueError as error:
+        raise C10PreflightError(
+            "qualification completion progress has an invalid timestamp"
+        ) from error
+    if (
+        progress_created_at.tzinfo is None
+        or progress_created_at.utcoffset() is None
+        or recorded_at < progress_created_at
+    ):
+        raise C10PreflightError("qualification terminal predates canary completion")
+
+    expected_runtime_wrapper = {
+        "file": {
+            "path": str(runtime_path.resolve()),
+            "bytes": runtime_path.stat().st_size,
+            "sha256": sha256_file(runtime_path),
+        },
+        "document": runtime,
+    }
+    capture_bindings: list[dict[str, Any]] = []
+    seen_captures: set[Path] = set()
+    for raw in current_qualifications:
+        reference = _mapping(raw, "current qualification reference")
+        stratum = str(reference.get("workload_stratum_id"))
+        if _SAFE_TOKEN.fullmatch(stratum) is None:
+            raise C10PreflightError("qualification receipt has an unsafe stratum")
+        qualification_path = qualification_root / f"{stratum}.json"
+        _regular_file(qualification_path, f"qualification receipt {stratum}")
+        if reference.get("path") != qualification_path.relative_to(
+            project_root
+        ).as_posix() or reference.get("sha256") != sha256_file(qualification_path):
+            raise C10PreflightError(
+                f"qualification ledger binds a different receipt: {stratum}"
+            )
+        receipt = _load_json(qualification_path, f"qualification receipt {stratum}")
+        if (
+            receipt.get("schema_version") != "fidb-bsim-c10-stratum-qualification/v1"
+            or receipt.get("status") != "pass"
+            or receipt.get("library_id") != reference.get("library_id")
+            or receipt.get("workload_stratum_id") != stratum
+            or receipt.get("plan") != plan_binding
+            or receipt.get("manifest") != manifest_binding
+        ):
+            raise C10PreflightError(
+                f"qualification receipt authority differs: {stratum}"
+            )
+        capture_reference = _mapping(
+            receipt.get("capture"), f"qualification capture reference {stratum}"
+        )
+        if set(capture_reference) != {"path", "sha256"}:
+            raise C10PreflightError(
+                f"qualification capture reference field set differs: {stratum}"
+            )
+        capture_path = _inside(
+            project_root,
+            str(capture_reference.get("path")),
+            f"qualification capture result {stratum}",
+        )
+        try:
+            capture_path.relative_to(canary_root)
+        except ValueError as error:
+            raise C10PreflightError(
+                f"qualification capture escaped the canary root: {stratum}"
+            ) from error
+        _regular_file(capture_path, f"qualification capture result {stratum}")
+        if capture_path in seen_captures or capture_reference.get(
+            "sha256"
+        ) != sha256_file(capture_path):
+            raise C10PreflightError(
+                f"qualification capture reference differs or repeats: {stratum}"
+            )
+        seen_captures.add(capture_path)
+        capture = _load_json(capture_path, f"qualification capture result {stratum}")
+        environment = _mapping(
+            capture.get("execution_environment"),
+            f"qualification capture environment {stratum}",
+        )
+        worker_runtime = _mapping(
+            environment.get("worker_runtime"),
+            f"qualification worker runtime {stratum}",
+        )
+        if (
+            capture.get("schema_version") != "fidb-bsim-project-capture-result/v1"
+            or capture.get("status") != "pass"
+            or worker_runtime != expected_runtime_wrapper
+            or _mapping(
+                worker_runtime.get("document"),
+                f"qualification runtime document {stratum}",
+            ).get("invocation_id")
+            != invocation_id
+        ):
+            raise C10PreflightError(
+                f"qualification capture used a different service invocation: {stratum}"
+            )
+        capture_bindings.append(
+            {
+                "library_id": reference.get("library_id"),
+                "workload_stratum_id": stratum,
+                "qualification": _file_reference(qualification_path, project_root),
+                "capture_result": _file_reference(capture_path, project_root),
+            }
+        )
+    if len(capture_bindings) != EXPECTED_LIBRARIES:
+        raise C10PreflightError(
+            "qualification did not bind exactly ten invocation-matched captures"
+        )
+    return {
+        "terminal_evidence": _file_reference(terminal_path, project_root),
+        "runtime_evidence": runtime_reference,
+        "canaries_complete_progress": _file_reference(progress_path, project_root),
+        "systemd_unit": QUALIFICATION_UNIT,
+        "invocation_id": invocation_id,
+        "service_result": "success",
+        "exit_code": "exited",
+        "exit_status": "0",
+        "recorder": expected_recorder_reference,
+        "reviewed_unit_fragment": expected_service_reference,
+        "unit_fragment": expected_installed_reference,
+        "qualification_captures": capture_bindings,
+    }
+
+
 def verify_historical_ledger(
     project_root: Path,
     ledger: Path,
@@ -1583,7 +2411,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_typed_terminal.py"),
+        str(project_root / "scripts/record_bsim_typed_terminal_v18.py"),
         "--project-root",
         str(project_root),
         "--typed-root",
@@ -1626,7 +2454,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v17"
+        or document.get("worker_id") != "typed-canary-v18"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(invocation_id, str)
@@ -1692,7 +2520,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v17.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v18.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -1854,7 +2682,7 @@ def _validate_typed_terminal_evidence(
     invocation_id = terminal.get("invocation_id")
     if (
         descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v17.service"
+        or unit != "fidb-bsim-typed-canary-v18.service"
         or set(terminal) != fields
         or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
         or terminal.get("status") != "pass"
@@ -1901,7 +2729,7 @@ def _validate_typed_terminal_evidence(
         "typed terminal recorder",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_typed_terminal.py"
+        project_root / "scripts/record_bsim_typed_terminal_v18.py"
     ).resolve()
     recorder_sha256 = _digest(
         execution.get("typed_terminal_recorder_sha256"),
@@ -1922,7 +2750,7 @@ def _validate_typed_terminal_evidence(
         "typed-canary service authority",
     )
     expected_service = (
-        project_root / "operations/fidb-bsim-typed-canary-v17.service"
+        project_root / "operations/fidb-bsim-typed-canary-v18.service"
     ).resolve()
     service_sha256 = _digest(
         execution.get("typed_canary_service_template_sha256"),
@@ -1947,7 +2775,7 @@ def _validate_typed_terminal_evidence(
         or terminal.get("unit_fragment") != expected_fragment
         or runtime.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v17"
+        or runtime.get("worker_id") != "typed-canary-v18"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -2407,7 +3235,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v17"
+        or attempt.get("worker_id") != "typed-canary-v18"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")
@@ -2778,6 +3606,9 @@ def validate_preflight_receipt(
     if plan.get("typed_canary") is None:
         required_gates.remove("typed-coordinator-canary-pass")
         required_bindings.remove("typed_canary")
+    if plan.get("qualification_execution") is None:
+        required_gates.remove("qualification-systemd-terminal-pass")
+        required_bindings.remove("qualification_terminal")
     checks = _list(receipt.get("checks"), "preflight checks")
     gate_states: dict[str, str] = {}
     for raw in checks:
@@ -2810,6 +3641,9 @@ def validate_preflight_receipt(
         raise C10PreflightError("preflight binding set is incomplete or broadened")
     dispatch = _mapping(plan.get("dispatch"), "plan dispatch")
     dispatch_path = _resolve_pin(root, dispatch.get("path"), "workload dispatch")
+    c10_binding = verify_c10_ledger(
+        root, plan, manifest, c10_ledger, plan_path, manifest_path
+    )
     live_bindings = {
         "plan": _file_reference(plan_path, root),
         "intent": _file_reference(intent, root),
@@ -2827,15 +3661,24 @@ def validate_preflight_receipt(
         "plan_pins": verify_plan_pins(root, plan),
         "runtime_tree": verify_runtime_tree(root, plan),
         "source_cache": verify_source_cache(root, plan),
-        "c10_ledger": verify_c10_ledger(
-            root, plan, manifest, c10_ledger, plan_path, manifest_path
-        ),
+        "c10_ledger": c10_binding,
         "historical_c53_ledger": verify_historical_ledger(root, c53_ledger, plan),
         "fid_queue": verify_fid_queue(root, fid_ledger, plan),
     }
     if plan.get("typed_canary") is not None:
         live_bindings["typed_canary"] = verify_typed_canary(
             root, plan, manifest, plan_path, manifest_path
+        )
+    if plan.get("qualification_execution") is not None:
+        live_bindings["qualification_terminal"] = (
+            verify_qualification_terminal_evidence(
+                root,
+                plan,
+                manifest,
+                plan_path,
+                manifest_path,
+                c10_binding,
+            )
         )
     for name, expected in live_bindings.items():
         if bindings.get(name) != expected:
@@ -3009,6 +3852,18 @@ def run_preflight(
                 root, plan, manifest, c10_ledger, plan_path, manifest_path
             ),
         )
+        if plan.get("qualification_execution") is not None:
+            bindings["qualification_terminal"] = gate(
+                "qualification-systemd-terminal-pass",
+                lambda: verify_qualification_terminal_evidence(
+                    root,
+                    plan,
+                    manifest,
+                    plan_path,
+                    manifest_path,
+                    _mapping(bindings["c10_ledger"], "C10 ledger binding"),
+                ),
+            )
         bindings["historical_c53_ledger"] = gate(
             "historical-c53-ledger-idle",
             lambda: verify_historical_ledger(root, c53_ledger, plan),

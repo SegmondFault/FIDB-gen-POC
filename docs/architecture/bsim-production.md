@@ -10,19 +10,20 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v17.intent.toml`.  After explicit human review it
+`bsim/backfill-c10-fresh-v18.intent.toml`.  After explicit human review it
 materializes a disarmed plan, the exact manifest, the disarmed queue, its
-immutable armed successor queue and the isolated typed-canary queue.  The v17
+immutable armed successor queue and the isolated typed-canary queue.  The v18
 plan binds the clean source commit that generated it, so every source and
 intent commit must precede closed-set generation and no generated member may
 be committed afterward.  Any later commit invalidates that authority and
-requires a new successor generation rather than an overwrite.  The v17
-namespace is deliberately separate: v1-v16 plans, queues, runtimes, receipts
+requires a new successor generation rather than an overwrite.  The v18
+namespace is deliberately separate: v1-v17 plans, queues, runtimes, receipts
 and qualification evidence remain historical and must never be overwritten or
-treated as v17 authority.  Its runtime root is
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v17`, its operator-report root
-is `var/fidb-bsim/scheduled-c10-20261015-v17`, and its typed service is
-`fidb-bsim-typed-canary-v17.service`.
+treated as v18 authority.  Its runtime root is
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18`, its operator-report root
+is `var/fidb-bsim/scheduled-c10-20261015-v18`, its typed service is
+`fidb-bsim-typed-canary-v18.service`, and its separate qualification service is
+`fidb-bsim-qualification-v18.service`.
 
 V11 was materialized but never qualified or executed.  V12 added the sealed
 runtime and typed path, but its inherited catalogue-builder pin did not match
@@ -90,8 +91,23 @@ preserve its result and journal, do not retry or qualify it.
 V17 retains the verifier repair and adds a plan-pinned create-only
 `ExecStopPost` recorder.  Its `terminal-evidence.json` binds the application
 result, installed reviewed unit, recorder bytes, invocation ID and literal
-systemd exit tuple before garbage collection.  The terminal receipt is a
-required typed-canary and prearm input; absence or mismatch stops the generation.
+systemd exit tuple before garbage collection.  Its typed canary passed, but the
+first OpenSSL qualification failed before Ghidra because the direct
+qualification wrapper did not pass the worker cgroup-evidence arguments now
+required by the sealed capture path.  The qualification ledger retained one
+failed job and paused without publishing a qualification or production vector.
+V17 is terminal; preserve its closed set, typed and qualification evidence,
+ledger and journal without retry, reset or in-place repair.
+
+V18 preserves the typed receipt boundary and moves the ten exact qualifications
+behind a separately pinned systemd unit.  The supervisor passes that service's
+validated 32-hex invocation identity into every isolated child.  One fixed
+receipt proves the exact qualification cgroup and sandbox for those workers;
+all ten capture results embed that binding, and a create-only
+`ExecStopPost` recorder durably binds the same invocation, reviewed and
+installed unit bytes, plan and literal `success`/`exited`/`0` tuple.  Prearm
+requires all ten passing qualification receipts, all ten worker receipts and
+that matching terminal receipt.
 
 The v6 qualification is preserved as a failed historical generation: its
 fresh-object entrypoint stopped at an obsolete complete-only status check after
@@ -105,10 +121,10 @@ canonicalized to 35 exact executable-MD5 identities.  The v9 wrapper derived
 that canonical denominator from the separately verified Program mapping while
 retaining all 43 occurrence bindings, then qualified nine strata before an
 operator-requested pause during GMP H2 verification.  V10 subsequently passed
-all ten exact qualification strata without arming production.  The v17
+all ten exact qualification strata without arming production.  The v18
 successor keeps that scientific contract while pinning the corrected complete
 file-alias closure, guarded production, recovery and multi-worker-drain
-implementation.  No earlier receipt or runtime output is reused as v17
+implementation.  No earlier receipt or runtime output is reused as v18
 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's

@@ -729,7 +729,12 @@ class CaptureFixture:
 
 class ExternalCaptureIdentityTests(unittest.TestCase):
     def _documents(
-        self, project_root: Path, external_root: Path, *, production: bool = False
+        self,
+        project_root: Path,
+        external_root: Path,
+        *,
+        production: bool = False,
+        qualification: bool = False,
     ) -> tuple[
         dict[str, object],
         dict[str, object],
@@ -757,14 +762,23 @@ class ExternalCaptureIdentityTests(unittest.TestCase):
         for role, path in (*native_paths, *tool_paths):
             path.write_bytes(f"sealed {role}\n".encode("ascii"))
 
-        if production:
+        if production and qualification:
+            raise AssertionError("fixture cannot be production and qualification")
+        if qualification:
+            service_relative = "operations/fidb-bsim-qualification-v18.service"
+            service_key = "qualification_service_template"
+            sandbox_schema = "fidb-bsim-qualification-systemd-sandbox/v1"
+            service_section = "qualification_execution"
+        elif production:
             service_relative = "operations/fidb-bsim-worker@.service"
             service_key = "worker_service_template"
             sandbox_schema = "fidb-bsim-production-systemd-sandbox/v1"
+            service_section = "execution"
         else:
             service_relative = "operations/fidb-bsim-typed-canary-v15.service"
             service_key = "typed_canary_service_template"
             sandbox_schema = "fidb-bsim-typed-canary-systemd-sandbox/v1"
+            service_section = "execution"
         service = project_root / service_relative
         service.parent.mkdir(parents=True)
         service.write_text("[Service]\nProtectSystem=strict\n", encoding="utf-8")
@@ -793,7 +807,7 @@ class ExternalCaptureIdentityTests(unittest.TestCase):
                     for role, path in tool_paths
                 },
             },
-            "execution": {
+            service_section: {
                 service_key: service_relative,
                 f"{service_key}_sha256": sha256_file(service),
             },
@@ -838,6 +852,8 @@ class ExternalCaptureIdentityTests(unittest.TestCase):
         capture: dict[str, object],
         native_contract: tuple[tuple[str, str], ...],
         tool_contract: tuple[tuple[str, str], ...],
+        *,
+        output: Path | None = None,
     ) -> int:
         with (
             mock.patch(
@@ -854,6 +870,7 @@ class ExternalCaptureIdentityTests(unittest.TestCase):
                 capture,
                 copy.deepcopy(capture),
                 plan,
+                output=output,
             )
 
     def test_rehashes_four_native_libraries_tools_and_bound_fragment_once(
@@ -893,6 +910,62 @@ class ExternalCaptureIdentityTests(unittest.TestCase):
             count = self._verify(project_root, plan, capture, native, tools)
 
             self.assertEqual(2 * len(identity_paths), count)
+
+    def test_accepts_plan_bound_qualification_worker_fragment(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as project_temporary,
+            tempfile.TemporaryDirectory() as external_temporary,
+        ):
+            project_root = Path(project_temporary)
+            plan, capture, native, tools, identity_paths = self._documents(
+                project_root, Path(external_temporary), qualification=True
+            )
+            canary_root = project_root / "var/fidb-bsim/campaign/canaries"
+            plan["outputs"] = {
+                "canary_root": canary_root.relative_to(project_root).as_posix()
+            }
+            output = canary_root / "canary-01-openssl/cells/cell-0001"
+
+            count = self._verify(
+                project_root, plan, capture, native, tools, output=output
+            )
+
+            self.assertEqual(2 * len(identity_paths), count)
+
+    def test_rejects_typed_worker_substitution_for_qualification_output(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as project_temporary,
+            tempfile.TemporaryDirectory() as external_temporary,
+        ):
+            project_root = Path(project_temporary)
+            plan, capture, native, tools, _identity_paths = self._documents(
+                project_root, Path(external_temporary), qualification=True
+            )
+            canary_root = project_root / "var/fidb-bsim/campaign/canaries"
+            plan["outputs"] = {
+                "canary_root": canary_root.relative_to(project_root).as_posix()
+            }
+            environment = capture["execution_environment"]
+            assert isinstance(environment, dict)
+            worker = environment["worker_runtime"]
+            assert isinstance(worker, dict)
+            document = worker["document"]
+            assert isinstance(document, dict)
+            sandbox = document["sandbox"]
+            assert isinstance(sandbox, dict)
+            sandbox["schema_version"] = "fidb-bsim-typed-canary-systemd-sandbox/v1"
+
+            with self.assertRaisesRegex(
+                BSimCaptureVerificationError, "sandbox class differs"
+            ):
+                self._verify(
+                    project_root,
+                    plan,
+                    capture,
+                    native,
+                    tools,
+                    output=canary_root / "canary-01-openssl/cells/cell-0001",
+                )
 
     def test_cached_duplicate_rejects_file_disappearance(self) -> None:
         with (
