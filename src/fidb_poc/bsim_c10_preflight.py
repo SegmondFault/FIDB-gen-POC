@@ -596,7 +596,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v13.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v14.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1593,7 +1593,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v13"
+        or document.get("worker_id") != "typed-canary-v14"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(cgroup_path, str)
@@ -1657,7 +1657,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v13.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v14.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -2218,7 +2218,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v13"
+        or attempt.get("worker_id") != "typed-canary-v14"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")

@@ -4,16 +4,27 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v13.intent.toml`.  The prior `v1`-`v12` intents and generated
+`backfill-c10-fresh-v14.intent.toml`.  The prior `v1`-`v13` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  V12 was materialized but never
 initialized, qualified, armed or executed; its inherited catalogue-builder pin
 did not match the current reviewed implementation, so its closed set remains
-preserved as superseded evidence.  The current intent is immutable review input
-and never stores leases, attempts or completion state.  The supported
-materializer derives a digest-bound v13 plan, an exact 2,220-cell sealed-object
-manifest, a disarmed ten-library FID coordinator queue, its immutable armed
-successor queue, and its isolated one-cell typed-canary queue at new v13 paths.
+preserved as superseded evidence.  V13 was materialized and reached its first
+typed systemd invocation, but systemd 261 omitted the unset `ExecStartPost`
+complex-array property from `systemctl show` output.  The strict parser treated
+that serialization omission as a missing required property and stopped before
+creating any typed coordinator, admission, result or publication; the
+production coordinator and production root remained absent.  Preserve the v13
+closed set and its complete unit status and journal as failure evidence.  Its
+five empty mode-0700 directories are reusable bootstrap state rather than a
+result, but leave that audited pre-write boundary untouched.  Never retry,
+overwrite, clean up or repair v13 in place.
+
+The current v14 intent is immutable review input and never stores leases,
+attempts or completion state.  The supported materializer derives a
+digest-bound v14 plan, an exact 2,220-cell sealed-object manifest, a disarmed
+ten-library FID coordinator queue, its immutable armed successor queue, and its
+isolated one-cell typed-canary queue at new v14 paths.
 It refuses the candidate state and accepts only the explicit
 `user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
@@ -32,7 +43,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v13 qualification or authorize execution.
+substitute for the exact v14 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -48,11 +59,16 @@ the partial GMP attempt.  V10 then qualified all ten exact library strata while
 remaining deliberately disarmed.  V11 introduced the create-only guarded
 coordinator namespace but was never qualified or executed.  V12 added the
 sealed runtime and typed-canary boundary, then was superseded before execution
-by its stale inherited catalogue-builder pin.  The fresh v13 namespace retains
-the same scientific rules and requires its own typed canary plus ten exact
-library qualifications because it pins the production-enabled coordinator,
-deterministic arm receipt, guarded sync, recovery disarm and clean multi-worker
-drain implementation.  A vectorless
+by its stale inherited catalogue-builder pin.  V13 closed the direct-file
+aliases but stopped at the systemd-property serialization boundary described
+above, before its scratch coordinator existed.  V14 keeps the same scientific
+rules and requires its own typed canary plus ten exact library qualifications
+because it changes pinned executor bytes and uses a new create-only namespace.
+Its systemctl parser normalizes only a wholly absent optional `ExecStartPost`
+to the empty value that systemd 261 represents by omission.  It preserves the
+order of repeated `ExecStartPre`, `ExecStart` and `ExecStartPost` records and
+still rejects missing required scalar properties, duplicate scalar properties,
+and every non-empty post-start command.  A vectorless
 primary function descriptor is an explicit
 function omission, not a vector.  Admission permits at most one such omission
 per asset and at most 100 parts per million of statically eligible functions,
@@ -63,7 +79,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v13.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v14.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -101,5 +117,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v13 command path does not arm the
+production block is admitted.  Enabling the v14 command path does not arm the
 generated queue or admit a library by itself.

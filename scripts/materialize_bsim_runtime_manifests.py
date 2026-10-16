@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build content-addressed Java and Python runtime manifests.
 
-The default mode is read-only and prints the exact TOML fields for the v13
+The default mode is read-only and prints the exact TOML fields for the v14
 intent.  ``--write`` additionally installs immutable manifest bytes beneath
 ``artifacts/bsim/profiles/sha256``.  ``--update-intent`` performs the one
-supported deterministic update of the reviewed v13 intent; generated campaign
+supported deterministic update of the reviewed v14 intent; generated campaign
 authority remains outside this tool's scope.
 """
 
@@ -39,13 +39,13 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/import_bsim_sealed_objects.py",
     "scripts/bsim_program_inventory.py",
     "scripts/supervise_bsim_c10.py",
-    "scripts/supervise_bsim_c10_v13.py",
+    "scripts/supervise_bsim_c10_v14.py",
     "scripts/bsim_c10_work.py",
-    "scripts/bsim_c10_work_v13.py",
+    "scripts/bsim_c10_work_v14.py",
     "scripts/resolve_bsim_c10_workers.py",
     "scripts/preflight_bsim_c10.py",
     "operations/fidb-bsim-worker@.service",
-    "operations/fidb-bsim-typed-canary-v13.service",
+    "operations/fidb-bsim-typed-canary-v14.service",
     "operations/bsim-worker.env.example",
     "bsim/work-ledger-v2.sql",
 )
@@ -241,7 +241,7 @@ def _authoritative_paths(project_root: Path, intent_path: Path) -> tuple[str, ..
             intent_path.resolve().relative_to(project_root.resolve()).as_posix()
         )
     except ValueError as error:
-        raise ValueError("v13 intent escapes the source repository") from error
+        raise ValueError("v14 intent escapes the source repository") from error
     return (*AUTHORITATIVE_GIT_PATHS, intent_relative)
 
 
@@ -566,7 +566,7 @@ def _native_runtime_libraries_line(
 def _update_intent(
     project_root: Path, groups: tuple[tuple[str, list[str]], ...]
 ) -> None:
-    intent = project_root / "bsim/backfill-c10-fresh-v13.intent.toml"
+    intent = project_root / "bsim/backfill-c10-fresh-v14.intent.toml"
     original = intent.read_text(encoding="utf-8")
     lines = original.splitlines()
     try:
@@ -575,7 +575,7 @@ def _update_intent(
             index for index in range(start, len(lines)) if lines[index].startswith("[")
         )
     except (ValueError, StopIteration) as error:
-        raise ValueError("v13 intent lacks a bounded [runtime] section") from error
+        raise ValueError("v14 intent lacks a bounded [runtime] section") from error
 
     generated_keys = {
         line.split("=", 1)[0].strip()
@@ -605,7 +605,7 @@ def _update_intent(
             rendered.extend(pending.pop(key))
     if pending:
         raise ValueError(
-            "v13 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
+            "v14 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
         )
     replacement = [*lines[:start], *rendered, *lines[end:]]
     updated = "\n".join(replacement) + "\n"
@@ -632,7 +632,7 @@ def _update_intent(
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        description=("Compute v13 Java, Python, package, and source-tree authority")
+        description=("Compute v14 Java, Python, package, and source-tree authority")
     )
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     result.add_argument(
@@ -644,7 +644,7 @@ def parser() -> argparse.ArgumentParser:
         "--update-intent",
         action="store_true",
         help=(
-            "replace only generated runtime fields in the v13 intent; requires --write"
+            "replace only generated runtime fields in the v14 intent; requires --write"
         ),
     )
     return result
@@ -660,7 +660,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if arguments.update_intent and not arguments.write:
         raise ValueError("--update-intent requires --write")
-    intent_path = project_root / "bsim/backfill-c10-fresh-v13.intent.toml"
+    intent_path = project_root / "bsim/backfill-c10-fresh-v14.intent.toml"
     try:
         revision = require_clean_source_authority(
             project_root,

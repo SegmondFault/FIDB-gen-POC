@@ -159,7 +159,7 @@ class C10PreflightTests(unittest.TestCase):
             "require_h2_round_trip = true",
             "required_before_production_arm = true",
             "counts_toward_stratum_qualification = false",
-            'systemd_unit = "fidb-bsim-typed-canary-v13.service"',
+            'systemd_unit = "fidb-bsim-typed-canary-v14.service"',
             "",
             "[catalogue]",
             'live_backend = "disabled-portable-signatures-only"',
@@ -333,7 +333,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
             _repository_builders(self.root, plan)
 
-    def test_v13_plan_contract_requires_sealed_runtime_boundary(self) -> None:
+    def test_v14_plan_contract_requires_sealed_runtime_boundary(self) -> None:
         plan = tomllib.loads(self.plan_text)
         plan["profile"] = {
             "source_git_commit": "a" * 40,
@@ -381,7 +381,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
-    def test_v13_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
+    def test_v14_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
         pins = self.root / "pins"
         pins.mkdir()
         common = pins / "common.bin"
@@ -571,7 +571,7 @@ class C10PreflightTests(unittest.TestCase):
         ):
             verify_plan_pins(self.root, plan)
 
-    def test_v13_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
+    def test_v14_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
         execution_root = self.root / "opt/ghidra"
         execution_root.mkdir(parents=True)
         expected = "a" * 64
@@ -1229,13 +1229,13 @@ class TypedCanaryVerificationTests(unittest.TestCase):
     def _write_typed_canary_fixture(self) -> dict[str, object]:
         typed_root = self.root / "var/fidb-bsim/c10-test/typed-canary"
         typed_root.mkdir(parents=True)
-        queue_path = self.root / "bsim/backfill-c10-fresh-v13.typed-canary.queue.toml"
+        queue_path = self.root / "bsim/backfill-c10-fresh-v14.typed-canary.queue.toml"
         queue_path.parent.mkdir(parents=True)
-        plan_path = self.root / "bsim/backfill-c10-fresh-v13.toml"
+        plan_path = self.root / "bsim/backfill-c10-fresh-v14.toml"
         manifest_path = self.root / "var/fidb-bsim/c10-test/materialized-plan.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        service_source = self.root / "operations/fidb-bsim-typed-canary-v13.service"
-        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v13.service"
+        service_source = self.root / "operations/fidb-bsim-typed-canary-v14.service"
+        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v14.service"
         source_seal = self.root / "source/cell-seal.json"
         for path in (service_source, installed_service, source_seal):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1256,7 +1256,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
-            "systemd_unit": "fidb-bsim-typed-canary-v13.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v14.service",
         }
         exact_identity = {
             "library_id": "sqlite",
@@ -1453,7 +1453,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
 
         cgroup_path = (
             "/user.slice/user-1000.slice/user@1000.service/app.slice/"
-            "fidb-bsim-typed-canary-v13.service"
+            "fidb-bsim-typed-canary-v14.service"
         )
         expected_pre = [
             f"/usr/bin/install -d -m 0700 {typed_root / name}"
@@ -1535,7 +1535,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         runtime_document = {
             "schema_version": "fidb-bsim-worker-runtime/v1",
             "status": "pass",
-            "worker_id": "typed-canary-v13",
+            "worker_id": "typed-canary-v14",
             "worker_ordinal": 1,
             "unit": descriptor["systemd_unit"],
             "cgroup_path": cgroup_path,
@@ -1605,7 +1605,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             )
             self.assertIsNotNone(block)
             lease = coordinator.claim(
-                "typed-canary-v13",
+                "typed-canary-v14",
                 pool="bsim-local",
                 workload="bsim",
                 batch_id="typed-canary-sqlite",

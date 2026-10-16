@@ -680,7 +680,7 @@ def _typed_canary_descriptor(
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v13.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v14.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
