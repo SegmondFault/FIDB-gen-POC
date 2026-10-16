@@ -280,7 +280,7 @@ class BSimIsolatedCliTests(unittest.TestCase):
             "fidb-queue/v1", tomllib.loads(observed.decode())["schema_version"]
         )
 
-    def test_launcher_rejects_preserved_v14_through_v18_and_v19_hardlink_routes(
+    def test_launcher_rejects_preserved_v14_through_v19_and_v20_hardlink_routes(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -291,13 +291,13 @@ class BSimIsolatedCliTests(unittest.TestCase):
             site.mkdir(parents=True)
             queue_root = project / "bsim"
             queue_root.mkdir()
-            current = queue_root / "backfill-c10-fresh-v19.queue.toml"
-            alias = queue_root / "v19-hardlink.queue.toml"
+            current = queue_root / "backfill-c10-fresh-v20.queue.toml"
+            alias = queue_root / "v20-hardlink.queue.toml"
             current.write_text('schema_version = "fidb-queue/v1"\n')
             os.link(current, alias)
             command = ["bsim-queue", "status", "--project-root", str(project)]
             historical = []
-            for generation in ("v14", "v15", "v16", "v17", "v18"):
+            for generation in ("v14", "v15", "v16", "v17", "v18", "v19"):
                 queue = queue_root / f"backfill-c10-fresh-{generation}.queue.toml"
                 queue.write_text('schema_version = "fidb-queue/v1"\n')
                 historical.append(queue)
@@ -408,22 +408,22 @@ class BSimIsolatedCliTests(unittest.TestCase):
 
     def test_worker_environment_file_cannot_override_fixed_service_values(self) -> None:
         project = Path("/home/grayadmin/Projects/circl/FIDB-POC-unified")
-        runtime = project / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19"
+        runtime = project / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20"
         command = [
             "bsim-queue",
             "run",
             "--project-root",
             str(project),
             "--queue",
-            "bsim/backfill-c10-fresh-v19.armed.queue.toml",
+            "bsim/backfill-c10-fresh-v20.armed.queue.toml",
             "--state",
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/coordinator.sqlite3",
+            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/coordinator.sqlite3",
             "--worker-id",
             "fidb-bsim-production-01-openssl-2",
             "--worker-ordinal",
             "2",
             "--worker-allocation",
-            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/worker-resolutions/a.json",
+            "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/worker-resolutions/a.json",
             "--chunk-id",
             "production-01-openssl",
             "--use-synced-queue",
@@ -655,7 +655,7 @@ class BSimIsolatedCliTests(unittest.TestCase):
             launcher = project / "scripts/bsim_isolated_cli.py"
             launcher.parent.mkdir()
             launcher.write_bytes(b"sealed launcher\n")
-            plan = project / "bsim/generated-v19.toml"
+            plan = project / "bsim/generated-v20.toml"
             plan.parent.mkdir()
 
             def toml_value(value: object) -> str:
@@ -702,7 +702,7 @@ class BSimIsolatedCliTests(unittest.TestCase):
                 + "\n",
                 encoding="utf-8",
             )
-            queue = project / "bsim/backfill-c10-fresh-v19.armed.queue.toml"
+            queue = project / "bsim/backfill-c10-fresh-v20.armed.queue.toml"
             queue.write_text(
                 'schema_version = "fidb-queue/v1"\n\n'
                 "[[batch]]\n"

@@ -164,6 +164,33 @@ V18_TRACKED_AUTHORITY_SHA256 = {
     ),
 }
 
+V19_TRACKED_AUTHORITY_SHA256 = {
+    "bsim/backfill-c10-fresh-v19.intent.toml": (
+        "88c0141a62236a4104039e77851635c383f7464befe3679c22ebb9eac969ab1f"
+    ),
+    "operations/fidb-bsim-typed-canary-v19.service": (
+        "2c1f9d4726c9cd317167aa401ad38bcded2c81a825db1f1794960cd5e8c694fa"
+    ),
+    "operations/fidb-bsim-qualification-v19.service": (
+        "62ca12fc561d94895b7ffceab7ce9091c726e3535af78d408e879d9bbeb1e7c8"
+    ),
+    "scripts/supervise_bsim_c10_v19.py": (
+        "212f40d66597d9535e9f3a0042b8bd6257c08049285226a535b1a3411ece8edb"
+    ),
+    "scripts/bsim_c10_work_v19.py": (
+        "051eb1631a90b5b2ce28b3928b27a5d3f0eac386f9bf71cf6d1e1a237e9bd7bb"
+    ),
+    "scripts/probe_bsim_qualification_v19.py": (
+        "66efd8dbc4872333f2136402463a86d623568ddb5c28d52fd83b84323e56b6c5"
+    ),
+    "scripts/record_bsim_typed_terminal_v19.py": (
+        "5a79fa3676559ab21dd57c57d5f71134cb1ce7fe706cb33d588432e95af398e3"
+    ),
+    "scripts/record_bsim_qualification_terminal_v19.py": (
+        "c76d71c989cf8c411aeadaa164aa52337a81f26588704e2976ecc00cbadec397"
+    ),
+}
+
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -339,7 +366,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v19.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v20.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -692,7 +719,7 @@ require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v19.service"
+systemd_unit = "fidb-bsim-typed-canary-v20.service"
 
 """
         qualification = """[qualification]
@@ -701,7 +728,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v19.service"
+systemd_unit = "fidb-bsim-qualification-v20.service"
 
 """
         fresh_text = (
@@ -1137,6 +1164,16 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
                     ).hexdigest(),
                 )
 
+    def test_v19_tracked_authority_is_preserved_byte_for_byte(self) -> None:
+        for relative, expected in V19_TRACKED_AUTHORITY_SHA256.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    expected,
+                    hashlib.sha256(
+                        (REPOSITORY_ROOT / relative).read_bytes()
+                    ).hexdigest(),
+                )
+
     def _reviewed_intent(self, directory: Path) -> Path:
         source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         document = tomllib.loads(source)
@@ -1159,7 +1196,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v19_intent_records_explicit_human_review_before_materialization(
+    def test_v20_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1170,7 +1207,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v19_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v20_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1187,7 +1224,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v19_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v20_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1195,9 +1232,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v19.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v20.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v19.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v20.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1310,23 +1347,23 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v19.py",
+            "scripts/supervise_bsim_c10_v20.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
-            "scripts/record_bsim_typed_terminal_v19.py",
+            "scripts/record_bsim_typed_terminal_v20.py",
             execution["typed_terminal_recorder"],
         )
         self.assertEqual(
-            "operations/fidb-bsim-qualification-v19.service",
+            "operations/fidb-bsim-qualification-v20.service",
             qualification_execution["qualification_service_template"],
         )
         self.assertEqual(
-            "fidb-bsim-qualification-v19.service",
+            "fidb-bsim-qualification-v20.service",
             qualification_execution["qualification_systemd_unit"],
         )
         self.assertEqual(
-            "scripts/record_bsim_qualification_terminal_v19.py",
+            "scripts/record_bsim_qualification_terminal_v20.py",
             qualification_execution["qualification_terminal_recorder"],
         )
         self.assertEqual(

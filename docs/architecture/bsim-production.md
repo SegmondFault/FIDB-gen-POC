@@ -10,20 +10,20 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v19.intent.toml`.  After explicit human review it
+`bsim/backfill-c10-fresh-v20.intent.toml`.  After explicit human review it
 materializes a disarmed plan, the exact manifest, the disarmed queue, its
-immutable armed successor queue and the isolated typed-canary queue.  The v19
+immutable armed successor queue and the isolated typed-canary queue.  The v20
 plan binds the clean source commit that generated it, so every source and
 intent commit must precede closed-set generation and no generated member may
 be committed afterward.  Any later commit invalidates that authority and
-requires a new successor generation rather than an overwrite.  The v19
-namespace is deliberately separate: v1-v18 plans, queues, runtimes, receipts
+requires a new successor generation rather than an overwrite.  The v20
+namespace is deliberately separate: v1-v19 plans, queues, runtimes, receipts
 and qualification evidence remain historical and must never be overwritten or
-treated as v19 authority.  Its runtime root is
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19`, its operator-report root
-is `var/fidb-bsim/scheduled-c10-20261015-v19`, its typed service is
-`fidb-bsim-typed-canary-v19.service`, and its separate qualification service is
-`fidb-bsim-qualification-v19.service`.
+treated as v20 authority.  Its runtime root is
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20`, its operator-report root
+is `var/fidb-bsim/scheduled-c10-20261015-v20`, its typed service is
+`fidb-bsim-typed-canary-v20.service`, and its separate qualification service is
+`fidb-bsim-qualification-v20.service`.
 
 V11 was materialized but never qualified or executed.  V12 added the sealed
 runtime and typed path, but its inherited catalogue-builder pin did not match
@@ -102,10 +102,18 @@ ledger and journal without retry, reset or in-place repair.
 V18 proved the typed and qualification execution boundaries, then stopped at
 prearm because the verifier treated the canonical string `exact_identity` as a
 dictionary.  Its production coordinator remains disarmed at generation one,
-with no production attempts or workers.  V19 preserves that terminal evidence
-and corrects only the descriptor type assertion.
+with no production attempts or workers.  V19 corrected that descriptor check,
+passed its typed canary and all ten systemd qualifications, and synced a fresh
+production coordinator disarmed at generation one.  Prearm then stopped on a
+checker/schema mismatch: it demanded a top-level
+`vector_hash_collision_count` in the passing independent-verification v1
+receipt, although that schema omits the field and rejects collisions before it
+can return pass.  The retained capture and cell-seal relationship still record
+zero collisions.  V19 remained disarmed with 2,220 queued jobs and no arm,
+admission, worker or production attempt.  V20 preserves both terminal
+generations and removes only that nonexistent-field requirement.
 
-V19 preserves the typed receipt boundary and moves the ten exact qualifications
+V20 preserves the typed receipt boundary and moves the ten exact qualifications
 behind a separately pinned systemd unit.  The supervisor passes that service's
 validated 32-hex invocation identity into every isolated child.  One fixed
 receipt proves the exact qualification cgroup and sandbox for those workers;
@@ -127,10 +135,10 @@ canonicalized to 35 exact executable-MD5 identities.  The v9 wrapper derived
 that canonical denominator from the separately verified Program mapping while
 retaining all 43 occurrence bindings, then qualified nine strata before an
 operator-requested pause during GMP H2 verification.  V10 subsequently passed
-all ten exact qualification strata without arming production.  The v19
+all ten exact qualification strata without arming production.  The v20
 successor keeps that scientific contract while pinning the corrected complete
 file-alias closure, guarded production, recovery and multi-worker-drain
-implementation.  No earlier receipt or runtime output is reused as v19
+implementation.  No earlier receipt or runtime output is reused as v20
 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's
