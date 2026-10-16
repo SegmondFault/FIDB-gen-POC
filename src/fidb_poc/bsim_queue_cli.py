@@ -5164,9 +5164,7 @@ def _require_sealed_entry(arguments: argparse.Namespace) -> None:
 
     _require_generation_sealed_entry(
         arguments,
-        generations=frozenset(
-            {"v14", "v15", "v16", "v17", "v18", "v19", "v20"}
-        ),
+        generations=frozenset({"v14", "v15", "v16", "v17", "v18", "v19", "v20"}),
     )
 
 
