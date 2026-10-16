@@ -4,7 +4,7 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v18.intent.toml`.  The prior `v1`-`v17` intents and generated
+`backfill-c10-fresh-v19.intent.toml`.  The prior `v1`-`v18` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  V12 was materialized but never
 initialized, qualified, armed or executed; its inherited catalogue-builder pin
@@ -68,11 +68,11 @@ preserve its typed result, terminal receipt, qualification ledger, failed
 attempt log and capture-registry evidence, and do not retry, reset or repair it
 in place.
 
-The current v18 intent is immutable review input and never stores leases,
+The current v19 intent is immutable review input and never stores leases,
 attempts or completion state.  The supported materializer derives a
-digest-bound v18 plan, an exact 2,220-cell sealed-object manifest, a disarmed
+digest-bound v19 plan, an exact 2,220-cell sealed-object manifest, a disarmed
 ten-library FID coordinator queue, its immutable armed successor queue, and its
-isolated one-cell typed-canary queue at new v18 paths.  In addition to the typed
+isolated one-cell typed-canary queue at new v19 paths.  In addition to the typed
 unit's durable terminal receipt, the plan pins a separate reviewed qualification
 unit and create-only `ExecStopPost` recorder.  One fixed qualification-worker
 runtime-evidence document proves the service boundary; all ten capture results
@@ -97,7 +97,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v18 qualification or authorize execution.
+substitute for the exact v19 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -136,8 +136,13 @@ application passed, but the absent durable kernel exit tuple made the terminal
 gate unprovable.  V17 retained the verifier repair and added the create-only
 typed `ExecStopPost` receipt boundary.  Its typed canary passed, but the direct
 qualification wrapper omitted required worker cgroup evidence and the first
-OpenSSL job failed before Ghidra.  V18 preserves the v17 boundary and adds a
-plan-pinned qualification service, one shared invocation-bound systemd runtime
+OpenSSL job failed before Ghidra.  V18 added the systemd qualification boundary;
+its typed canary and all ten qualifications passed, but its prearm verifier
+incorrectly required the canonical string `exact_identity` to be a dictionary.
+Prearm stopped before arming, leaving generation one disarmed with 2,220 queued
+jobs and no worker attempts.  V18 is terminal and must not be retried or edited.
+V19 preserves that evidence, corrects only the descriptor type assertion, and retains
+the plan-pinned qualification service, one shared invocation-bound systemd runtime
 receipt and a durable qualification `ExecStopPost` receipt.  Its new namespace
 requires its own typed canary and ten exact library qualifications.  A
 vectorless primary function descriptor is an explicit function omission, not a
@@ -150,7 +155,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v18.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v19.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -188,5 +193,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v18 command path does not arm the
+production block is admitted.  Enabling the v19 command path does not arm the
 generated queue or admit a library by itself.

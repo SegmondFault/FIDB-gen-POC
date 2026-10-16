@@ -1682,9 +1682,9 @@ publication phase.
 
 The current C10 implementation candidate is the fresh sealed-object successor,
 not the retained-project-only path below.  Its reviewed create-only input is
-`bsim/backfill-c10-fresh-v18.intent.toml`.  Intent is immutable review input, not
+`bsim/backfill-c10-fresh-v19.intent.toml`.  Intent is immutable review input, not
 execution state.  The deterministic materializer accepts only the explicit
-`user-approved-awaiting-gates` state and must reproduce the six-file v18
+`user-approved-awaiting-gates` state and must reproduce the six-file v19
 closed set: the reviewed intent, generated plan, 2,220-cell manifest, disarmed
 `fidb-queue/v1` authority, immutable armed successor queue and isolated armed
 one-cell typed-canary queue.  The production queues have
@@ -1692,7 +1692,7 @@ exactly ten 222-cell batches in this order: OpenSSL, SQLite, XZ, Zstandard,
 PCRE2, LZ4, Gettext, nghttp2, Readline and GMP.  Canaries are scratch
 qualifications and do not remove their cells from those production batches.
 
-The checked-in v18 intent is only a seed until its runtime fields have been
+The checked-in v19 intent is only a seed until its runtime fields have been
 refreshed from a reviewed clean commit.  First commit the reviewed executor,
 units, host-probe, materializer and seed-intent bytes.  The whole `src/` tree
 and every explicit execution-authority path must then be clean, normally
@@ -1704,7 +1704,7 @@ qualification boundary once in a uniquely named transient user service.  This
 is an opt-in host integration audit and requires separate operator authorization;
 ordinary tests never start it.  It derives every path from one fresh
 32-lowercase-hex token below
-`var/fidb-bsim/preseal-v18-qualification/`, refuses every canonical v17, v18,
+`var/fidb-bsim/preseal-v19-qualification/`, refuses every canonical v17, v19,
 scheduled-report and production path, and never opens a coordinator or
 qualification ledger.  First inspect its exact shell-free `systemd-run` argv,
 then run it once and verify its create-only receipts after `--wait --collect`
@@ -1715,19 +1715,19 @@ probe_token=$(/usr/bin/openssl rand -hex 16)
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --token "$probe_token" plan
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --token "$probe_token" run --execute
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --token "$probe_token" verify --require-collected
 ```
@@ -1736,7 +1736,7 @@ The audit must prove one exact invocation across the main process, child,
 grandchild, runtime receipt, dummy capture and `ExecStopPost` terminal receipt;
 the literal terminal tuple must be `success`/`exited`/`0`.  It also proves the
 live 4-CPU, 6-GiB/8-GiB and 2,048-task controls, the read-only authority
-overlays, denied writes outside the two scratch roots, the real v18 capture
+overlays, denied writes outside the two scratch roots, the real v19 capture
 runtime-evidence arguments, and durable evidence after unit collection.  Its
 distinct schemas have `admission_effect = none` and can never substitute for a
 typed, qualification, prearm or production receipt.  A failed token is
@@ -1767,7 +1767,7 @@ Review and commit the refreshed intent, require the same authoritative path
 set to be clean again, and rerun the command once to prove it produces no
 diff.  Then reverify the retained host probe with its original token.  The
 verification permits the intentional refreshed-intent commit only when the
-probe, v18 runner, qualification recorder, runtime loader and package
+probe, v19 runner, qualification recorder, runtime loader and package
 bootstrap Git blobs and working bytes are unchanged from the tested commit,
 and the tested commit remains an ancestor of current `HEAD`:
 
@@ -1775,13 +1775,13 @@ and the tested commit remains an ancestor of current `HEAD`:
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/probe_bsim_qualification_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --token "$probe_token" verify --require-collected
 ```
 
 If the original token is not still known exactly, stop; do not infer a token or
-run a replacement probe under v18.  Only after this retained verification
+run a replacement probe under v19.  Only after this retained verification
 passes may the five derived members be generated together, create-only, and
 the complete six-file closed set byte-checked:
 
@@ -1800,7 +1800,7 @@ env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
 
 These commands never initialize a ledger, arm a queue or start compute.  Plain
 `.venv/bin/python`, `uv run`, the console-script wrapper, and an inherited
-`PYTHONPATH`, site customisation or loader environment are not v18 authority.
+`PYTHONPATH`, site customisation or loader environment are not v19 authority.
 The generated plan binds the exact clean `HEAD` commit used for materialization.
 Do not commit the five derived closed-set members, or make any other commit,
 after generation: that would advance `HEAD` and make the isolated launcher
@@ -1899,7 +1899,17 @@ complete v17 closed set, typed result and terminal receipt, failed qualification
 attempt, ledger, capture registry and journal.  Do not retry, reset, overwrite,
 clean up or repair v17 in place.
 
-V18 keeps the typed terminal boundary and adds a plan-pinned qualification
+V18's typed canary and all ten systemd-qualified library canaries passed.  Its
+first prearm receipt then blocked before arming because
+`verify_typed_canary` required the manifest's canonical string
+`exact_identity` to be a dictionary.  The exact reconstructed descriptor was
+otherwise identical.  The rejected arm left the v18 production coordinator
+disarmed at generation one with 2,220 queued jobs, no production attempts,
+workers or admissions.  Preserve the v18 closed set, runtime, qualification
+and typed evidence, blocked prearm receipt and coordinator exactly; do not
+retry, reset, delete or repair v18 in place.
+
+V19 keeps the typed terminal boundary and the plan-pinned qualification
 service plus a create-only qualification `ExecStopPost` recorder.  Its
 supervisor must receive a valid 32-lowercase-hex systemd `INVOCATION_ID` before
 spawning the qualification runner and must preserve it in every isolated child.
@@ -1907,16 +1917,16 @@ The first qualification runner creates one fixed runtime receipt proving the
 exact unit cgroup and sandbox; every later runner must reuse those exact bytes,
 and all ten capture results bind that single receipt.  The terminal receipt
 binds the same invocation, generated plan, recorder, reviewed and installed
-unit bytes, and literal `success`/`exited`/`0` tuple.  The successor uses v18
+unit bytes, and literal `success`/`exited`/`0` tuple.  The successor uses v19
 paths so create-only generation proves that no v17 plan, queue, runtime, result
 or journal evidence is replaced.  Although the qualification unit mounts only
-the v18 runtime and report roots writable below the project, it overlays the
+the v19 runtime and report roots writable below the project, it overlays the
 already sealed `materialized-plan.json` and `typed-canary/` evidence root
 read-only so a qualification child cannot damage those irreplaceable inputs.
 Earlier generated queues carrying a stale hard-coded campaign name are not
 coherent successor authorities.
 
-V18 retains the sealed execution environment introduced by V12 as well as the
+V19 retains the sealed execution environment introduced by V12 as well as the
 capture implementation.
 The generated profile binds bytewise sorted SHA-256 manifests over every
 regular file below `/opt/ghidra`, the complete selected Java home, the Python
@@ -1948,7 +1958,7 @@ arming authority.  The generated queue has `armed = false`,
 Arming and starting are separate reviewed transitions; `start-block` admits
 only the next explicit library and no completion may admit its successor.
 The separately pinned `qualification_execution` runtime and
-`scripts/supervise_bsim_c10_v18.py` are scratch-canary qualification-only.  For a
+`scripts/supervise_bsim_c10_v19.py` are scratch-canary qualification-only.  For a
 plan carrying that table, the supervisor rejects arming, production, and every
 direct production-chunk path before it opens the qualification ledger or takes
 its runtime lock.  Production may later proceed only through the typed
@@ -1983,7 +1993,7 @@ whose contract derives the canonical denominator from the verified Program
 mapping and distinguishes `vectorized`, `partial-vectorized` and clean `zero-signature`
 Programs.  V12 retained that capture contract and added the complete runtime
 seal described above, but was superseded before execution by its stale
-catalogue-builder alias.  V18 retains both boundaries and closes every direct
+catalogue-builder alias.  V19 retains both boundaries and closes every direct
 file alias before admission.  It may admit a partial asset only when Ghidra wrote
 an explicit vectorless primary descriptor for every missing eligible function,
 H2 preserves the same omission identity, unexplained errors and vector-hash
@@ -2021,7 +2031,7 @@ with the successor worker; preserve the work tree as diagnostic evidence.
 The successor production path is enabled only behind the guarded admission
 chain.  The generated queue remains disarmed until the complete chain and every
 declared library stratum have been reviewed together.  Before the ten exact
-library qualifications, run a typed scratch canary through the same v18 queue
+library qualifications, run a typed scratch canary through the same v19 queue
 resolver, claim fence, isolated runtime, cgroup evidence, capture and terminal
 evidence path that production will use.  It must use `typed_canary_root`, an
 isolated scratch coordinator and a scratch output; it must never sync, arm or
@@ -2034,7 +2044,7 @@ jointly enforced controls:
 
 - a passing representative typed-path scratch canary, its matching create-only
   terminal-evidence receipt, and ten fresh exact library-stratum qualification
-  receipts for v18; the fixed qualification-worker runtime receipt and the
+  receipts for v19; the fixed qualification-worker runtime receipt and the
   qualification terminal receipt must bind one exact service invocation, and
   every qualification capture result must embed that runtime-evidence binding;
 - a digest-bound prearm receipt proving the idle main FID ledger, disarmed
@@ -2051,23 +2061,23 @@ jointly enforced controls:
 
 The release order is fixed: focused regressions, complete backend and control-
 panel gates, the opt-in host-shaped transient qualification probe, create-only
-v18 materialization and byte check, the typed scratch canary, all ten fresh
+v19 materialization and byte check, the typed scratch canary, all ten fresh
 exact qualifications, fresh prearm, exact arm, and then an explicit OpenSSL
 `start-block`.  Stop at the first red gate and leave production disarmed.  Do
 not admit SQLite or any later library until OpenSSL has drained all 222 cells
 successfully and its evidence has been reviewed.
 
 The typed-canary mount target must exist before systemd constructs the service
-namespace.  After the v18 closed set has been generated and byte-checked, create
+namespace.  After the v19 closed set has been generated and byte-checked, create
 only that empty, operator-owned mode-0700 root, install the byte-identical
 reviewed unit at its exact user-unit path, and reload the user manager:
 
 ```sh
-install -d -m 0700 /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/typed-canary
+install -d -m 0700 /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/typed-canary
 install -d -m 0700 /home/grayadmin/.config/systemd/user
-install -m 0644 operations/fidb-bsim-typed-canary-v18.service /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v18.service
+install -m 0644 operations/fidb-bsim-typed-canary-v19.service /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v19.service
 systemctl --user daemon-reload
-systemd-analyze --user verify /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v18.service
+systemd-analyze --user verify /home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v19.service
 ```
 
 Do not pre-populate the root: the CLI accepts only the exact empty bootstrap
@@ -2084,11 +2094,11 @@ env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
   -- bsim-queue typed-canary \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
-  --queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v18.typed-canary.queue.toml \
+  --queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v19.typed-canary.queue.toml \
   --check
-/usr/bin/systemctl --user start fidb-bsim-typed-canary-v18.service
-/usr/bin/systemctl --user status fidb-bsim-typed-canary-v18.service --no-pager --full
-/usr/bin/journalctl --user-unit fidb-bsim-typed-canary-v18.service --no-pager
+/usr/bin/systemctl --user start fidb-bsim-typed-canary-v19.service
+/usr/bin/systemctl --user status fidb-bsim-typed-canary-v19.service --no-pager --full
+/usr/bin/journalctl --user-unit fidb-bsim-typed-canary-v19.service --no-pager
 ```
 
 `Type=exec` makes a successful `systemctl start` only a launch result, not a
@@ -2106,7 +2116,7 @@ complete journal and unit evidence, and do not reset, delete, retry or initializ
 qualifications under that generation.
 
 Require that retained passing typed result before initializing the separate
-v18 qualification ledger.  Initialization remains a direct, isolated operator
+v19 qualification ledger.  Initialization remains a direct, isolated operator
 action outside the qualification service because it does not spawn a resolver
 or worker.  It creates the qualification ledger, progress journal and scheduled
 report root that the reviewed unit later mounts writable:
@@ -2115,14 +2125,14 @@ report root that the reviewed unit later mounts writable:
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/supervise_bsim_c10_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/supervise_bsim_c10_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
-  --plan /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v18.toml \
-  --manifest /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/materialized-plan.json \
+  --plan /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v19.toml \
+  --manifest /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/materialized-plan.json \
   init --execute
-install -m 0644 operations/fidb-bsim-qualification-v18.service /home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v18.service
+install -m 0644 operations/fidb-bsim-qualification-v19.service /home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v19.service
 systemctl --user daemon-reload
-systemd-analyze --user verify /home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v18.service
+systemd-analyze --user verify /home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v19.service
 ```
 
 Do not run `canaries --execute` directly.  Start exactly the reviewed static
@@ -2130,33 +2140,33 @@ qualification unit once and do not enable or restart it.  `Type=exec` returns
 after the service process is successfully executed, not after the ten canaries
 finish.  Capture its nonempty 32-lowercase-hex invocation immediately; the
 supervisor rejects a missing or malformed value, or a process outside the sole
-`0::.../fidb-bsim-qualification-v18.service` cgroup-v2 hierarchy, before it
+`0::.../fidb-bsim-qualification-v19.service` cgroup-v2 hierarchy, before it
 opens the ledger or spawns its first child:
 
 ```sh
-/usr/bin/systemctl --user start fidb-bsim-qualification-v18.service
-qualification_invocation=$(/usr/bin/systemctl --user show fidb-bsim-qualification-v18.service --property=InvocationID --value)
+/usr/bin/systemctl --user start fidb-bsim-qualification-v19.service
+qualification_invocation=$(/usr/bin/systemctl --user show fidb-bsim-qualification-v19.service --property=InvocationID --value)
 test "${#qualification_invocation}" -eq 32
 case "$qualification_invocation" in (*[!0-9a-f]*|'') exit 1;; esac
-/usr/bin/systemctl --user status fidb-bsim-qualification-v18.service --no-pager --full
+/usr/bin/systemctl --user status fidb-bsim-qualification-v19.service --no-pager --full
 ```
 
 Poll that service state and the fixed create-only
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/qualification-terminal-evidence.json`;
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/qualification-terminal-evidence.json`;
 never issue a second start.  After termination, retain only the canonical
 journal for the captured invocation, then run the direct read-only supervisor
 status check:
 
 ```sh
-/usr/bin/systemctl --user show fidb-bsim-qualification-v18.service --property=ActiveState --property=SubState --property=Result --property=ExecMainCode --property=ExecMainStatus --no-pager
+/usr/bin/systemctl --user show fidb-bsim-qualification-v19.service --property=ActiveState --property=SubState --property=Result --property=ExecMainCode --property=ExecMainStatus --no-pager
 /usr/bin/journalctl _SYSTEMD_INVOCATION_ID="$qualification_invocation" --no-pager
 env -i HOME=/nonexistent LANG=C LC_ALL=C PATH=/usr/bin:/bin TZ=UTC \
   /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
-  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/supervise_bsim_c10_v18.py \
+  /home/grayadmin/Projects/circl/FIDB-POC-unified/scripts/supervise_bsim_c10_v19.py \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
-  --plan /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v18.toml \
-  --manifest /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/materialized-plan.json \
+  --plan /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v19.toml \
+  --manifest /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/materialized-plan.json \
   status
 ```
 
@@ -2170,22 +2180,22 @@ recorder, reviewed and installed unit identities and exact
 `success`/`exited`/`0` tuple.  A missing, conflicting or failed receipt is a
 terminal gate: preserve the complete root, unit state and one-invocation
 journal, and do not retry.  Do not copy any earlier typed result, terminal
-receipt or qualification receipt into the v18 namespace.
+receipt or qualification receipt into the v19 namespace.
 Only after that status passes may a fresh prearm receipt be created below
-`var/fidb-bsim/scheduled-c10-20261015-v18/`, followed by exact queue arming and
+`var/fidb-bsim/scheduled-c10-20261015-v19/`, followed by exact queue arming and
 the explicit OpenSSL-only `start-block` described below.
 
 The qualification unit is deliberately host- and checkout-specific.  It binds
 the installed fragment digest, exact `ExecStartPre`, `ExecStart` and
 `ExecStopPost`, absence of drop-ins, effective cgroup limits and a mount
-namespace in which only the v18 runtime and report roots are writable below the
+namespace in which only the v19 runtime and report roots are writable below the
 project.  The sealed `materialized-plan.json` and completed `typed-canary/`
 root are overlaid read-only inside that writable runtime root.  Do not run
 `canaries --execute` directly, add a drop-in, or broaden `ReadWritePaths`; any
 such drift invalidates the result.
 
 The following production transition is state-changing and requires separate
-operator authorization after every preceding v18 gate is green.  Run the
+operator authorization after every preceding v19 gate is green.  Run the
 digest review and transition in the same Bash shell.  First derive and display
 the exact closed-set identities; stop and compare all three hashes with the
 reviewed byte-check before continuing:
@@ -2200,13 +2210,13 @@ readonly site_packages="$project_root/.venv/lib/python3.14/site-packages"
 readonly isolated_launcher="$project_root/scripts/bsim_isolated_cli.py"
 readonly preflight_runner="$project_root/scripts/preflight_bsim_c10.py"
 
-readonly generated_plan="$project_root/bsim/backfill-c10-fresh-v18.toml"
-readonly manifest="$project_root/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/materialized-plan.json"
-readonly disarmed_queue="$project_root/bsim/backfill-c10-fresh-v18.queue.toml"
-readonly armed_queue="$project_root/bsim/backfill-c10-fresh-v18.armed.queue.toml"
+readonly generated_plan="$project_root/bsim/backfill-c10-fresh-v19.toml"
+readonly manifest="$project_root/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/materialized-plan.json"
+readonly disarmed_queue="$project_root/bsim/backfill-c10-fresh-v19.queue.toml"
+readonly armed_queue="$project_root/bsim/backfill-c10-fresh-v19.armed.queue.toml"
 
-readonly runtime_root="$project_root/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18"
-readonly report_root="$project_root/var/fidb-bsim/scheduled-c10-20261015-v18"
+readonly runtime_root="$project_root/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19"
+readonly report_root="$project_root/var/fidb-bsim/scheduled-c10-20261015-v19"
 readonly coordinator_state="$runtime_root/coordinator.sqlite3"
 readonly qualification_ledger="$runtime_root/qualification-ledger.sqlite3"
 readonly historical_c53_ledger="$project_root/var/fidb-bsim/c53-bsim-backfill-v1.sqlite3"
@@ -2329,7 +2339,7 @@ path = PurePosixPath(reference["path"])
 if (
     path.parent
     != PurePosixPath(
-        "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/admissions"
+        "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/admissions"
     )
     or re.fullmatch(r"[0-9a-f]{64}\.json", path.name) is None
 ):
@@ -2339,7 +2349,7 @@ print(path.as_posix())'
 readonly arm_receipt_relative
 
 case "$arm_receipt_relative" in
-  var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/admissions/*.json) ;;
+  var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/admissions/*.json) ;;
   *)
     /usr/bin/printf 'unexpected arm receipt path: %s\n' \
       "$arm_receipt_relative" >&2
@@ -2411,7 +2421,7 @@ individual short-lived receipt.
 
 Worker failure records the fenced job transition and queue pause in one SQLite
 transaction.  Lease expiry automatically records a durable stop without
-silently re-leasing the expired work.  For v18, every manual coordinator
+silently re-leasing the expired work.  For v19, every manual coordinator
 recovery mutation is deliberately disabled: `pause`, `disarm-for-recovery`,
 `recover-expired`, resume, reconfiguration and every requeue command require a
 future separately reviewed minimal recovery authority.  Do not bypass that
@@ -2456,10 +2466,10 @@ env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
   --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
-  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v18.armed.queue.toml \
+  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v19.armed.queue.toml \
   -- bsim-queue status \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
-  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/coordinator.sqlite3 \
+  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/coordinator.sqlite3 \
   --full
 env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
@@ -2467,10 +2477,10 @@ env -i /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/bin/python \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
   --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
   --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
-  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v18.armed.queue.toml \
+  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v19.armed.queue.toml \
   -- bsim-queue doctor \
   --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
-  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v18/coordinator.sqlite3
+  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19/coordinator.sqlite3
 /usr/bin/systemctl --user status 'fidb-bsim-worker@*.service'
 /usr/bin/journalctl --user -u 'fidb-bsim-worker@*.service' -n 200
 ```
