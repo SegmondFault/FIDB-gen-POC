@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import signal
@@ -102,12 +103,12 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v16.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v17.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v16/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v17/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v16.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v16.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v17.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v17.armed.queue.toml")
 _V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
 _V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 _V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
@@ -120,6 +121,12 @@ _V15_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v15.typed-canary.queue.t
 _V15_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v15/coordinator.sqlite3"
 )
+_V16_QUEUE = Path("bsim/backfill-c10-fresh-v16.queue.toml")
+_V16_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v16.armed.queue.toml")
+_V16_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v16.typed-canary.queue.toml")
+_V16_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v16/coordinator.sqlite3"
+)
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -128,6 +135,10 @@ CAPTURE_RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
 WORKER_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 TYPED_CANARY_RESULT_SCHEMA = "fidb-bsim-c10-typed-canary-result/v1"
+TYPED_CANARY_TERMINAL_SCHEMA = "fidb-bsim-typed-canary-terminal-evidence/v1"
+TYPED_CANARY_TERMINAL_DOMAIN = "fidb-bsim-typed-canary-terminal-evidence-v1"
+TYPED_CANARY_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
+_INVOCATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 MAX_BSIM_WORKERS = 10
 PRODUCTION_EXECUTION_ENABLED = True
 PRODUCTION_EXECUTION_BLOCKER = None
@@ -172,9 +183,11 @@ _DISABLED_DB_RECOVERY_COMMANDS = frozenset(
 _V14_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V15_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V16_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V17_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V16_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V17_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
     "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
@@ -189,7 +202,8 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v16.service"),
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v17.service"),
+    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal.py",
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "runtime_module": "src/fidb_poc/bsim_runtime.py",
@@ -522,6 +536,34 @@ def _typed_mount_sandbox_document(
     }
 
 
+def _typed_terminal_recorder_command(
+    *, root: Path, typed_root: Path, unit: str
+) -> list[str]:
+    """Return the exact reviewed ExecStopPost argv for terminal evidence."""
+
+    return [
+        str(root / ".venv/bin/python"),
+        "-I",
+        "-S",
+        "-B",
+        "-X",
+        f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
+        str(root / "scripts/record_bsim_typed_terminal.py"),
+        "--project-root",
+        str(root),
+        "--typed-root",
+        str(typed_root),
+        "--result",
+        str(typed_root / "typed-canary-result.json"),
+        "--output",
+        str(typed_root / "terminal-evidence.json"),
+        "--unit",
+        unit,
+        "--unit-fragment",
+        str(TYPED_CANARY_UNIT_ROOT / unit),
+    ]
+
+
 def _typed_systemd_sandbox_document(
     *,
     root: Path,
@@ -538,6 +580,7 @@ def _typed_systemd_sandbox_document(
         "ExecStartPre",
         "ExecStart",
         "ExecStartPost",
+        "ExecStopPost",
         "Environment",
         "UnsetEnvironment",
         "ControlGroup",
@@ -667,6 +710,13 @@ def _typed_systemd_sandbox_document(
         )
     if command_argv(observed["ExecStartPost"]):
         raise BSimQueueCliError("typed-canary systemd unit has an ExecStartPost")
+    expected_stop = " ".join(
+        _typed_terminal_recorder_command(root=root, typed_root=typed_root, unit=unit)
+    )
+    if command_argv(observed["ExecStopPost"]) != [expected_stop]:
+        raise BSimQueueCliError(
+            "typed-canary effective ExecStopPost differs from reviewed authority"
+        )
     if not observed["SystemCallFilter"] or "mount" not in observed["SystemCallFilter"]:
         raise BSimQueueCliError(
             "typed-canary systemd unit does not retain its mount syscall filter"
@@ -718,7 +768,7 @@ def _parse_systemctl_show_properties(
     if len(set(requested)) != len(requested):
         raise BSimQueueCliError(f"{label} systemd property request is ambiguous")
     requested_set = set(requested)
-    command_lists = {"ExecStartPre", "ExecStart", "ExecStartPost"}
+    command_lists = {"ExecStartPre", "ExecStart", "ExecStartPost", "ExecStopPost"}
     values: dict[str, list[str]] = {}
     for line in output.splitlines():
         key, separator, value = line.partition("=")
@@ -1255,6 +1305,12 @@ def _worker_cgroup_document(
         assert typed_service_source is not None
         assert typed_service_sha256 is not None
         assert project_root is not None
+        invocation_id = os.environ.get("INVOCATION_ID", "")
+        if _INVOCATION_ID.fullmatch(invocation_id) is None:
+            raise BSimQueueCliError(
+                "typed-canary runtime lacks an exact systemd invocation ID"
+            )
+        document["invocation_id"] = invocation_id
         document["sandbox"] = _typed_systemd_sandbox_document(
             root=project_root.resolve(),
             typed_root=typed_sandbox_root.resolve(),
@@ -1573,7 +1629,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v16.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v17.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -1590,6 +1646,30 @@ def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path,
     )
     if sha256_file(source) != digest:
         raise BSimQueueCliError("typed-canary service template changed")
+    return source, digest
+
+
+def _typed_terminal_recorder_authority(
+    root: Path, plan: Mapping[str, Any]
+) -> tuple[Path, str]:
+    execution = _mapping(plan.get("execution"), "plan execution")
+    expected_relative = "scripts/record_bsim_typed_terminal.py"
+    source = _safe_project_path(
+        root,
+        execution.get("typed_terminal_recorder"),
+        "typed terminal recorder",
+        file=True,
+    )
+    if source != (root / expected_relative).resolve():
+        raise BSimQueueCliError(
+            "plan does not select the reviewed typed terminal recorder"
+        )
+    digest = _sha(
+        execution.get("typed_terminal_recorder_sha256"),
+        "typed terminal recorder digest",
+    )
+    if sha256_file(source) != digest:
+        raise BSimQueueCliError("typed terminal recorder changed")
     return source, digest
 
 
@@ -4363,6 +4443,144 @@ def _validate_typed_canary_result(
     return result
 
 
+def _validate_typed_terminal_evidence(
+    *,
+    root: Path,
+    typed_root: Path,
+    result_path: Path,
+    result: Mapping[str, Any],
+    authority: tuple[Path, dict[str, Any], Path, dict[str, Any], Path],
+    descriptor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Bind a durable exited/0 systemd outcome to the exact typed result."""
+
+    _manifest_path, _manifest, _plan_path, plan, _runtime_root = authority
+    plan_typed = _mapping(plan.get("typed_canary"), "plan typed canary")
+    unit = descriptor.get("systemd_unit")
+    if (
+        plan_typed.get("require_terminal_evidence") is not True
+        or descriptor.get("require_terminal_evidence") is not True
+        or unit != "fidb-bsim-typed-canary-v17.service"
+    ):
+        raise BSimQueueCliError(
+            "typed-canary authority does not require the v17 terminal boundary"
+        )
+    terminal_path = typed_root / "terminal-evidence.json"
+    if not terminal_path.is_file() or terminal_path.is_symlink():
+        raise BSimQueueCliError("typed-canary terminal evidence is unavailable")
+    terminal = _load_json(terminal_path, "typed-canary terminal evidence")
+    fields = {
+        "schema_version",
+        "status",
+        "recorded_at",
+        "systemd_unit",
+        "invocation_id",
+        "service_result",
+        "exit_code",
+        "exit_status",
+        "typed_canary_result",
+        "recorder",
+        "unit_fragment",
+        "failures",
+        "evidence_id",
+    }
+    core = {key: value for key, value in terminal.items() if key != "evidence_id"}
+    invocation_id = terminal.get("invocation_id")
+    if (
+        set(terminal) != fields
+        or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
+        or terminal.get("status") != "pass"
+        or terminal.get("systemd_unit") != unit
+        or terminal.get("service_result") != "success"
+        or terminal.get("exit_code") != "exited"
+        or terminal.get("exit_status") != "0"
+        or terminal.get("failures") != []
+        or not isinstance(invocation_id, str)
+        or _INVOCATION_ID.fullmatch(invocation_id) is None
+        or terminal.get("evidence_id")
+        != _canonical_sha256({"domain": TYPED_CANARY_TERMINAL_DOMAIN, "evidence": core})
+    ):
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence is not an exact exited/0 pass"
+        )
+    try:
+        recorded_at = datetime.fromisoformat(str(terminal.get("recorded_at")))
+        completed_at = datetime.fromisoformat(str(result.get("completed_at")))
+    except ValueError as error:
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence has an invalid timestamp"
+        ) from error
+    if (
+        recorded_at.tzinfo is None
+        or recorded_at.utcoffset() is None
+        or completed_at.tzinfo is None
+        or completed_at.utcoffset() is None
+        or recorded_at < completed_at
+    ):
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence timestamp precedes its result"
+        )
+    expected_result = _relative_identity(result_path, root)
+    if terminal.get("typed_canary_result") != expected_result:
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence binds a different result"
+        )
+    recorder_source, recorder_sha256 = _typed_terminal_recorder_authority(root, plan)
+    expected_recorder = _relative_identity(recorder_source, root)
+    if (
+        expected_recorder.get("sha256") != recorder_sha256
+        or terminal.get("recorder") != expected_recorder
+    ):
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence binds a different recorder"
+        )
+    service_source, service_sha256 = _typed_service_authority(root, plan)
+    expected_fragment_path = TYPED_CANARY_UNIT_ROOT / str(unit)
+    if (
+        expected_fragment_path.is_symlink()
+        or not expected_fragment_path.is_file()
+        or sha256_file(expected_fragment_path) != service_sha256
+    ):
+        raise BSimQueueCliError(
+            "typed-canary installed unit differs from reviewed authority"
+        )
+    expected_fragment = {
+        "path": str(expected_fragment_path),
+        "bytes": expected_fragment_path.stat().st_size,
+        "sha256": service_sha256,
+    }
+    if terminal.get("unit_fragment") != expected_fragment:
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence binds a different installed unit"
+        )
+    runtime_path = _referenced_file(
+        result.get("worker_runtime_evidence"),
+        root,
+        "typed-canary worker runtime evidence",
+    )
+    runtime = _load_json(runtime_path, "typed-canary worker runtime evidence")
+    sandbox = _mapping(runtime.get("sandbox"), "typed-canary systemd sandbox")
+    properties = _mapping(
+        sandbox.get("properties"), "typed-canary effective systemd properties"
+    )
+    if (
+        runtime.get("schema_version") != WORKER_RUNTIME_SCHEMA
+        or runtime.get("status") != "pass"
+        or runtime.get("worker_id") != "typed-canary-v17"
+        or runtime.get("unit") != unit
+        or runtime.get("invocation_id") != invocation_id
+        or sandbox.get("status") != "pass"
+        or sandbox.get("unit") != unit
+        or sandbox.get("fragment") != expected_fragment
+        or sandbox.get("reviewed_fragment") != _relative_identity(service_source, root)
+        or properties.get("FragmentPath") != str(expected_fragment_path)
+    ):
+        raise BSimQueueCliError(
+            "typed-canary terminal evidence does not bind its runtime invocation"
+        )
+    return terminal
+
+
 def _typed_canary_environment(typed_root: Path) -> None:
     expected = {
         "TMPDIR": typed_root / "tmp",
@@ -4498,6 +4716,14 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
             state=state,
             queue_path=queue_path,
         )
+        _validate_typed_terminal_evidence(
+            root=root,
+            typed_root=typed_root,
+            result_path=result_path,
+            result=result,
+            authority=authority,
+            descriptor=descriptor,
+        )
         _print_json(result)
         return 0
     bootstrap_state = _typed_canary_bootstrap_state(typed_root)
@@ -4523,7 +4749,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v16",
+        "typed-canary-v17",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -4605,13 +4831,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v16",
+            worker_id="typed-canary-v17",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v16",
+                "typed-canary-v17",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -4755,7 +4981,18 @@ def _targets_v15_authority(arguments: argparse.Namespace, root: Path) -> bool:
 
 
 def _targets_v16_authority(arguments: argparse.Namespace, root: Path) -> bool:
-    """Recognize current v16 authority, including hardlink aliases."""
+    """Recognize historical v16 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V16_QUEUE, _V16_ARMED_QUEUE, _V16_TYPED_CANARY_QUEUE),
+        state_path=_V16_STATE,
+    )
+
+
+def _targets_v17_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v17 authority, including hardlink aliases."""
 
     return _targets_generation_authority(
         arguments,
@@ -4785,6 +5022,7 @@ def _require_generation_sealed_entry(
             ("v14", _targets_v14_authority),
             ("v15", _targets_v15_authority),
             ("v16", _targets_v16_authority),
+            ("v17", _targets_v17_authority),
         )
         if generation in generations and predicate(arguments, root)
     )
@@ -4830,17 +5068,23 @@ def _require_v15_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_v16_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Apply the current v16 fail-closed entry boundary."""
+    """Preserve the historical v16 fail-closed entry boundary."""
 
     _require_generation_sealed_entry(arguments, generations=frozenset({"v16"}))
 
 
+def _require_v17_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v17 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v17"}))
+
+
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect preserved v14/v15 and current v16 authority routes."""
+    """Protect preserved v14/v15/v16 and current v17 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
-        generations=frozenset({"v14", "v15", "v16"}),
+        generations=frozenset({"v14", "v15", "v16", "v17"}),
     )
 
 

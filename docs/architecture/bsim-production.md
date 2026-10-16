@@ -10,19 +10,19 @@ admit or execute a C10 or C53 cell, create a live PostgreSQL BSim database, or
 change retention policy.
 
 The current successor input is the reviewed create-only
-`bsim/backfill-c10-fresh-v16.intent.toml`.  After explicit human review it
+`bsim/backfill-c10-fresh-v17.intent.toml`.  After explicit human review it
 materializes a disarmed plan, the exact manifest, the disarmed queue, its
-immutable armed successor queue and the isolated typed-canary queue.  The v16
+immutable armed successor queue and the isolated typed-canary queue.  The v17
 plan binds the clean source commit that generated it, so every source and
 intent commit must precede closed-set generation and no generated member may
 be committed afterward.  Any later commit invalidates that authority and
-requires a new successor generation rather than an overwrite.  The v16
-namespace is deliberately separate: v1-v15 plans, queues, runtimes, receipts
+requires a new successor generation rather than an overwrite.  The v17
+namespace is deliberately separate: v1-v16 plans, queues, runtimes, receipts
 and qualification evidence remain historical and must never be overwritten or
-treated as v16 authority.  Its runtime root is
-`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v16`, its operator-report root
-is `var/fidb-bsim/scheduled-c10-20261015-v16`, and its typed service is
-`fidb-bsim-typed-canary-v16.service`.
+treated as v17 authority.  Its runtime root is
+`var/fidb-bsim/c10-bsim-fresh-sealed-generation-v17`, its operator-report root
+is `var/fidb-bsim/scheduled-c10-20261015-v17`, and its typed service is
+`fidb-bsim-typed-canary-v17.service`.
 
 V11 was materialized but never qualified or executed.  V12 added the sealed
 runtime and typed path, but its inherited catalogue-builder pin did not match
@@ -77,8 +77,21 @@ native libraries, three host tools and installed byte-identical unit fragment.
 It retains per-reference byte/digest checks and the independent authoritative
 runtime, tool and systemd-fragment comparisons; it does not admit arbitrary
 external files or path prefixes.  Those changed verifier, wrapper and namespace
-bytes require a fresh v16 clean-commit materialization, typed canary and ten
-exact qualifications.
+bytes required a fresh v16 clean-commit materialization and typed canary.  The
+application result passed with SHA-256
+`9d46fcc68443f62613eee1ff1b7b9b461d1d67cb8f18247abc2207f03eed8891`,
+but systemd v261 immediately garbage-collected the successful static unit under
+`CollectMode=inactive`.  Its post-run properties therefore lost the literal
+`Result=success`, `ExecMainCode=exited`, `ExecMainStatus=0` and invocation tuple,
+while the canonical journal exposed no `SERVICE_RESULT`/`EXIT_CODE`/`EXIT_STATUS`.
+`JOB_RESULT=done` covers only the start job.  V16 is consequently terminal:
+preserve its result and journal, do not retry or qualify it.
+
+V17 retains the verifier repair and adds a plan-pinned create-only
+`ExecStopPost` recorder.  Its `terminal-evidence.json` binds the application
+result, installed reviewed unit, recorder bytes, invocation ID and literal
+systemd exit tuple before garbage collection.  The terminal receipt is a
+required typed-canary and prearm input; absence or mismatch stops the generation.
 
 The v6 qualification is preserved as a failed historical generation: its
 fresh-object entrypoint stopped at an obsolete complete-only status check after
@@ -92,10 +105,10 @@ canonicalized to 35 exact executable-MD5 identities.  The v9 wrapper derived
 that canonical denominator from the separately verified Program mapping while
 retaining all 43 occurrence bindings, then qualified nine strata before an
 operator-requested pause during GMP H2 verification.  V10 subsequently passed
-all ten exact qualification strata without arming production.  The v16
+all ten exact qualification strata without arming production.  The v17
 successor keeps that scientific contract while pinning the corrected complete
 file-alias closure, guarded production, recovery and multi-worker-drain
-implementation.  No earlier receipt or runtime output is reused as v16
+implementation.  No earlier receipt or runtime output is reused as v17
 qualification.
 
 The sole source authority for this successor is each selected FID cell seal's

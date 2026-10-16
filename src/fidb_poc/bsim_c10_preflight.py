@@ -39,6 +39,7 @@ from fidb_poc.bsim_runtime import (
     BSimRuntimeError,
     HOST_OS_TCB_RESIDUAL,
     OUTER_UNSET_ENVIRONMENT,
+    PYTHON_PYCACHE_PREFIX,
     PYTHON_STDLIB_REQUIRED_ABSENT_PATHS,
     isolated_bsim_cli_command,
     validate_sealed_runtime_profile,
@@ -55,6 +56,9 @@ EXPECTED_LIBRARIES = 10
 EXPECTED_CELLS = 2_220
 EXPECTED_CANARIES = 10
 MAX_VALIDITY_SECONDS = 300
+TYPED_CANARY_TERMINAL_SCHEMA = "fidb-bsim-typed-canary-terminal-evidence/v1"
+TYPED_CANARY_TERMINAL_DOMAIN = "fidb-bsim-typed-canary-terminal-evidence-v1"
+TYPED_CANARY_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
 REQUIRED_PREFLIGHT_GATES = frozenset(
     {
         "generated-plan-recompute",
@@ -89,6 +93,7 @@ REQUIRED_PREFLIGHT_BINDINGS = frozenset(
     }
 )
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
+_INVOCATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*\Z")
 
 
@@ -596,7 +601,8 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
-        "systemd_unit": "fidb-bsim-typed-canary-v16.service",
+        "require_terminal_evidence": True,
+        "systemd_unit": "fidb-bsim-typed-canary-v17.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1567,6 +1573,32 @@ def _validate_typed_allocation_generation(
     return document
 
 
+def _typed_terminal_recorder_command(
+    *, project_root: Path, typed_root: Path, unit: str
+) -> list[str]:
+    return [
+        str(project_root / ".venv/bin/python"),
+        "-I",
+        "-S",
+        "-B",
+        "-X",
+        f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
+        str(project_root / "scripts/record_bsim_typed_terminal.py"),
+        "--project-root",
+        str(project_root),
+        "--typed-root",
+        str(typed_root),
+        "--result",
+        str(typed_root / "typed-canary-result.json"),
+        "--output",
+        str(typed_root / "terminal-evidence.json"),
+        "--unit",
+        unit,
+        "--unit-fragment",
+        str(TYPED_CANARY_UNIT_ROOT / unit),
+    ]
+
+
 def _validate_typed_runtime_evidence(
     *,
     project_root: Path,
@@ -1590,12 +1622,15 @@ def _validate_typed_runtime_evidence(
         cpu_ratio_is_exact = False
     unit = descriptor.get("systemd_unit")
     cgroup_path = document.get("cgroup_path")
+    invocation_id = document.get("invocation_id")
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v16"
+        or document.get("worker_id") != "typed-canary-v17"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
+        or not isinstance(invocation_id, str)
+        or _INVOCATION_ID.fullmatch(invocation_id) is None
         or not isinstance(cgroup_path, str)
         or not cgroup_path.startswith("/")
         or Path(cgroup_path).name != unit
@@ -1657,7 +1692,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v16.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v17.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -1671,6 +1706,13 @@ def _validate_typed_runtime_evidence(
         f"/usr/bin/install -d -m 0700 {typed_root / name}"
         for name in ("tmp", "home", "xdg-cache", "xdg-config", "xdg-data")
     ]
+    expected_stop = " ".join(
+        _typed_terminal_recorder_command(
+            project_root=project_root,
+            typed_root=typed_root,
+            unit=str(unit),
+        )
+    )
     expected_properties = {
         "DropInPaths": "",
         "ProtectSystem": "strict",
@@ -1732,6 +1774,7 @@ def _validate_typed_runtime_evidence(
         or command_argv(properties.get("ExecStartPre")) != expected_pre
         or command_argv(properties.get("ExecStart")) != [expected_command]
         or command_argv(properties.get("ExecStartPost"))
+        or command_argv(properties.get("ExecStopPost")) != [expected_stop]
         or "mount" not in str(properties.get("SystemCallFilter", ""))
     ):
         raise C10PreflightError(
@@ -1776,6 +1819,150 @@ def _validate_typed_runtime_evidence(
     return document
 
 
+def _validate_typed_terminal_evidence(
+    *,
+    project_root: Path,
+    typed_root: Path,
+    terminal_path: Path,
+    result_path: Path,
+    result: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+    descriptor: Mapping[str, Any],
+    plan: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Require durable systemd success/exited/0 for the exact typed invocation."""
+
+    _regular_file(terminal_path, "typed-canary terminal evidence")
+    terminal = _load_json(terminal_path, "typed-canary terminal evidence")
+    fields = {
+        "schema_version",
+        "status",
+        "recorded_at",
+        "systemd_unit",
+        "invocation_id",
+        "service_result",
+        "exit_code",
+        "exit_status",
+        "typed_canary_result",
+        "recorder",
+        "unit_fragment",
+        "failures",
+        "evidence_id",
+    }
+    core = {key: value for key, value in terminal.items() if key != "evidence_id"}
+    unit = descriptor.get("systemd_unit")
+    invocation_id = terminal.get("invocation_id")
+    if (
+        descriptor.get("require_terminal_evidence") is not True
+        or unit != "fidb-bsim-typed-canary-v17.service"
+        or set(terminal) != fields
+        or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
+        or terminal.get("status") != "pass"
+        or terminal.get("systemd_unit") != unit
+        or terminal.get("service_result") != "success"
+        or terminal.get("exit_code") != "exited"
+        or terminal.get("exit_status") != "0"
+        or terminal.get("failures") != []
+        or not isinstance(invocation_id, str)
+        or _INVOCATION_ID.fullmatch(invocation_id) is None
+        or terminal.get("evidence_id")
+        != canonical_sha256({"domain": TYPED_CANARY_TERMINAL_DOMAIN, "evidence": core})
+    ):
+        raise C10PreflightError(
+            "typed-canary terminal evidence is not an exact exited/0 pass"
+        )
+    try:
+        recorded_at = datetime.fromisoformat(str(terminal.get("recorded_at")))
+        completed_at = datetime.fromisoformat(str(result.get("completed_at")))
+    except ValueError as error:
+        raise C10PreflightError(
+            "typed-canary terminal evidence has an invalid timestamp"
+        ) from error
+    if (
+        recorded_at.tzinfo is None
+        or recorded_at.utcoffset() is None
+        or completed_at.tzinfo is None
+        or completed_at.utcoffset() is None
+        or recorded_at < completed_at
+    ):
+        raise C10PreflightError(
+            "typed-canary terminal evidence timestamp precedes its result"
+        )
+    if terminal.get("typed_canary_result") != _file_reference(
+        result_path, project_root
+    ):
+        raise C10PreflightError(
+            "typed-canary terminal evidence binds a different result"
+        )
+    execution = _mapping(plan.get("execution"), "plan execution")
+    recorder = _inside(
+        project_root,
+        str(execution.get("typed_terminal_recorder")),
+        "typed terminal recorder",
+    )
+    expected_recorder = (
+        project_root / "scripts/record_bsim_typed_terminal.py"
+    ).resolve()
+    recorder_sha256 = _digest(
+        execution.get("typed_terminal_recorder_sha256"),
+        "typed terminal recorder digest",
+    )
+    _regular_file(recorder, "typed terminal recorder")
+    if (
+        recorder != expected_recorder
+        or sha256_file(recorder) != recorder_sha256
+        or terminal.get("recorder") != _file_reference(recorder, project_root)
+    ):
+        raise C10PreflightError(
+            "typed-canary terminal evidence binds a different recorder"
+        )
+    service_source = _inside(
+        project_root,
+        str(execution.get("typed_canary_service_template")),
+        "typed-canary service authority",
+    )
+    expected_service = (
+        project_root / "operations/fidb-bsim-typed-canary-v17.service"
+    ).resolve()
+    service_sha256 = _digest(
+        execution.get("typed_canary_service_template_sha256"),
+        "typed-canary service authority digest",
+    )
+    _regular_file(service_source, "typed-canary service authority")
+    fragment_path = TYPED_CANARY_UNIT_ROOT / str(unit)
+    _regular_file(fragment_path, "typed-canary installed fragment")
+    expected_fragment = {
+        "path": str(fragment_path.resolve()),
+        "sha256": sha256_file(fragment_path),
+        "bytes": fragment_path.stat().st_size,
+    }
+    sandbox = _mapping(runtime.get("sandbox"), "typed-canary systemd sandbox")
+    properties = _mapping(
+        sandbox.get("properties"), "typed-canary effective systemd properties"
+    )
+    if (
+        service_source != expected_service
+        or sha256_file(service_source) != service_sha256
+        or expected_fragment.get("sha256") != service_sha256
+        or terminal.get("unit_fragment") != expected_fragment
+        or runtime.get("schema_version") != "fidb-bsim-worker-runtime/v1"
+        or runtime.get("status") != "pass"
+        or runtime.get("worker_id") != "typed-canary-v17"
+        or runtime.get("unit") != unit
+        or runtime.get("invocation_id") != invocation_id
+        or sandbox.get("status") != "pass"
+        or sandbox.get("unit") != unit
+        or sandbox.get("fragment") != expected_fragment
+        or sandbox.get("reviewed_fragment")
+        != _file_reference(service_source, project_root)
+        or properties.get("FragmentPath") != str(fragment_path)
+    ):
+        raise C10PreflightError(
+            "typed-canary terminal evidence does not bind its runtime invocation"
+        )
+    return terminal
+
+
 def _expected_worker_code_identity(
     project_root: Path, plan: Mapping[str, Any]
 ) -> dict[str, dict[str, object]]:
@@ -1795,6 +1982,7 @@ def _expected_worker_code_identity(
         "isolated_cli_launcher",
         "worker_service_template",
         "typed_canary_service_template",
+        "typed_terminal_recorder",
         "capture_support_driver",
         "capture_verifier",
         "runtime_module",
@@ -2055,6 +2243,7 @@ def verify_typed_canary(
         project_root, outputs.get("typed_canary_root"), "typed-canary root"
     )
     result_path = typed_root / "typed-canary-result.json"
+    terminal_path = typed_root / "terminal-evidence.json"
     state_path = typed_root / "coordinator.sqlite3"
     queue_path = _inside(
         project_root,
@@ -2218,7 +2407,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v16"
+        or attempt.get("worker_id") != "typed-canary-v17"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")
@@ -2306,10 +2495,20 @@ def verify_typed_canary(
         plan_path=plan_path,
         manifest_path=manifest_path,
     )
-    _validate_typed_runtime_evidence(
+    runtime = _validate_typed_runtime_evidence(
         project_root=project_root,
         typed_root=typed_root,
         path=retained["worker_runtime_evidence"],
+        descriptor=descriptor,
+        plan=plan,
+    )
+    _validate_typed_terminal_evidence(
+        project_root=project_root,
+        typed_root=typed_root,
+        terminal_path=terminal_path,
+        result_path=result_path,
+        result=result,
+        runtime=runtime,
         descriptor=descriptor,
         plan=plan,
     )
@@ -2360,6 +2559,7 @@ def verify_typed_canary(
         "worker_runtime_evidence": _file_reference(
             retained["worker_runtime_evidence"], project_root
         ),
+        "terminal_evidence": _file_reference(terminal_path, project_root),
         "cell_seal": _file_reference(retained["cell_seal"], project_root),
         "production_admission_effect": "none",
         "counts_toward_stratum_qualification": False,

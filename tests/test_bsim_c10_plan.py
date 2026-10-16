@@ -89,6 +89,36 @@ V14_TRACKED_AUTHORITY_SHA256 = {
     ),
 }
 
+V15_TRACKED_AUTHORITY_SHA256 = {
+    "bsim/backfill-c10-fresh-v15.intent.toml": (
+        "47a5a77cf28bee21ecbc35784c1a3f8a6d3cc8bceedc0ebc465aa611741e55a3"
+    ),
+    "operations/fidb-bsim-typed-canary-v15.service": (
+        "7a533e5fe6a1650e7b148ccd9713a844bc753171c5ee7d375810c7b7f2adf0cb"
+    ),
+    "scripts/supervise_bsim_c10_v15.py": (
+        "87061e7401edcc75856f9b4043cac1c66982db1a72ede3b5987ec94325e549e8"
+    ),
+    "scripts/bsim_c10_work_v15.py": (
+        "4ea6b9290380ae86a6bc8fa4be8c3f510ded6000b56d6f33f7a1ea10a35ea9cc"
+    ),
+}
+
+V16_TRACKED_AUTHORITY_SHA256 = {
+    "bsim/backfill-c10-fresh-v16.intent.toml": (
+        "ca4109cb235de837969207f547d23c9830b7d5788f2de9cae4ded586e0f62ab5"
+    ),
+    "operations/fidb-bsim-typed-canary-v16.service": (
+        "fe8c4d287fc30320bfbce6b8a02a5f5b670baa7000c139a990dd6ca18895887f"
+    ),
+    "scripts/supervise_bsim_c10_v16.py": (
+        "75f828c30772282a9268e6631b72efdd3db55f7f53218dd7d93aad28a709a7c6"
+    ),
+    "scripts/bsim_c10_work_v16.py": (
+        "b9692842da5c0e587b17f560735e06c495457546ee8a1a3b1b7f94765d0ecfaa"
+    ),
+}
+
 
 def _digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
@@ -264,7 +294,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v16.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v17.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -616,7 +646,8 @@ max_workers = 1
 require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
-systemd_unit = "fidb-bsim-typed-canary-v16.service"
+require_terminal_evidence = true
+systemd_unit = "fidb-bsim-typed-canary-v17.service"
 
 """
         fresh_text = (
@@ -1011,6 +1042,26 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
                     ).hexdigest(),
                 )
 
+    def test_v15_tracked_authority_is_preserved_byte_for_byte(self) -> None:
+        for relative, expected in V15_TRACKED_AUTHORITY_SHA256.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    expected,
+                    hashlib.sha256(
+                        (REPOSITORY_ROOT / relative).read_bytes()
+                    ).hexdigest(),
+                )
+
+    def test_v16_tracked_authority_is_preserved_byte_for_byte(self) -> None:
+        for relative, expected in V16_TRACKED_AUTHORITY_SHA256.items():
+            with self.subTest(relative=relative):
+                self.assertEqual(
+                    expected,
+                    hashlib.sha256(
+                        (REPOSITORY_ROOT / relative).read_bytes()
+                    ).hexdigest(),
+                )
+
     def _reviewed_intent(self, directory: Path) -> Path:
         source = (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         document = tomllib.loads(source)
@@ -1033,7 +1084,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v16_intent_records_explicit_human_review_before_materialization(
+    def test_v17_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1044,7 +1095,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v16_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v17_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1061,7 +1112,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v16_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v17_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1069,9 +1120,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v16.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v17.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v16.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v17.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1184,8 +1235,16 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v16.py",
+            "scripts/supervise_bsim_c10_v17.py",
             qualification_execution["campaign_supervisor"],
+        )
+        self.assertEqual(
+            "scripts/record_bsim_typed_terminal.py",
+            execution["typed_terminal_recorder"],
+        )
+        self.assertEqual(
+            sha256_file(REPOSITORY_ROOT / execution["typed_terminal_recorder"]),
+            execution["typed_terminal_recorder_sha256"],
         )
         self.assertEqual(
             "scripts/supervise_bsim_c10.py",
@@ -1352,7 +1411,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
 
         result = verify_plan_pins(REPOSITORY_ROOT, tomllib.loads(rendered))
 
-        self.assertEqual(101, result["binding_count"])
+        self.assertEqual(102, result["binding_count"])
 
 
 if __name__ == "__main__":

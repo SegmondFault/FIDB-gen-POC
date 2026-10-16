@@ -10,6 +10,7 @@ import tomllib
 import unittest
 from unittest.mock import patch
 
+from fidb_poc import bsim_c10_preflight
 from fidb_poc.bsim_c10_preflight import (
     C10PreflightError,
     _connect_sqlite_read_only,
@@ -159,7 +160,8 @@ class C10PreflightTests(unittest.TestCase):
             "require_h2_round_trip = true",
             "required_before_production_arm = true",
             "counts_toward_stratum_qualification = false",
-            'systemd_unit = "fidb-bsim-typed-canary-v16.service"',
+            "require_terminal_evidence = true",
+            'systemd_unit = "fidb-bsim-typed-canary-v17.service"',
             "",
             "[catalogue]",
             'live_backend = "disabled-portable-signatures-only"',
@@ -333,7 +335,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
             _repository_builders(self.root, plan)
 
-    def test_v16_plan_contract_requires_sealed_runtime_boundary(self) -> None:
+    def test_v17_plan_contract_requires_sealed_runtime_boundary(self) -> None:
         plan = tomllib.loads(self.plan_text)
         plan["profile"] = {
             "source_git_commit": "a" * 40,
@@ -381,7 +383,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
-    def test_v16_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
+    def test_v17_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
         pins = self.root / "pins"
         pins.mkdir()
         common = pins / "common.bin"
@@ -571,7 +573,7 @@ class C10PreflightTests(unittest.TestCase):
         ):
             verify_plan_pins(self.root, plan)
 
-    def test_v16_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
+    def test_v17_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
         execution_root = self.root / "opt/ghidra"
         execution_root.mkdir(parents=True)
         expected = "a" * 64
@@ -1229,19 +1231,21 @@ class TypedCanaryVerificationTests(unittest.TestCase):
     def _write_typed_canary_fixture(self) -> dict[str, object]:
         typed_root = self.root / "var/fidb-bsim/c10-test/typed-canary"
         typed_root.mkdir(parents=True)
-        queue_path = self.root / "bsim/backfill-c10-fresh-v16.typed-canary.queue.toml"
+        queue_path = self.root / "bsim/backfill-c10-fresh-v17.typed-canary.queue.toml"
         queue_path.parent.mkdir(parents=True)
-        plan_path = self.root / "bsim/backfill-c10-fresh-v16.toml"
+        plan_path = self.root / "bsim/backfill-c10-fresh-v17.toml"
         manifest_path = self.root / "var/fidb-bsim/c10-test/materialized-plan.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        service_source = self.root / "operations/fidb-bsim-typed-canary-v16.service"
-        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v16.service"
+        service_source = self.root / "operations/fidb-bsim-typed-canary-v17.service"
+        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v17.service"
+        terminal_recorder = self.root / "scripts/record_bsim_typed_terminal.py"
         source_seal = self.root / "source/cell-seal.json"
-        for path in (service_source, installed_service, source_seal):
+        for path in (service_source, installed_service, terminal_recorder, source_seal):
             path.parent.mkdir(parents=True, exist_ok=True)
         service_body = "[Service]\nProtectSystem=strict\n"
         service_source.write_text(service_body, encoding="utf-8")
         installed_service.write_text(service_body, encoding="utf-8")
+        terminal_recorder.write_text("# reviewed recorder\n", encoding="utf-8")
         _write_json(source_seal, {"schema_version": "source-cell-seal/v1"})
 
         plan_typed = {
@@ -1256,7 +1260,8 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
-            "systemd_unit": "fidb-bsim-typed-canary-v16.service",
+            "require_terminal_evidence": True,
+            "systemd_unit": "fidb-bsim-typed-canary-v17.service",
         }
         exact_identity = {
             "library_id": "sqlite",
@@ -1287,6 +1292,10 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                     self.root
                 ).as_posix(),
                 "typed_canary_service_template_sha256": sha256_file(service_source),
+                "typed_terminal_recorder": terminal_recorder.relative_to(
+                    self.root
+                ).as_posix(),
+                "typed_terminal_recorder_sha256": sha256_file(terminal_recorder),
             },
         }
         manifest = {"typed_canary": descriptor}
@@ -1453,7 +1462,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
 
         cgroup_path = (
             "/user.slice/user-1000.slice/user@1000.service/app.slice/"
-            "fidb-bsim-typed-canary-v16.service"
+            "fidb-bsim-typed-canary-v17.service"
         )
         expected_pre = [
             f"/usr/bin/install -d -m 0700 {typed_root / name}"
@@ -1471,12 +1480,25 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                 "--execute",
             )
         )
+        with patch.object(
+            bsim_c10_preflight,
+            "TYPED_CANARY_UNIT_ROOT",
+            installed_service.parent,
+        ):
+            expected_stop = " ".join(
+                bsim_c10_preflight._typed_terminal_recorder_command(
+                    project_root=self.root,
+                    typed_root=typed_root,
+                    unit=str(descriptor["systemd_unit"]),
+                )
+            )
         properties = {
             "FragmentPath": str(installed_service),
             "DropInPaths": "",
             "ExecStartPre": " ".join(f"argv[]={value} ;" for value in expected_pre),
             "ExecStart": f"argv[]={expected_command} ;",
             "ExecStartPost": "",
+            "ExecStopPost": f"argv[]={expected_stop} ;",
             "Environment": " ".join(
                 f"{name}={value}"
                 for name, value in {
@@ -1535,9 +1557,10 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         runtime_document = {
             "schema_version": "fidb-bsim-worker-runtime/v1",
             "status": "pass",
-            "worker_id": "typed-canary-v16",
+            "worker_id": "typed-canary-v17",
             "worker_ordinal": 1,
             "unit": descriptor["systemd_unit"],
+            "invocation_id": "a" * 32,
             "cgroup_path": cgroup_path,
             "limits": {
                 "cpu_max": "400000 100000",
@@ -1605,7 +1628,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             )
             self.assertIsNotNone(block)
             lease = coordinator.claim(
-                "typed-canary-v16",
+                "typed-canary-v17",
                 pool="bsim-local",
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -1813,6 +1836,35 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         }
         result_path = typed_root / "typed-canary-result.json"
         _write_json(result_path, result)
+        terminal_core = {
+            "schema_version": bsim_c10_preflight.TYPED_CANARY_TERMINAL_SCHEMA,
+            "status": "pass",
+            "recorded_at": (NOW + timedelta(seconds=1)).isoformat(),
+            "systemd_unit": descriptor["systemd_unit"],
+            "invocation_id": runtime_document["invocation_id"],
+            "service_result": "success",
+            "exit_code": "exited",
+            "exit_status": "0",
+            "typed_canary_result": self._reference(result_path),
+            "recorder": self._reference(terminal_recorder),
+            "unit_fragment": {
+                "path": str(installed_service),
+                "bytes": installed_service.stat().st_size,
+                "sha256": sha256_file(installed_service),
+            },
+            "failures": [],
+        }
+        terminal = {
+            **terminal_core,
+            "evidence_id": preflight_canonical_sha256(
+                {
+                    "domain": bsim_c10_preflight.TYPED_CANARY_TERMINAL_DOMAIN,
+                    "evidence": terminal_core,
+                }
+            ),
+        }
+        terminal_path = typed_root / "terminal-evidence.json"
+        _write_json(terminal_path, terminal)
         return {
             "typed_root": typed_root,
             "queue_path": queue_path,
@@ -1825,6 +1877,8 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             "runtime_path": runtime_path,
             "seal_path": seal_path,
             "result_path": result_path,
+            "terminal_path": terminal_path,
+            "installed_service": installed_service,
             "plan": plan,
             "manifest": manifest,
             "config": config,
@@ -1848,6 +1902,11 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                 "fidb_poc.bsim_c10_preflight._expected_worker_code_identity",
                 return_value=self.fixture["code_identity"],
             ),
+            patch.object(
+                bsim_c10_preflight,
+                "TYPED_CANARY_UNIT_ROOT",
+                self.fixture["installed_service"].parent,
+            ),
         ):
             return verify_typed_canary(
                 self.root,
@@ -1866,6 +1925,16 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             }
         )
         _write_json(self.fixture["result_path"], result)
+        terminal = json.loads(self.fixture["terminal_path"].read_text(encoding="utf-8"))
+        terminal["typed_canary_result"] = self._reference(self.fixture["result_path"])
+        core = {key: value for key, value in terminal.items() if key != "evidence_id"}
+        terminal["evidence_id"] = preflight_canonical_sha256(
+            {
+                "domain": bsim_c10_preflight.TYPED_CANARY_TERMINAL_DOMAIN,
+                "evidence": core,
+            }
+        )
+        _write_json(self.fixture["terminal_path"], terminal)
 
     def _mutate_job_result(self, mutation) -> None:
         connection = sqlite3.connect(self.fixture["state_path"])
@@ -1920,6 +1989,40 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         verified = self._verify()
         self.assertEqual("none", verified["production_admission_effect"])
         self.assertEqual(1, verified["status"]["counts"]["complete"])
+        self.assertEqual(
+            self._reference(self.fixture["terminal_path"]),
+            verified["terminal_evidence"],
+        )
+
+    def test_verify_typed_canary_rejects_nonpass_terminal_receipt(self) -> None:
+        terminal = json.loads(self.fixture["terminal_path"].read_text(encoding="utf-8"))
+        terminal["status"] = "fail"
+        terminal["failures"] = ["exit-status"]
+        core = {key: value for key, value in terminal.items() if key != "evidence_id"}
+        terminal["evidence_id"] = preflight_canonical_sha256(
+            {
+                "domain": bsim_c10_preflight.TYPED_CANARY_TERMINAL_DOMAIN,
+                "evidence": core,
+            }
+        )
+        _write_json(self.fixture["terminal_path"], terminal)
+        with self.assertRaisesRegex(C10PreflightError, "exited/0 pass"):
+            self._verify()
+        self.assertTrue(self.fixture["terminal_path"].is_file())
+
+    def test_verify_typed_canary_rejects_terminal_invocation_mismatch(self) -> None:
+        terminal = json.loads(self.fixture["terminal_path"].read_text(encoding="utf-8"))
+        terminal["invocation_id"] = "b" * 32
+        core = {key: value for key, value in terminal.items() if key != "evidence_id"}
+        terminal["evidence_id"] = preflight_canonical_sha256(
+            {
+                "domain": bsim_c10_preflight.TYPED_CANARY_TERMINAL_DOMAIN,
+                "evidence": core,
+            }
+        )
+        _write_json(self.fixture["terminal_path"], terminal)
+        with self.assertRaisesRegex(C10PreflightError, "runtime invocation"):
+            self._verify()
 
     def test_verify_typed_canary_rejects_admission_parent_tamper(self) -> None:
         misplaced = (

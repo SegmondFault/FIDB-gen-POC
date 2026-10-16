@@ -4,7 +4,7 @@ This directory contains reviewed inputs for disarmed BSim evidence work.  It
 does not authorize queue, production database or retention state changes.
 
 The reviewed create-only C10 successor intent is
-`backfill-c10-fresh-v16.intent.toml`.  The prior `v1`-`v15` intents and generated
+`backfill-c10-fresh-v17.intent.toml`.  The prior `v1`-`v16` intents and generated
 artifacts are retained as superseded or historical qualification evidence and
 must not be overwritten or silently reused.  V12 was materialized but never
 initialized, qualified, armed or executed; its inherited catalogue-builder pin
@@ -44,11 +44,28 @@ scheduled report was created.  Preserve the complete v15 closed set, typed
 root, passing producer evidence, verifier failure, installed unit state and
 journal.  Never reset, retry, overwrite, clean up or repair v15 in place.
 
-The current v16 intent is immutable review input and never stores leases,
+V16 repaired that verifier boundary and its application result passed (SHA-256
+`9d46fcc68443f62613eee1ff1b7b9b461d1d67cb8f18247abc2207f03eed8891`),
+but systemd v261 garbage-collected the successful static unit immediately under
+`CollectMode=inactive`.  Post-run `show` therefore retained only
+`ActiveState=inactive`; `Result`, `ExecMainCode`, `ExecMainStatus` and
+`InvocationID` had been cleared.  The canonical journal for invocation
+`7a70e5cb271940aabf05937ee56fc487` contains no `SERVICE_RESULT`, `EXIT_CODE` or
+`EXIT_STATUS`, and `JOB_RESULT=done` proves only completion of the start job.
+Neither inactive/nonfailed state nor Type=exec's clean signal handling proves
+the literal success/exited/0 gate.  V16 is terminal: preserve its complete
+result, runtime and journal evidence, and do not retry or initialize
+qualifications.
+
+The current v17 intent is immutable review input and never stores leases,
 attempts or completion state.  The supported materializer derives a
-digest-bound v16 plan, an exact 2,220-cell sealed-object manifest, a disarmed
+digest-bound v17 plan, an exact 2,220-cell sealed-object manifest, a disarmed
 ten-library FID coordinator queue, its immutable armed successor queue, and its
-isolated one-cell typed-canary queue at new v16 paths.
+isolated one-cell typed-canary queue at new v17 paths.  Its reviewed unit runs
+the plan-pinned create-only terminal recorder from `ExecStopPost`; the resulting
+`terminal-evidence.json` binds the exact application result, recorder, installed
+unit, invocation ID and literal systemd `SERVICE_RESULT`/`EXIT_CODE`/`EXIT_STATUS`
+tuple before the unit can be garbage-collected.
 It refuses the candidate state and accepts only the explicit
 `user-approved-awaiting-gates` review state.  Its
 capture source is the ordered SHA-256 object inventory in each selected cell
@@ -67,7 +84,7 @@ allocation-generation cap, atomic failure/expiry stop, success-only drain and
 closed runtime/code verification paths remain mandatory.  The exact sealed-object
 inventory is the sole source authority.  Retained-project captures,
 representative scratch canaries, worker measurements and ledgers cannot
-substitute for the exact v16 qualification or authorize execution.
+substitute for the exact v17 qualification or authorize execution.
 
 The v6 qualification stopped after the fresh-object entrypoint applied an
 obsolete complete-only status check to otherwise valid partial evidence.  The
@@ -98,12 +115,15 @@ sealed Python import-tree bytes have been verified, then still requires
 `libsqlite3` and `libcrypto` paths.  Import failure, unreadable or deleted maps,
 or a missing pinned mapping fails closed.  Its typed capture then passed, but
 the independent verifier rejected the first plan-pinned native-library path as
-external, as recorded above.  V16 extends that verifier admission boundary only
+external, as recorded above.  V16 extended that verifier admission boundary only
 to the exact plan-pinned four native libraries, three host tools and installed
 byte-identical unit fragment that the verifier must reopen; file identity,
-digest and authoritative runtime/unit comparisons remain mandatory.  The new
-create-only namespace requires its own typed canary and ten exact library
-qualifications.  A vectorless primary function descriptor is an explicit
+digest and authoritative runtime/unit comparisons remain mandatory.  Its
+application passed, but the absent durable kernel exit tuple made the terminal
+gate unprovable.  V17 retains the verifier repair and adds the create-only
+`ExecStopPost` receipt boundary.  Its new namespace requires its own typed
+canary and ten exact library qualifications.  A vectorless primary function
+descriptor is an explicit
 function omission, not a vector.  Admission permits at most one such omission
 per asset and at most 100 parts per million of statically eligible functions,
 requires zero unexplained errors and zero vector-hash conflicts, and requires
@@ -113,7 +133,7 @@ eligible functions; any broader loss remains quarantine evidence.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.
-- `backfill-c10-fresh-v16.intent.toml` declares the reviewed create-only fresh
+- `backfill-c10-fresh-v17.intent.toml` declares the reviewed create-only fresh
   sealed-object C10 successor, conservative resource policy, ten-library order
   and explicit no-auto-chain boundary.  Its review state records the approved
   bounded omission policy; materialization does not arm it.
@@ -151,5 +171,5 @@ eligible for pruning.  Its passing small, medium and large-OpenSSL diagnostics
 do not qualify the fresh successor.  Fresh sealed-object canaries, workload
 dispatch, unknown/other-large fallback behavior and measured resource envelopes
 must be reviewed together with the durable execution fences above before any
-production block is admitted.  Enabling the v16 command path does not arm the
+production block is admitted.  Enabling the v17 command path does not arm the
 generated queue or admit a library by itself.
