@@ -641,46 +641,46 @@ def build_authority(
             "reject-broken-special-and-cycles"
         ),
         "java_home_manifest_sha256": (
-            "39fed8a50a08bc259505c2fb9bee56df717c1d61908f397a175047b0c0f49b4a"
+            "1b8c5cdfb439df8550b25e91465bc8564747a83d727b9879c5082cb079139a80"
         ),
         "java_home_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/39/"
-            "39fed8a50a08bc259505c2fb9bee56df717c1d61908f397a175047b0c0f49b4a.manifest"
+            "artifacts/bsim/profiles/sha256/1b/"
+            "1b8c5cdfb439df8550b25e91465bc8564747a83d727b9879c5082cb079139a80.manifest"
         ),
         "java_home_manifest_state": "materialized-and-sha256-verified",
         "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",
         "java_executable_sha256": (
-            "61ce96f8b36d39fc0a47672aa8b0b4e8f29f00c1dead75a83268ed0ca1ffe207"
+            "5bf34272ca8acb9cd00c0e0702e2c3080526dea8bd044b01666414373e69b9a3"
         ),
-        "java_runtime_version": "21.0.11+10",
+        "java_runtime_version": "21.0.12.1+1",
         "java_tool_options": "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
         "java_vm_args": [],
         "java_active_processor_count": 4,
         "python_executable": ".venv/bin/python",
         "python_resolved_executable": "/usr/bin/python3.14",
         "python_executable_sha256": (
-            "e9db67955243120e49352dc87977cdfb96a1dc130b58cfac7a0ab5f4f74731af"
+            "7579d289e4d95778305acd13fc71be2a3800f7f6a202619505875234659c2c60"
         ),
         "native_runtime_libraries": [
             {
                 "role": "libpython",
                 "path": "/usr/lib/libpython3.14.so.1.0",
                 "sha256": (
-                    "ea4f2897f41993603bfe0a99ee4a63dd453aa06ebc97f204683f7cba5141dc12"
+                    "3af3675671f40e31c90a22e3ed159b5dfebd32d6719270c40c64bec7e096df3c"
                 ),
             },
             {
                 "role": "libsqlite3",
-                "path": "/usr/lib/libsqlite3.so.3.53.4",
+                "path": "/usr/lib/libsqlite3.so.3.54.0",
                 "sha256": (
-                    "930bdb84c9a53327188602c4cf5d0d43d637ea06fb4c7659a29073585c1cf79a"
+                    "deb24fc9ed7a4ba2b60d6806bdef485358992c33736324e2b729dee963779c12"
                 ),
             },
             {
                 "role": "libcrypto",
                 "path": "/usr/lib/libcrypto.so.3",
                 "sha256": (
-                    "7cbcdaf70b12a69ef8518188e62a0c2cb46838c01f42c002d09625a4eb07c2e2"
+                    "03526e3c2a358fb04de4297e0e89ac96af9d825c609c4ad752bde75adf64604b"
                 ),
             },
             {
@@ -706,18 +706,18 @@ def build_authority(
         ),
         "python_stdlib_manifest_excluded_paths": ["./site-packages"],
         "python_stdlib_manifest_sha256": (
-            "9fdd26bccf64e050fd8fb383c3d78cb643193a13d64b3a40f3e3f2a75b065fa2"
+            "d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc"
         ),
         "python_stdlib_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/9f/"
-            "9fdd26bccf64e050fd8fb383c3d78cb643193a13d64b3a40f3e3f2a75b065fa2.manifest"
+            "artifacts/bsim/profiles/sha256/d8/"
+            "d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc.manifest"
         ),
         "python_stdlib_manifest_state": "materialized-and-sha256-verified",
         "python_stdlib_required_absent_paths": ["/usr/lib/python314.zip"],
         "python_pycache_prefix": "/proc/fidb-bsim-disabled-pycache",
         "python_venv_config": ".venv/pyvenv.cfg",
         "python_venv_config_sha256": (
-            "7d101eb9e9292befb8d1b5dd7d967636098c5e55bd35d82c7519a31f8aa6f746"
+            "deb07c21213466bf6bd9aeab565fb87242953f42bbe2690b11a5fd73fea51d1b"
         ),
         "python_site_packages": ".venv/lib/python3.14/site-packages",
         "python_site_packages_manifest_schema": (
@@ -733,11 +733,11 @@ def build_authority(
             "reject-all-symlinks-and-special-files"
         ),
         "python_site_packages_manifest_sha256": (
-            "75ac3effdfe405c879ef75640d592fb84f51fefdef296efbbdc432c98f265406"
+            "bcbb6422cfcc9a58ad7be172d9515366d1ea64c5f1927fe8499e23711a013e4e"
         ),
         "python_site_packages_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/75/"
-            "75ac3effdfe405c879ef75640d592fb84f51fefdef296efbbdc432c98f265406.manifest"
+            "artifacts/bsim/profiles/sha256/bc/"
+            "bcbb6422cfcc9a58ad7be172d9515366d1ea64c5f1927fe8499e23711a013e4e.manifest"
         ),
         "python_site_packages_manifest_state": "materialized-and-sha256-verified",
         # Pure rendering remains usable for deterministic fixtures while the
