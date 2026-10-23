@@ -1478,10 +1478,10 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "/usr/lib/jvm/java-21-openjdk/bin/java", profile["java_executable"]
         )
         self.assertEqual(
-            "61ce96f8b36d39fc0a47672aa8b0b4e8f29f00c1dead75a83268ed0ca1ffe207",
+            "5bf34272ca8acb9cd00c0e0702e2c3080526dea8bd044b01666414373e69b9a3",
             profile["java_executable_sha256"],
         )
-        self.assertEqual("21.0.11+10", profile["java_runtime_version"])
+        self.assertEqual("21.0.12.1+1", profile["java_runtime_version"])
         self.assertEqual(
             "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
             profile["java_tool_options"],
@@ -1491,12 +1491,12 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(".venv/bin/python", profile["python_executable"])
         self.assertEqual("/usr/bin/python3.14", profile["python_resolved_executable"])
         self.assertEqual(
-            "e9db67955243120e49352dc87977cdfb96a1dc130b58cfac7a0ab5f4f74731af",
+            "7579d289e4d95778305acd13fc71be2a3800f7f6a202619505875234659c2c60",
             profile["python_executable_sha256"],
         )
         self.assertEqual(".venv/pyvenv.cfg", profile["python_venv_config"])
         self.assertEqual(
-            "7d101eb9e9292befb8d1b5dd7d967636098c5e55bd35d82c7519a31f8aa6f746",
+            "deb07c21213466bf6bd9aeab565fb87242953f42bbe2690b11a5fd73fea51d1b",
             profile["python_venv_config_sha256"],
         )
         self.assertEqual("/usr/bin/zstd", profile["zstd_executable"])
@@ -1538,7 +1538,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
 
         result = verify_plan_pins(REPOSITORY_ROOT, tomllib.loads(rendered))
 
-        self.assertEqual(104, result["binding_count"])
+        self.assertEqual(106, result["binding_count"])
 
 
 if __name__ == "__main__":

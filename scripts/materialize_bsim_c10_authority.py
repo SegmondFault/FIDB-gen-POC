@@ -1171,8 +1171,8 @@ def build_authority(
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")
 
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
-    if authorized_date != "2026-10-15":
-        raise ValueError("C10 intent does not carry the scheduled 2026-10-15 authority")
+    if authorized_date != "2026-10-23":
+        raise ValueError("C10 intent does not carry the scheduled 2026-10-23 authority")
 
     root = {
         "schema_version": PLAN_SCHEMA,
