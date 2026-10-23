@@ -244,7 +244,9 @@ def _install_runtime_api(module: object) -> None:
         "RUNTIME_MANIFEST_PATH_SPELLING",
         "RUNTIME_MANIFEST_STATE",
         "SEALED_TOOL_EXECUTABLE_PATHS",
+        "_java_runtime_version",
         "regular_tree_manifest_payload",
+        "zstd_version",
     )
     for name in names:
         value = getattr(module, name, None)
@@ -707,9 +709,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     _install_runtime_api(_load_verified_runtime_api(project_root))
     java_home = Path("/usr/lib/jvm/java-21-openjdk")
+    java_executable = java_home / "bin/java"
+    python_executable = project_root / ".venv/bin/python"
+    python_resolved_executable = python_executable.resolve()
     python_stdlib = Path("/usr/lib/python3.14")
     project_source = project_root / "src"
+    python_venv_config = project_root / ".venv/pyvenv.cfg"
     site_packages = project_root / ".venv/lib/python3.14/site-packages"
+    zstd_executable = Path("/usr/bin/zstd")
     zstd_shared_library_soname = Path("/usr/lib/libzstd.so.1")
     native_libraries = []
     for role, spelling in NATIVE_RUNTIME_LIBRARY_PATHS:
@@ -729,6 +736,11 @@ def main(argv: list[str] | None = None) -> int:
         symlink_policy=JAVA_HOME_MANIFEST_SYMLINK_POLICY,
         write=arguments.write,
     )
+    java_identity_fields = [
+        "java_executable_sha256 = "
+        f'"{hashlib.sha256(java_executable.read_bytes()).hexdigest()}"',
+        f'java_runtime_version = "{_java_runtime_version(java_executable)}"',
+    ]
     stdlib_fields = _fields(
         project_root=project_root,
         root=python_stdlib,
@@ -739,6 +751,9 @@ def main(argv: list[str] | None = None) -> int:
         write=arguments.write,
     )
     native_fields = [
+        f'python_resolved_executable = "{python_resolved_executable}"',
+        "python_executable_sha256 = "
+        f'"{hashlib.sha256(python_resolved_executable.read_bytes()).hexdigest()}"',
         f'python_stdlib_root = "{python_stdlib}"',
         "python_stdlib_required_absent_paths = ["
         + ", ".join(f'"{value}"' for value in PYTHON_STDLIB_REQUIRED_ABSENT_PATHS)
@@ -778,7 +793,14 @@ def main(argv: list[str] | None = None) -> int:
         symlink_policy=PYTHON_SITE_PACKAGES_MANIFEST_SYMLINK_POLICY,
         write=arguments.write,
     )
+    venv_fields = [
+        "python_venv_config_sha256 = "
+        f'"{hashlib.sha256(python_venv_config.read_bytes()).hexdigest()}"'
+    ]
     zstd_fields = [
+        "zstd_executable_sha256 = "
+        f'"{hashlib.sha256(zstd_executable.read_bytes()).hexdigest()}"',
+        f'zstd_version = "{zstd_version(zstd_executable)}"',
         f'zstd_shared_library_soname = "{zstd_shared_library_soname}"',
         "host_os_tcb_residual = ["
         + ", ".join(f'"{value}"' for value in HOST_OS_TCB_RESIDUAL)
@@ -786,12 +808,14 @@ def main(argv: list[str] | None = None) -> int:
     ]
     groups = (
         ("java_home", java_fields),
+        ("java_executable", java_identity_fields),
         (
-            "python_executable_sha256",
+            "python_executable",
             [*stdlib_fields, *native_fields, *tool_fields, *source_fields],
         ),
+        ("python_venv_config", venv_fields),
         ("python_site_packages", site_fields),
-        ("zstd_version", zstd_fields),
+        ("zstd_executable", zstd_fields),
     )
     lines = []
     for ordinal, (_anchor, group) in enumerate(groups):

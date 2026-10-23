@@ -413,9 +413,11 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 "[runtime]\n"
                 'java_home = "/java"\n'
                 'generated_digest = "old"\n'
-                'python_executable_sha256 = "python"\n'
+                'java_executable = "/java/bin/java"\n'
+                'python_executable = ".venv/bin/python"\n'
+                'python_venv_config = ".venv/pyvenv.cfg"\n'
                 'python_site_packages = "site"\n'
-                'zstd_version = "1"\n'
+                'zstd_executable = "/usr/bin/zstd"\n'
                 "require_worker_cgroup_evidence = true\n\n"
                 "[next]\n"
                 "preserved = true\n",
@@ -423,9 +425,11 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             )
             groups = (
                 ("java_home", ['generated_digest = "new"']),
-                ("python_executable_sha256", ['generated_python = "new"']),
+                ("java_executable", ['generated_java = "new"']),
+                ("python_executable", ['generated_python = "new"']),
+                ("python_venv_config", ['generated_venv = "new"']),
                 ("python_site_packages", ['generated_site = "new"']),
-                ("zstd_version", ['generated_zstd = "new"']),
+                ("zstd_executable", ['generated_zstd = "new"']),
             )
             _update_intent(project, groups)
             first = intent.read_text(encoding="utf-8")
