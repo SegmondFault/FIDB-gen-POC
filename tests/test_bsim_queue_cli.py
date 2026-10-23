@@ -2560,6 +2560,7 @@ class BSimQueueCliTests(unittest.TestCase):
             ),
             "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v21.py",
             "capture_support_driver": "scripts/capture_bsim_project.py",
+            "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
             "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
             "runtime_module": "src/fidb_poc/bsim_runtime.py",
             "queue_service_module": "src/fidb_poc/queue_cli.py",

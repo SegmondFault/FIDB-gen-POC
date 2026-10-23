@@ -43,6 +43,7 @@ FRESH_CODE_PATHS = {
     "ghidra_fid_module": "src/fidb_poc/ghidra_fid.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "program_inventory_exporter": "scripts/bsim_program_inventory.py",
+    "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "evidence_module": "src/fidb_poc/bsim_evidence.py",
     "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
     "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -327,6 +328,16 @@ class CaptureFixture:
             "reconciliation": reconciliation_wrapper,
             "h2_round_trip": {
                 "status": "pass",
+                "dump_mode": "single-process-bulk-signatures",
+                "dump_process_count": 1,
+                "commands": [
+                    {},
+                    {},
+                    {
+                        "command": ["/project/scripts/bsim_bulk_dumpsigs.py"],
+                        "returncode": 0,
+                    },
+                ],
                 "semantic_sha256": self.normalized["semantic_sha256"],
                 "program_count": 1,
                 "signature_count": 1,
@@ -677,6 +688,16 @@ class CaptureFixture:
         }
         self.capture["h2_round_trip"] = {
             "status": "pass",
+            "dump_mode": "single-process-bulk-signatures",
+            "dump_process_count": 1,
+            "commands": [
+                {},
+                {},
+                {
+                    "command": ["/project/scripts/bsim_bulk_dumpsigs.py"],
+                    "returncode": 0,
+                },
+            ],
             "semantic_sha256": self.normalized["semantic_sha256"],
             "program_count": self.normalized["program_count"],
             "signature_count": self.normalized["signature_count"],

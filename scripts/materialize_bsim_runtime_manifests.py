@@ -45,6 +45,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/build_bsim_capture_catalogue.py",
     "scripts/import_bsim_sealed_objects.py",
     "scripts/bsim_program_inventory.py",
+    "scripts/bsim_bulk_dumpsigs.py",
     "scripts/supervise_bsim_c10.py",
     "scripts/supervise_bsim_c10_v14.py",
     "scripts/supervise_bsim_c10_v15.py",

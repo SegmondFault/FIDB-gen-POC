@@ -12,4 +12,6 @@ and preserves the attribution of the original project, the incorporated fork
 and subsequent development.
 
 Contributions are licensed under the Apache License, Version 2.0, as described
-in [`LICENSE`](LICENSE).
+in [`LICENSE`](LICENSE).  Reused and adapted third-party work is recorded in
+[`NOTICE`](NOTICE); adapted source files also identify their upstream design
+source directly.

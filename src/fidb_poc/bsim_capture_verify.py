@@ -77,6 +77,7 @@ _FRESH_CODE_IDENTITY = {
     "ghidra_fid_module": "src/fidb_poc/ghidra_fid.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "program_inventory_exporter": "scripts/bsim_program_inventory.py",
+    "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "evidence_module": "src/fidb_poc/bsim_evidence.py",
     "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
     "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -1697,6 +1698,8 @@ def _verify_h2_round_trip(
     h2 = _mapping(capture.get("h2_round_trip"), "capture H2 round trip")
     expected = {
         "status": "pass",
+        "dump_mode": "single-process-bulk-signatures",
+        "dump_process_count": 1,
         "semantic_sha256": normalized.get("semantic_sha256"),
         "program_count": normalized.get("program_count"),
         "signature_count": normalized.get("signature_count"),
@@ -1707,6 +1710,23 @@ def _verify_h2_round_trip(
             raise BSimCaptureVerificationError(
                 f"H2 round trip differs from independently derived semantics: {key}"
             )
+    commands = h2.get("commands")
+    if not isinstance(commands, list) or len(commands) != 3:
+        raise BSimCaptureVerificationError(
+            "H2 round trip must use create, commit, and one bulk dump process"
+        )
+    bulk_command = _mapping(commands[2], "H2 bulk dump command")
+    argv = bulk_command.get("command")
+    if (
+        not isinstance(argv, list)
+        or not any(
+            isinstance(value, str)
+            and Path(value).name == "bsim_bulk_dumpsigs.py"
+            for value in argv
+        )
+        or bulk_command.get("returncode") != 0
+    ):
+        raise BSimCaptureVerificationError("H2 bulk dump command evidence differs")
 
 
 def _verify_fresh_code_identity(

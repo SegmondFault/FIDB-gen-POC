@@ -1397,6 +1397,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "capture_support_driver_sha256",
             "sealed_import_driver_sha256",
             "program_inventory_exporter_sha256",
+            "bulk_signature_dumper_sha256",
             "qualification_service_template_sha256",
             "qualification_terminal_recorder_sha256",
         ):

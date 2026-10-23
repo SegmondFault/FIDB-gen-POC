@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from typing import Callable
+from typing import Callable, Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP_SITE_PACKAGES = (
@@ -735,10 +735,14 @@ def _h2_round_trip(
     launcher: Path,
     signature_directory: Path,
     normalized: dict[str, object],
+    semantic_summary_path: Path,
     work_root: Path,
     environment: dict[str, str],
     timeout_seconds: int,
     configuration_name: str,
+    ghidra_install_dir: Path,
+    sealed_runtime: Mapping[str, object] | None,
+    vm_args: list[str],
     before_run: Callable[[], None] | None = None,
 ) -> dict[str, object]:
     database_root = work_root / "database"
@@ -780,35 +784,45 @@ def _h2_round_trip(
             raise BSimEvidenceError(
                 f"H2 round-trip command failed with exit {run['returncode']}"
             )
-    md5_values = sorted(
-        str(program["semantic"]["executable"]["executable_md5"])
-        for program in normalized["programs"]
-    )
-    for offset, executable_md5 in enumerate(md5_values, start=3):
-        command = [
-            str(launcher),
-            "dumpsigs",
-            database_url,
-            str(dump_root),
-            "--md5",
-            executable_md5,
-        ]
-        if before_run is not None:
-            before_run()
-        run = _run_logged(
-            command,
-            environment=environment,
-            log_path=work_root.parent.parent
-            / "logs"
-            / "h2-round-trip"
-            / f"{offset:02d}-dump-{executable_md5}.log",
-            timeout_seconds=timeout_seconds,
+    bulk_script = PROJECT_ROOT / "scripts/bsim_bulk_dumpsigs.py"
+    bulk_arguments: list[object] = [
+        database_url,
+        semantic_summary_path,
+        dump_root,
+        "--ghidra-install-dir",
+        ghidra_install_dir,
+    ]
+    if sealed_runtime is None:
+        command = [sys.executable, str(bulk_script), *(str(v) for v in bulk_arguments)]
+        for vm_argument in vm_args:
+            command.append(f"--vm-arg={vm_argument}")
+    else:
+        python = sealed_runtime.get("python")
+        if not isinstance(python, Mapping) or not isinstance(
+            python.get("site_packages"), str
+        ):
+            raise BSimEvidenceError("sealed runtime lacks bulk-dump Python authority")
+        command = isolated_python_command(
+            sealed_runtime,
+            bulk_script,
+            *bulk_arguments,
+            "--sealed-runtime",
+            "--python-site-packages",
+            python["site_packages"],
         )
-        runs.append(run)
-        if run["returncode"] != 0:
-            raise BSimEvidenceError(
-                f"H2 dump failed for {executable_md5} with exit {run['returncode']}"
-            )
+    if before_run is not None:
+        before_run()
+    run = _run_logged(
+        command,
+        environment=environment,
+        log_path=work_root.parent.parent / "logs/h2-round-trip/03-bulk-dump.log",
+        timeout_seconds=timeout_seconds,
+    )
+    runs.append(run)
+    if run["returncode"] != 0:
+        raise BSimEvidenceError(
+            f"H2 bulk dump failed with exit {run['returncode']}"
+        )
     dumped = profile_signature_directory(
         dump_root,
         expected_layout=int(
@@ -842,6 +856,8 @@ def _h2_round_trip(
         raise BSimEvidenceError("H2 round-trip changed aggregate semantic identity")
     return {
         "backend": "h2-canary",
+        "dump_mode": "single-process-bulk-signatures",
+        "dump_process_count": 1,
         "database_url": "file:$CAPTURE_WORK/h2-round-trip/database/canary",
         "commands": runs,
         "program_count": dumped["program_count"],
@@ -1134,10 +1150,14 @@ def main() -> int:
                 Path(str(result["profile_validation"]["bsim_launcher"])),
                 signature_directory,
                 normalized,
+                normalized_path,
                 output / "work" / "h2-round-trip",
                 environment,
                 arguments.timeout_seconds,
                 str(profile["configuration_name"]),
+                install_dir,
+                sealed_runtime,
+                list(arguments.vm_arg),
             )
 
         result["input_objects"] = _retain_inputs(

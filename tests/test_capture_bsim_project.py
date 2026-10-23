@@ -9,8 +9,84 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
-from scripts.capture_bsim_project import _run_logged
+from scripts.capture_bsim_project import _h2_round_trip, _run_logged
+
+
+class H2RoundTripTests(unittest.TestCase):
+    def test_uses_one_bulk_dump_process_for_the_exact_semantic_set(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            work_root = root / "capture" / "work" / "h2-round-trip"
+            signature_directory = root / "signatures"
+            signature_directory.mkdir()
+            semantic_summary_path = root / "semantic-summary.json"
+            semantic_summary_path.write_text("{}", encoding="utf-8")
+            program_md5 = "a" * 32
+            semantic_sha256 = "b" * 64
+            normalized = {
+                "programs": [
+                    {
+                        "semantic": {
+                            "executable": {"executable_md5": program_md5},
+                            "signature_version": {
+                                "layout": 5,
+                                "major": 1,
+                                "minor": 0,
+                                "settings": "medium_nosize",
+                            },
+                        },
+                        "semantic_sha256": semantic_sha256,
+                    }
+                ],
+                "semantic_sha256": "c" * 64,
+            }
+            dumped = {
+                **normalized,
+                "program_count": 1,
+                "signature_count": 42,
+                "omitted_function_count": 0,
+            }
+            observed_commands: list[list[str]] = []
+
+            def completed_run(command: list[str], **_: object) -> dict[str, object]:
+                observed_commands.append(command)
+                return {"command": command, "returncode": 0}
+
+            with (
+                patch(
+                    "scripts.capture_bsim_project._run_logged",
+                    side_effect=completed_run,
+                ),
+                patch(
+                    "scripts.capture_bsim_project.profile_signature_directory",
+                    return_value=dumped,
+                ),
+            ):
+                result = _h2_round_trip(
+                    root / "ghidra/support/bsim",
+                    signature_directory,
+                    normalized,
+                    semantic_summary_path,
+                    work_root,
+                    {},
+                    60,
+                    "medium_nosize",
+                    root / "ghidra",
+                    None,
+                    ["-Xmx2G"],
+                )
+
+            self.assertEqual(len(observed_commands), 3)
+            self.assertEqual(observed_commands[0][1], "createdatabase")
+            self.assertEqual(observed_commands[1][1], "commitsigs")
+            self.assertIn("bsim_bulk_dumpsigs.py", observed_commands[2][1])
+            self.assertIn(str(semantic_summary_path), observed_commands[2])
+            self.assertIn("--vm-arg=-Xmx2G", observed_commands[2])
+            self.assertEqual(result["dump_mode"], "single-process-bulk-signatures")
+            self.assertEqual(result["dump_process_count"], 1)
+            self.assertEqual(len(result["commands"]), 3)
 
 
 class LoggedSubprocessTests(unittest.TestCase):

@@ -519,6 +519,7 @@ def build_authority(
         "runtime_module": "src/fidb_poc/bsim_runtime.py",
         "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
+        "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
         "evidence_module": "src/fidb_poc/bsim_evidence.py",
         "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
         "coordinator_module": "src/fidb_poc/coordinator.py",
@@ -564,6 +565,7 @@ def build_authority(
         "capture_support_driver": "scripts/capture_bsim_project.py",
         "sealed_import_driver": "scripts/import_bsim_sealed_objects.py",
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
+        "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
         "qualification_service_template": (
             "operations/fidb-bsim-qualification-v21.service"
         ),

@@ -102,6 +102,7 @@ _REQUIRED_CODE_IDENTITY = {
     "ghidra_fid_module": "src/fidb_poc/ghidra_fid.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
     "program_inventory_exporter": "scripts/bsim_program_inventory.py",
+    "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "evidence_module": "src/fidb_poc/bsim_evidence.py",
     "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
     "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -987,10 +988,14 @@ def main(argv: list[str] | None = None) -> int:
             launcher,
             signatures,
             normalized,
+            semantic_path,
             output / "work/h2-round-trip",
             environment,
             arguments.timeout_seconds,
             str(profile["configuration_name"]),
+            Path(str(profile["ghidra_execution_root"])),
+            sealed_runtime,
+            list(arguments.vm_arg),
             before_run=(
                 lambda: (
                     _revalidate_nested_runtime_authority(

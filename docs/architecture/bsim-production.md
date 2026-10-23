@@ -397,6 +397,49 @@ failure.
 | R9 packaging | Untouched official XML and its content manifest reopen from the deterministic compressed bundle; separately addressed receipts, reconciliation and logs also reopen, and every declared digest verifies. | Block publication. |
 | R10 live import | The target generation has the same profile, is empty/new, imports each canonical executable once, reports zero MD5/vector-hash conflicts, and has a verified index/count receipt. | Reject the generation; never patch it in place. |
 
+### Bulk H2 round-trip qualification
+
+The stock `bsim dumpsigs` command accepts one executable identity per process.
+That interface is safe but is not a sensible batch boundary: every invocation
+starts another JVM and opens another H2 connection.  Ghidra's public
+`BulkSignatures.dumpSigs` API retains its connection when multiple calls use
+one `BulkSignatures` instance.  BSimVis independently demonstrates the same
+general operating pattern: keep Ghidra/PyGhidra alive for a bounded batch and
+put the batch in a crash-isolated outer process.
+
+The opt-in `scripts/bsim_bulk_dumpsigs.py` successor prototype applies that
+pattern without changing Ghidra's query or XML-writing implementation.  On the
+retained OpenSSL canary with 1,088 Programs, the v20 stock path spent
+1,696.53 seconds across 1,088 `dumpsigs` processes.  The sealed, isolated
+prototype dumped the same set in 1.20 seconds, or 3.42 seconds including its
+single JVM startup.
+All 1,088 XML files were byte-for-byte identical to the stock output and both
+sets normalized to semantic SHA-256
+`76147e5382313073ecee52921aba730e0246482dabcc17f7ecc25b73891c03c3`
+with 21,711 signatures and one explicit omission.  Reprofiling the prototype
+output took another 4.23 seconds.
+
+This result qualifies the optimization concept, not a production authority.
+The v20 plan and completed evidence remain bound to their existing capture
+driver.  A successor must seal the adapter and its tests, repeat the
+byte/semantic equality canary panel, record peak RSS, and only then replace the
+per-MD5 subprocess loop.  Attribution for the adapted design and API flow is
+retained in the root `NOTICE` and in the adapter source.
+
+The version upgrade is a separate qualification axis.  As checked on
+2026-10-23, the latest Ghidra release is 12.2 (tag `Ghidra_12.2_build`, commit
+`8ca9077040cc43cd790babcfccf19475622a3e9a`, released 2026-10-22); it bundles
+PyGhidra 3.2.0 and requires JDK 25.  The current sealed production baseline is
+Ghidra 12.1.2 DEV, PyGhidra 3.1.0 and Java 21.  Do not combine the batching
+change with the 12.2 analysis-runtime change in one comparison, because a
+Ghidra upgrade can alter analysis and signature evidence.  Qualify batching
+against the current sealed runtime first, then qualify the 12.2 release as a
+separate profile generation.  Upstream references:
+
+- https://github.com/NationalSecurityAgency/ghidra/releases/tag/Ghidra_12.2_build
+- https://github.com/NationalSecurityAgency/ghidra/blob/Ghidra_12.2_build/Ghidra/Features/BSim/src/main/java/ghidra/features/bsim/query/ingest/BulkSignatures.java
+- https://github.com/MISP/bsimvis/tree/43fcb47ff559c088de1cf683789da53f28e6b02d
+
 There is deliberately no invented coverage percentage in the initial hard
 gates.  Record these descriptive measures first:
 
