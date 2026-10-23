@@ -8,25 +8,25 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import bsim_c10_work_v20 as runner
+from scripts import bsim_c10_work_v21 as runner
 
 
-class V20QualificationRuntimeTests(unittest.TestCase):
+class V21QualificationRuntimeTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name).resolve()
-        self.plan_path = self.root / "bsim/backfill-c10-fresh-v20.toml"
+        self.plan_path = self.root / "bsim/backfill-c10-fresh-v21.toml"
         self.manifest_path = (
             self.root
-            / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/materialized-plan.json"
+            / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/materialized-plan.json"
         )
         self.runtime_root = self.manifest_path.parent
-        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261015-v20"
+        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261023-v21"
         self.service = self.root / runner.QUALIFICATION_SERVICE
         self.recorder = self.root / runner.QUALIFICATION_RECORDER
         for path in (self.plan_path, self.manifest_path, self.service, self.recorder):
             path.parent.mkdir(parents=True, exist_ok=True)
-        self.plan_path.write_text("id = 'fixture-v20'\n", encoding="utf-8")
+        self.plan_path.write_text("id = 'fixture-v21'\n", encoding="utf-8")
         self.manifest_path.write_text('{"fixture":true}\n', encoding="utf-8")
         self.service.write_text("[Service]\nType=exec\n", encoding="utf-8")
         self.recorder.write_text("# recorder\n", encoding="utf-8")
@@ -217,7 +217,7 @@ class V20QualificationRuntimeTests(unittest.TestCase):
         second = json.loads(json.dumps(first))
         second["invocation_id"] = "b" * 32
 
-        with self.assertRaisesRegex(runner.V20RunnerError, "conflicts"):
+        with self.assertRaisesRegex(runner.V21RunnerError, "conflicts"):
             runner._write_or_reuse_create_only(path, second)
 
         self.assertEqual(original, path.read_bytes())
@@ -253,7 +253,7 @@ class V20QualificationRuntimeTests(unittest.TestCase):
         alternate.mkdir()
         evidence_parent.symlink_to(alternate, target_is_directory=True)
 
-        with self.assertRaisesRegex(runner.V20RunnerError, "traverses a symlink"):
+        with self.assertRaisesRegex(runner.V21RunnerError, "traverses a symlink"):
             runner._write_or_reuse_create_only(
                 self.root / runner.RUNTIME_EVIDENCE_RELATIVE,
                 {"status": "pass"},

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the v20 qualification boundary in a disposable transient service.
+"""Exercise the v21 qualification boundary in a disposable transient service.
 
 This is a pre-seal host integration probe.  It never opens a campaign ledger and
 its distinct evidence schemas are not production, typed-canary, qualification,
@@ -27,11 +27,11 @@ from typing import Any, Callable, Mapping, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
-PROBE_PARENT_RELATIVE = Path("var/fidb-bsim/preseal-v20-qualification")
+PROBE_PARENT_RELATIVE = Path("var/fidb-bsim/preseal-v21-qualification")
 TOKEN_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
 INVOCATION_PATTERN = re.compile(r"[0-9a-f]{32}\Z")
 SHA256_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
-PROBE_UNIT_PREFIX = "fidb-bsim-qualification-v20-preseal-"
+PROBE_UNIT_PREFIX = "fidb-bsim-qualification-v21-preseal-"
 
 AUTHORITY_SCHEMA = "fidb-bsim-qualification-host-probe-authority/v1"
 WORKER_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
@@ -43,7 +43,7 @@ LAUNCHER_SCHEMA = "fidb-bsim-qualification-host-probe-launcher/v1"
 VERIFICATION_SCHEMA = "fidb-bsim-qualification-host-probe-verification/v1"
 QUALIFICATION_MOUNT_SCHEMA = "fidb-bsim-qualification-mount-sandbox/v1"
 SOURCE_GIT_SCHEMA = "fidb-bsim-qualification-host-probe-source-git/v1"
-REVIEWED_GIT_SHA256 = "292115a21c70326a0fa239e6d9bdee32f750cbd23d12fdef2e518ad4b451a8b3"
+REVIEWED_GIT_SHA256 = "6ecf9d07e5243c833b603e1d4c9684b7f337b0db314c4ca5833db2dfea29e7a8"
 RUNTIME_MAX_SECONDS = 300
 SYSTEMD_RUN_TIMEOUT_SECONDS = 510
 SYSTEMD_PROPERTY_NAMES = (
@@ -103,14 +103,14 @@ MOUNT_TARGET_NAMES = {
     "cgroup",
 }
 
-PROBE_SCRIPT = Path("scripts/probe_bsim_qualification_v20.py")
-V20_RUNNER = Path("scripts/bsim_c10_work_v20.py")
-V20_TERMINAL_RECORDER = Path("scripts/record_bsim_qualification_terminal_v20.py")
+PROBE_SCRIPT = Path("scripts/probe_bsim_qualification_v21.py")
+V21_RUNNER = Path("scripts/bsim_c10_work_v21.py")
+V21_TERMINAL_RECORDER = Path("scripts/record_bsim_qualification_terminal_v21.py")
 RUNTIME_MODULE = Path("src/fidb_poc/bsim_runtime.py")
 SOURCE_GIT_PATHS = (
     PROBE_SCRIPT.as_posix(),
-    V20_RUNNER.as_posix(),
-    V20_TERMINAL_RECORDER.as_posix(),
+    V21_RUNNER.as_posix(),
+    V21_TERMINAL_RECORDER.as_posix(),
     "src/fidb_poc/__init__.py",
     RUNTIME_MODULE.as_posix(),
 )
@@ -141,7 +141,7 @@ DENIED_WRITE_ERRNOS = {errno.EACCES, errno.EPERM, errno.EROFS}
 
 
 class QualificationHostProbeError(ValueError):
-    """The opt-in v20 host probe left its scratch-only boundary."""
+    """The opt-in v21 host probe left its scratch-only boundary."""
 
 
 @dataclass(frozen=True)
@@ -248,10 +248,10 @@ def _assert_scratch_only(paths: ProbePaths) -> None:
     canonical = (
         paths.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v17",
         paths.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v19",
-        paths.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20",
-        paths.root / "var/fidb-bsim/scheduled-c10-20261015-v17",
-        paths.root / "var/fidb-bsim/scheduled-c10-20261015-v19",
-        paths.root / "var/fidb-bsim/scheduled-c10-20261015-v20",
+        paths.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21",
+        paths.root / "var/fidb-bsim/scheduled-c10-20261023-v17",
+        paths.root / "var/fidb-bsim/scheduled-c10-20261023-v19",
+        paths.root / "var/fidb-bsim/scheduled-c10-20261023-v21",
     )
     owned = (
         paths.base,
@@ -700,12 +700,12 @@ def _load_file_module(path: Path, name: str) -> ModuleType:
 
 
 def _load_runner(root: Path) -> ModuleType:
-    return _load_file_module(root / V20_RUNNER, "_fidb_v20_host_probe_runner")
+    return _load_file_module(root / V21_RUNNER, "_fidb_v21_host_probe_runner")
 
 
 def _load_recorder(root: Path) -> ModuleType:
     return _load_file_module(
-        root / V20_TERMINAL_RECORDER, "_fidb_v20_host_probe_recorder"
+        root / V21_TERMINAL_RECORDER, "_fidb_v21_host_probe_recorder"
     )
 
 
@@ -805,7 +805,7 @@ def build_systemd_run_argv(paths: ProbePaths) -> list[str]:
         "--no-pager",
         "--expand-environment=no",
         f"--unit={paths.unit}",
-        "--description=FIDB v20 pre-seal qualification host probe",
+        "--description=FIDB v21 pre-seal qualification host probe",
         f"--working-directory={paths.root}",
         *[f"--setenv={name}={value}" for name, value in environment.items()],
         *[f"--property={value}" for value in properties],
@@ -815,10 +815,10 @@ def build_systemd_run_argv(paths: ProbePaths) -> list[str]:
     forbidden = (
         "c10-bsim-fresh-sealed-generation-v17",
         "c10-bsim-fresh-sealed-generation-v19",
-        "c10-bsim-fresh-sealed-generation-v20",
-        "scheduled-c10-20261015-v17",
-        "scheduled-c10-20261015-v19",
-        "scheduled-c10-20261015-v20",
+        "c10-bsim-fresh-sealed-generation-v21",
+        "scheduled-c10-20261023-v17",
+        "scheduled-c10-20261023-v19",
+        "scheduled-c10-20261023-v21",
         "coordinator.sqlite3",
         "qualification-ledger.sqlite3",
     )
@@ -842,11 +842,11 @@ def _prepared_document(
 ) -> dict[str, object]:
     files = {
         "probe": _stable_reference(paths.root / PROBE_SCRIPT, relative_to=paths.root),
-        "v20_runner": _stable_reference(
-            paths.root / V20_RUNNER, relative_to=paths.root
+        "v21_runner": _stable_reference(
+            paths.root / V21_RUNNER, relative_to=paths.root
         ),
-        "v20_terminal_recorder": _stable_reference(
-            paths.root / V20_TERMINAL_RECORDER, relative_to=paths.root
+        "v21_terminal_recorder": _stable_reference(
+            paths.root / V21_TERMINAL_RECORDER, relative_to=paths.root
         ),
         "runtime_module": _stable_reference(
             paths.root / RUNTIME_MODULE, relative_to=paths.root
@@ -994,8 +994,8 @@ def load_probe_authority(
     files = document.get("files")
     if not isinstance(files, Mapping) or set(files) != {
         "probe",
-        "v20_runner",
-        "v20_terminal_recorder",
+        "v21_runner",
+        "v21_terminal_recorder",
         "runtime_module",
         "manifest",
         "typed_sentinel",
@@ -1006,8 +1006,8 @@ def load_probe_authority(
         raise QualificationHostProbeError("probe authority file set is invalid")
     for key, path in (
         ("probe", paths.root / PROBE_SCRIPT),
-        ("v20_runner", paths.root / V20_RUNNER),
-        ("v20_terminal_recorder", paths.root / V20_TERMINAL_RECORDER),
+        ("v21_runner", paths.root / V21_RUNNER),
+        ("v21_terminal_recorder", paths.root / V21_TERMINAL_RECORDER),
         ("runtime_module", paths.root / RUNTIME_MODULE),
         ("manifest", paths.manifest),
         ("typed_sentinel", paths.typed_sentinel),
@@ -1146,7 +1146,7 @@ def _systemd_timespan_usec(value: str, label: str) -> int:
 def _systemctl_environment(runner: ModuleType) -> dict[str, str]:
     value = runner._systemctl_probe_environment()
     if not isinstance(value, dict):
-        raise QualificationHostProbeError("v20 systemctl environment is invalid")
+        raise QualificationHostProbeError("v21 systemctl environment is invalid")
     return value
 
 
@@ -1187,7 +1187,7 @@ def _effective_systemd_sandbox(
         raise QualificationHostProbeError("transient probe service inspection failed")
     try:
         observed = runner._parse_systemctl_show_properties(completed.stdout, properties)
-    except (ValueError, getattr(runner, "V20RunnerError", ValueError)) as error:
+    except (ValueError, getattr(runner, "V21RunnerError", ValueError)) as error:
         raise QualificationHostProbeError(str(error)) from error
 
     try:
@@ -1466,18 +1466,18 @@ def _write_barrier_evidence(
         "typed_canary": _denied_write(paths.typed_sentinel, create=False),
         "project_sentinel": _denied_write(paths.project_sentinel, create=False),
         "tmp": _denied_write(
-            Path("/tmp") / f"fidb-bsim-v20-preseal-{paths.token}", create=True
+            Path("/tmp") / f"fidb-bsim-v21-preseal-{paths.token}", create=True
         ),
         "var_tmp": _denied_write(
-            Path("/var/tmp") / f"fidb-bsim-v20-preseal-{paths.token}", create=True
+            Path("/var/tmp") / f"fidb-bsim-v21-preseal-{paths.token}", create=True
         ),
         "dev_shm": _denied_write(
-            Path("/dev/shm") / f"fidb-bsim-v20-preseal-{paths.token}", create=True
+            Path("/dev/shm") / f"fidb-bsim-v21-preseal-{paths.token}", create=True
         ),
         "cgroup": _denied_write(
             cgroup_root
             / cgroup_path.lstrip("/")
-            / f"fidb-bsim-v20-preseal-{paths.token}",
+            / f"fidb-bsim-v21-preseal-{paths.token}",
             create=True,
         ),
     }
@@ -1575,7 +1575,7 @@ def collect_runtime_evidence(
     core: dict[str, object] = {
         "schema_version": WORKER_RUNTIME_SCHEMA,
         "status": "pass",
-        "worker_id": "qualification-v20-preseal-host-probe",
+        "worker_id": "qualification-v21-preseal-host-probe",
         "worker_ordinal": 1,
         "unit": paths.unit,
         "cgroup_path": cgroup_path,
@@ -1713,7 +1713,7 @@ def _dummy_capture_command(
     )
     if command != expected:
         raise QualificationHostProbeError(
-            "v20 capture wrapper differs from the exact isolated probe command"
+            "v21 capture wrapper differs from the exact isolated probe command"
         )
     return command
 
@@ -1725,7 +1725,7 @@ def run_dummy_capture(
     runtime_module: ModuleType | None = None,
     run_command: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, object]:
-    """Exercise the real v20 capture-argument wrapper without starting Ghidra."""
+    """Exercise the real v21 capture-argument wrapper without starting Ghidra."""
 
     runner = _load_runner(paths.root) if runner is None else runner
     runtime_module = (
@@ -1967,7 +1967,7 @@ def _validate_systemd_document(
         start = runner._command_argv(properties["ExecStart"])
         start_post = runner._command_argv(properties["ExecStartPost"])
         stop = runner._command_argv(properties["ExecStopPost"])
-    except (ValueError, getattr(runner, "V20RunnerError", ValueError)) as error:
+    except (ValueError, getattr(runner, "V21RunnerError", ValueError)) as error:
         raise QualificationHostProbeError(
             "probe systemd command is malformed"
         ) from error
@@ -2182,19 +2182,19 @@ def _validate_write_barriers(
         "materialized_manifest": (paths.manifest, "append"),
         "typed_canary": (paths.typed_sentinel, "append"),
         "project_sentinel": (paths.project_sentinel, "append"),
-        "tmp": (Path("/tmp") / f"fidb-bsim-v20-preseal-{paths.token}", "create"),
+        "tmp": (Path("/tmp") / f"fidb-bsim-v21-preseal-{paths.token}", "create"),
         "var_tmp": (
-            Path("/var/tmp") / f"fidb-bsim-v20-preseal-{paths.token}",
+            Path("/var/tmp") / f"fidb-bsim-v21-preseal-{paths.token}",
             "create",
         ),
         "dev_shm": (
-            Path("/dev/shm") / f"fidb-bsim-v20-preseal-{paths.token}",
+            Path("/dev/shm") / f"fidb-bsim-v21-preseal-{paths.token}",
             "create",
         ),
         "cgroup": (
             Path("/sys/fs/cgroup")
             / cgroup_path.lstrip("/")
-            / f"fidb-bsim-v20-preseal-{paths.token}",
+            / f"fidb-bsim-v21-preseal-{paths.token}",
             "create",
         ),
     }
@@ -2259,7 +2259,7 @@ def _validate_probe_semantic_chain(
         INVOCATION_PATTERN.fullmatch(invocation_id) is None
         or runtime.get("schema_version") != WORKER_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "qualification-v20-preseal-host-probe"
+        or runtime.get("worker_id") != "qualification-v21-preseal-host-probe"
         or runtime.get("worker_ordinal") != 1
         or runtime.get("unit") != paths.unit
         or runtime.get("invocation_id") != invocation_id
@@ -2457,10 +2457,10 @@ def record_terminal(
         paths.root / PROBE_SCRIPT, relative_to=paths.root
     )
     runner_reference = _optional_reference(
-        paths.root / V20_RUNNER, relative_to=paths.root
+        paths.root / V21_RUNNER, relative_to=paths.root
     )
     recorder_reference = _optional_reference(
-        paths.root / V20_TERMINAL_RECORDER, relative_to=paths.root
+        paths.root / V21_TERMINAL_RECORDER, relative_to=paths.root
     )
 
     try:
@@ -2540,8 +2540,8 @@ def record_terminal(
     if (
         not isinstance(authority_files, Mapping)
         or authority_files.get("probe") != script_reference
-        or authority_files.get("v20_runner") != runner_reference
-        or authority_files.get("v20_terminal_recorder") != recorder_reference
+        or authority_files.get("v21_runner") != runner_reference
+        or authority_files.get("v21_terminal_recorder") != recorder_reference
     ):
         failures.append("implementation")
 
@@ -2580,8 +2580,8 @@ def record_terminal(
         "descendants": descendants_reference,
         "dummy_capture": dummy_reference,
         "probe": script_reference,
-        "v20_runner": runner_reference,
-        "v20_terminal_recorder": recorder_reference,
+        "v21_runner": runner_reference,
+        "v21_terminal_recorder": recorder_reference,
         "failures": failures,
     }
     document = _domain_document("fidb-bsim-qualification-host-probe-terminal-v1", core)
@@ -2812,8 +2812,8 @@ def verify_probe(
             "descendants",
             "dummy_capture",
             "probe",
-            "v20_runner",
-            "v20_terminal_recorder",
+            "v21_runner",
+            "v21_terminal_recorder",
             "failures",
             "evidence_id",
         },
@@ -2915,8 +2915,8 @@ def verify_probe(
         ("descendants", paths.descendants),
         ("dummy_capture", paths.dummy_capture),
         ("probe", paths.root / PROBE_SCRIPT),
-        ("v20_runner", paths.root / V20_RUNNER),
-        ("v20_terminal_recorder", paths.root / V20_TERMINAL_RECORDER),
+        ("v21_runner", paths.root / V21_RUNNER),
+        ("v21_terminal_recorder", paths.root / V21_TERMINAL_RECORDER),
     ):
         if terminal.get(key) != _stable_reference(path, relative_to=paths.root):
             raise QualificationHostProbeError(f"probe terminal {key} reference changed")

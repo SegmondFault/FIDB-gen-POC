@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record durable systemd terminal evidence for the v20 typed BSim canary.
+"""Record durable systemd terminal evidence for the v21 typed BSim canary.
 
 The service manager supplies the main process result to ``ExecStopPost=`` via
 ``SERVICE_RESULT``, ``EXIT_CODE`` and ``EXIT_STATUS``.  Successful static units
@@ -23,13 +23,13 @@ from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 TYPED_ROOT = (
-    PROJECT_ROOT / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/typed-canary"
+    PROJECT_ROOT / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/typed-canary"
 )
 RESULT_PATH = TYPED_ROOT / "typed-canary-result.json"
 OUTPUT_PATH = TYPED_ROOT / "terminal-evidence.json"
-UNIT = "fidb-bsim-typed-canary-v20.service"
+UNIT = "fidb-bsim-typed-canary-v21.service"
 UNIT_FRAGMENT = Path(
-    "/home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v20.service"
+    "/home/grayadmin/.config/systemd/user/fidb-bsim-typed-canary-v21.service"
 )
 PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
 SCHEMA = "fidb-bsim-typed-canary-terminal-evidence/v1"
@@ -153,7 +153,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _exact_path(candidate: Path, expected: Path, label: str) -> Path:
     if not candidate.is_absolute() or candidate != expected:
-        raise TerminalEvidenceError(f"{label} differs from the v20 authority")
+        raise TerminalEvidenceError(f"{label} differs from the v21 authority")
     return candidate
 
 
@@ -167,7 +167,7 @@ def record(argv: list[str] | None = None) -> dict[str, Any]:
         arguments.unit_fragment, UNIT_FRAGMENT, "installed unit fragment"
     )
     if arguments.unit != UNIT:
-        raise TerminalEvidenceError("systemd unit differs from the v20 authority")
+        raise TerminalEvidenceError("systemd unit differs from the v21 authority")
     if root.is_symlink() or not root.is_dir():
         raise TerminalEvidenceError("project root is unavailable or unsafe")
     if typed_root.is_symlink() or not typed_root.is_dir():

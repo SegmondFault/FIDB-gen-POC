@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record durable terminal evidence for the v20 BSim qualification service."""
+"""Record durable terminal evidence for the v21 BSim qualification service."""
 
 from __future__ import annotations
 
@@ -17,17 +17,17 @@ import tomllib
 from typing import Any, Mapping
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CAMPAIGN_ID = "c10-bsim-fresh-sealed-generation-v20"
-PLAN_PATH = PROJECT_ROOT / "bsim/backfill-c10-fresh-v20.toml"
-RUNTIME_ROOT = PROJECT_ROOT / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20"
+CAMPAIGN_ID = "c10-bsim-fresh-sealed-generation-v21"
+PLAN_PATH = PROJECT_ROOT / "bsim/backfill-c10-fresh-v21.toml"
+RUNTIME_ROOT = PROJECT_ROOT / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21"
 MANIFEST_PATH = RUNTIME_ROOT / "materialized-plan.json"
-REPORT_ROOT = PROJECT_ROOT / "var/fidb-bsim/scheduled-c10-20261015-v20"
+REPORT_ROOT = PROJECT_ROOT / "var/fidb-bsim/scheduled-c10-20261023-v21"
 PROGRESS_ROOT = REPORT_ROOT / "supervisor-progress"
 RUNTIME_EVIDENCE_PATH = (
     RUNTIME_ROOT / "qualification-worker-runtime/runtime-evidence.json"
 )
 OUTPUT_PATH = RUNTIME_ROOT / "qualification-terminal-evidence.json"
-UNIT = "fidb-bsim-qualification-v20.service"
+UNIT = "fidb-bsim-qualification-v21.service"
 REVIEWED_UNIT_FRAGMENT = PROJECT_ROOT / "operations" / UNIT
 UNIT_FRAGMENT = Path("/home/grayadmin/.config/systemd/user") / UNIT
 PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
@@ -180,7 +180,7 @@ def _parser() -> argparse.ArgumentParser:
 def _exact_path(candidate: Path, expected: Path, label: str) -> Path:
     if not candidate.is_absolute() or candidate != expected:
         raise QualificationTerminalEvidenceError(
-            f"{label} differs from the v20 authority"
+            f"{label} differs from the v21 authority"
         )
     _reject_symlink_components(candidate, label)
     return candidate
@@ -273,7 +273,7 @@ def record(argv: list[str] | None = None) -> dict[str, Any]:
     )
     if arguments.unit != UNIT:
         raise QualificationTerminalEvidenceError(
-            "systemd unit differs from the v20 authority"
+            "systemd unit differs from the v21 authority"
         )
     if root.is_symlink() or not root.is_dir():
         raise QualificationTerminalEvidenceError(
@@ -338,14 +338,14 @@ def record(argv: list[str] | None = None) -> dict[str, Any]:
         )
         if (
             qualification.get("qualification_terminal_recorder")
-            != "scripts/record_bsim_qualification_terminal_v20.py"
+            != "scripts/record_bsim_qualification_terminal_v21.py"
             or recorder_reference is None
             or recorder_reference.get("sha256") != expected_recorder_digest
         ):
             failures.append("recorder")
         if (
             qualification.get("qualification_service_template")
-            != "operations/fidb-bsim-qualification-v20.service"
+            != "operations/fidb-bsim-qualification-v21.service"
             or qualification.get("qualification_systemd_unit") != UNIT
             or reviewed_reference is None
             or installed_reference is None

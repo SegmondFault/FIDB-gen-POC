@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run v20 C10 qualification while preserving the historical runner bytes."""
+"""Run the v21 C10 qualification against the refreshed sealed runtime."""
 
 from __future__ import annotations
 
@@ -20,17 +20,17 @@ from typing import Any, Callable, Mapping, Sequence
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
-CAMPAIGN_ID = "c10-bsim-fresh-sealed-generation-v20"
-QUALIFICATION_UNIT = "fidb-bsim-qualification-v20.service"
-QUALIFICATION_SERVICE = "operations/fidb-bsim-qualification-v20.service"
-QUALIFICATION_RECORDER = "scripts/record_bsim_qualification_terminal_v20.py"
-RUNTIME_RELATIVE = Path("var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20")
-REPORT_RELATIVE = Path("var/fidb-bsim/scheduled-c10-20261015-v20")
+CAMPAIGN_ID = "c10-bsim-fresh-sealed-generation-v21"
+QUALIFICATION_UNIT = "fidb-bsim-qualification-v21.service"
+QUALIFICATION_SERVICE = "operations/fidb-bsim-qualification-v21.service"
+QUALIFICATION_RECORDER = "scripts/record_bsim_qualification_terminal_v21.py"
+RUNTIME_RELATIVE = Path("var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21")
+REPORT_RELATIVE = Path("var/fidb-bsim/scheduled-c10-20261023-v21")
 RUNTIME_EVIDENCE_RELATIVE = (
     RUNTIME_RELATIVE / "qualification-worker-runtime/runtime-evidence.json"
 )
 INSTALLED_UNIT = Path(
-    "/home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v20.service"
+    "/home/grayadmin/.config/systemd/user/fidb-bsim-qualification-v21.service"
 )
 WORKER_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 QUALIFICATION_SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
@@ -59,8 +59,8 @@ _OUTER_UNSET_ENVIRONMENT = {
 }
 
 
-class V20RunnerError(ValueError):
-    """The v20 qualification runner differs from sealed authority."""
+class V21RunnerError(ValueError):
+    """The v21 qualification runner differs from sealed authority."""
 
 
 def _sha256_file(path: Path) -> str:
@@ -84,12 +84,12 @@ def _canonical_sha256(value: object) -> str:
 
 def _reject_symlink_components(path: Path, label: str) -> None:
     if not path.is_absolute():
-        raise V20RunnerError(f"{label} is not an absolute path")
+        raise V21RunnerError(f"{label} is not an absolute path")
     current = Path(path.anchor)
     for part in path.parts[1:]:
         current /= part
         if current.is_symlink():
-            raise V20RunnerError(f"{label} traverses a symlink: {current}")
+            raise V21RunnerError(f"{label} traverses a symlink: {current}")
 
 
 def _stable_reference(path: Path, *, relative_to: Path | None) -> dict[str, object]:
@@ -103,7 +103,7 @@ def _stable_reference(path: Path, *, relative_to: Path | None) -> dict[str, obje
         try:
             spelling = resolved.relative_to(relative_to.resolve()).as_posix()
         except ValueError as error:
-            raise V20RunnerError(
+            raise V21RunnerError(
                 f"evidence file escapes the project: {path}"
             ) from error
     return {
@@ -119,7 +119,7 @@ def _write_or_reuse_create_only(path: Path, document: Mapping[str, object]) -> N
     _reject_symlink_components(path, "qualification worker-runtime evidence")
     parent = path.parent
     if parent.is_symlink() or not parent.is_dir():
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification worker-runtime evidence directory is unavailable"
         )
     body = (
@@ -127,7 +127,7 @@ def _write_or_reuse_create_only(path: Path, document: Mapping[str, object]) -> N
     ).encode("utf-8")
     if path.exists() or path.is_symlink():
         if path.is_symlink() or not path.is_file() or path.read_bytes() != body:
-            raise V20RunnerError(
+            raise V21RunnerError(
                 "qualification worker-runtime evidence conflicts with this invocation"
             )
         return
@@ -145,7 +145,7 @@ def _write_or_reuse_create_only(path: Path, document: Mapping[str, object]) -> N
             os.link(temporary, path, follow_symlinks=False)
         except FileExistsError:
             if path.is_symlink() or not path.is_file() or path.read_bytes() != body:
-                raise V20RunnerError(
+                raise V21RunnerError(
                     "qualification worker-runtime publication raced another invocation"
                 )
         directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -160,7 +160,7 @@ def _write_or_reuse_create_only(path: Path, document: Mapping[str, object]) -> N
 def _systemctl_probe_environment() -> dict[str, str]:
     uid = os.getuid()
     if isinstance(uid, bool) or not isinstance(uid, int) or uid < 0:
-        raise V20RunnerError("could not derive the user-manager UID")
+        raise V21RunnerError("could not derive the user-manager UID")
     runtime = f"/run/user/{uid}"
     return {
         "HOME": "/home/grayadmin",
@@ -178,7 +178,7 @@ def _parse_systemctl_show_properties(
 ) -> dict[str, str]:
     requested = tuple(properties)
     if len(set(requested)) != len(requested):
-        raise V20RunnerError("qualification systemd property request is ambiguous")
+        raise V21RunnerError("qualification systemd property request is ambiguous")
     command_lists = {"ExecStartPre", "ExecStart", "ExecStartPost", "ExecStopPost"}
     values: dict[str, list[str]] = {}
     for line in output.splitlines():
@@ -188,13 +188,13 @@ def _parse_systemctl_show_properties(
     if "ExecStartPost" in requested:
         values.setdefault("ExecStartPost", [])
     if set(values) != set(requested):
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification systemd unit lacks required effective properties"
         )
     if any(
         len(entries) != 1 for key, entries in values.items() if key not in command_lists
     ):
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification systemd unit repeats scalar effective properties"
         )
     return {key: "\n".join(values[key]) for key in requested}
@@ -227,16 +227,16 @@ def _qualification_mount_sandbox_document(
     try:
         lines = mountinfo.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as error:
-        raise V20RunnerError("qualification mount namespace is unreadable") from error
+        raise V21RunnerError("qualification mount namespace is unreadable") from error
     mounts: list[dict[str, object]] = []
     for index, line in enumerate(lines):
         fields = line.split()
         try:
             separator = fields.index("-")
         except ValueError as error:
-            raise V20RunnerError("qualification mountinfo is malformed") from error
+            raise V21RunnerError("qualification mountinfo is malformed") from error
         if separator < 6 or len(fields) < separator + 4:
-            raise V20RunnerError("qualification mountinfo is malformed")
+            raise V21RunnerError("qualification mountinfo is malformed")
         mounts.append(
             {
                 "index": index,
@@ -248,7 +248,7 @@ def _qualification_mount_sandbox_document(
             }
         )
     if not mounts:
-        raise V20RunnerError("qualification mount namespace is empty")
+        raise V21RunnerError("qualification mount namespace is empty")
 
     def effective(path: Path) -> Mapping[str, object]:
         target = path.resolve()
@@ -258,7 +258,7 @@ def _qualification_mount_sandbox_document(
             if target == row["mount_point"] or target.is_relative_to(row["mount_point"])
         ]
         if not candidates:
-            raise V20RunnerError(
+            raise V21RunnerError(
                 f"qualification mount namespace does not cover {target}"
             )
         return max(
@@ -288,16 +288,16 @@ def _qualification_mount_sandbox_document(
         writable = "rw" in options and "ro" not in options
         if name in {"runtime_root", "report_root"}:
             if row["mount_point"] != path.resolve() or not writable:
-                raise V20RunnerError(
+                raise V21RunnerError(
                     f"qualification {name} is not its exact writable sandbox mount"
                 )
         elif name in {"materialized_manifest", "typed_canary_root"}:
             if row["mount_point"] != path.resolve() or writable:
-                raise V20RunnerError(
+                raise V21RunnerError(
                     f"qualification {name} is not its exact read-only sandbox mount"
                 )
         elif writable:
-            raise V20RunnerError(f"qualification sandbox leaves {name} writable")
+            raise V21RunnerError(f"qualification sandbox leaves {name} writable")
         evidence[name] = {
             "path": str(path.resolve()),
             "mount_id": row["mount_id"],
@@ -321,13 +321,13 @@ def _qualification_mount_sandbox_document(
             mount_point == base or mount_point.is_relative_to(base)
             for base in protected
         ):
-            raise V20RunnerError(
+            raise V21RunnerError(
                 "qualification sandbox has a writable protected-evidence mount"
             )
         if writable and not any(
             mount_point == base or mount_point.is_relative_to(base) for base in allowed
         ):
-            raise V20RunnerError(
+            raise V21RunnerError(
                 "qualification sandbox has an unexpected writable project mount"
             )
     return {
@@ -346,7 +346,7 @@ def _supervisor_command(root: Path, plan_path: Path, manifest_path: Path) -> lis
         "-B",
         "-X",
         f"pycache_prefix={PYCACHE_PREFIX}",
-        str(root / "scripts/supervise_bsim_c10_v20.py"),
+        str(root / "scripts/supervise_bsim_c10_v21.py"),
         "--project-root",
         str(root),
         "--plan",
@@ -407,15 +407,15 @@ def _qualification_runtime_document(
     cgroup_root: Path = Path("/sys/fs/cgroup"),
     run_command: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> dict[str, object]:
-    """Bind this runner to the reviewed v20 qualification service invocation."""
+    """Bind this runner to the reviewed v21 qualification service invocation."""
 
     outputs = plan.get("outputs")
     if not isinstance(outputs, Mapping):
-        raise V20RunnerError("generated v20 plan lacks output authority")
+        raise V21RunnerError("generated v21 plan lacks output authority")
     if outputs.get("runtime_root") != RUNTIME_RELATIVE.as_posix():
-        raise V20RunnerError("qualification runtime root differs from v20 authority")
+        raise V21RunnerError("qualification runtime root differs from v21 authority")
     if outputs.get("report_root") != REPORT_RELATIVE.as_posix():
-        raise V20RunnerError("qualification report root differs from v20 authority")
+        raise V21RunnerError("qualification report root differs from v21 authority")
     runtime_root = root / RUNTIME_RELATIVE
     report_root = root / REPORT_RELATIVE
     typed_canary_root = runtime_root / "typed-canary"
@@ -427,7 +427,7 @@ def _qualification_runtime_document(
     ):
         _reject_symlink_components(path, label)
     if qualification.get("qualification_systemd_unit") != QUALIFICATION_UNIT:
-        raise V20RunnerError("qualification systemd unit differs from v20 authority")
+        raise V21RunnerError("qualification systemd unit differs from v21 authority")
     reviewed_unit = _sealed_file(
         root,
         qualification,
@@ -442,7 +442,7 @@ def _qualification_runtime_document(
     )
     invocation_id = os.environ.get("INVOCATION_ID", "")
     if _INVOCATION_ID.fullmatch(invocation_id) is None:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification runner lacks the current systemd invocation ID"
         )
 
@@ -453,16 +453,16 @@ def _qualification_runtime_document(
             if row.startswith("0::")
         ]
     except (OSError, UnicodeDecodeError) as error:
-        raise V20RunnerError("qualification cgroup identity is unreadable") from error
+        raise V21RunnerError("qualification cgroup identity is unreadable") from error
     if len(rows) != 1:
-        raise V20RunnerError("qualification runner is not in one cgroup-v2 hierarchy")
+        raise V21RunnerError("qualification runner is not in one cgroup-v2 hierarchy")
     cgroup_path = rows[0][3:]
     if (
         not cgroup_path.startswith("/")
         or ".." in Path(cgroup_path).parts
         or Path(cgroup_path).name != QUALIFICATION_UNIT
     ):
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification runner is outside the reviewed systemd unit"
         )
     cgroup_directory = cgroup_root / cgroup_path.lstrip("/")
@@ -470,34 +470,34 @@ def _qualification_runtime_document(
     try:
         cgroup_directory.relative_to(cgroup_root)
     except ValueError as error:
-        raise V20RunnerError("qualification cgroup escapes cgroup-v2") from error
+        raise V21RunnerError("qualification cgroup escapes cgroup-v2") from error
 
     def read_limit(name: str) -> str:
         try:
             value = (cgroup_directory / name).read_text(encoding="ascii").strip()
         except (OSError, UnicodeDecodeError) as error:
-            raise V20RunnerError(f"qualification cgroup lacks {name}") from error
+            raise V21RunnerError(f"qualification cgroup lacks {name}") from error
         if not value:
-            raise V20RunnerError(f"qualification cgroup {name} is empty")
+            raise V21RunnerError(f"qualification cgroup {name} is empty")
         return value
 
     cpu_max = read_limit("cpu.max")
     cpu_parts = cpu_max.split()
     if len(cpu_parts) != 2 or "max" in cpu_parts:
-        raise V20RunnerError("qualification cgroup CPU quota is not exact")
+        raise V21RunnerError("qualification cgroup CPU quota is not exact")
     try:
         quota, period = (int(value) for value in cpu_parts)
         memory_high = int(read_limit("memory.high"))
         memory_max = int(read_limit("memory.max"))
         pids_max = int(read_limit("pids.max"))
     except ValueError as error:
-        raise V20RunnerError("qualification cgroup limits are not integers") from error
+        raise V21RunnerError("qualification cgroup limits are not integers") from error
     if quota != period * 4 or period < 1:
-        raise V20RunnerError("qualification cgroup is not exactly four CPUs")
+        raise V21RunnerError("qualification cgroup is not exactly four CPUs")
     if memory_high != 6 * 1024**3 or memory_max != 8 * 1024**3:
-        raise V20RunnerError("qualification cgroup memory differs from 6G/8G")
+        raise V21RunnerError("qualification cgroup memory differs from 6G/8G")
     if pids_max != 2048:
-        raise V20RunnerError("qualification cgroup task limit is not 2048")
+        raise V21RunnerError("qualification cgroup task limit is not 2048")
 
     properties = (
         "FragmentPath",
@@ -545,11 +545,11 @@ def _qualification_runtime_document(
             env=_systemctl_probe_environment(),
         )
     except (OSError, subprocess.SubprocessError) as error:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "could not inspect the qualification systemd unit"
         ) from error
     if result.returncode != 0:
-        raise V20RunnerError("qualification systemd unit inspection failed")
+        raise V21RunnerError("qualification systemd unit inspection failed")
     observed = _parse_systemctl_show_properties(result.stdout, properties)
     raw_fragment = Path(observed["FragmentPath"])
     _reject_symlink_components(raw_fragment, "qualification installed unit")
@@ -566,15 +566,15 @@ def _qualification_runtime_document(
         or _sha256_file(reviewed_unit) != reviewed_sha256
         or fragment.read_bytes() != reviewed_unit.read_bytes()
     ):
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification installed unit differs from reviewed authority"
         )
     try:
         main_pid = int(observed["MainPID"])
     except ValueError as error:
-        raise V20RunnerError("qualification systemd MainPID is invalid") from error
+        raise V21RunnerError("qualification systemd MainPID is invalid") from error
     if main_pid < 1:
-        raise V20RunnerError("qualification systemd MainPID is not live")
+        raise V21RunnerError("qualification systemd MainPID is not live")
     expected_properties = {
         "DropInPaths": "",
         "ControlGroup": cgroup_path,
@@ -597,7 +597,7 @@ def _qualification_runtime_document(
         "LimitCORE": "0",
     }
     if any(observed.get(key) != value for key, value in expected_properties.items()):
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification systemd properties differ from reviewed isolation"
         )
     runtime_private = runtime_root / ".qualification-runtime"
@@ -616,15 +616,15 @@ def _qualification_runtime_document(
             entry.split("=", 1) for entry in shlex.split(observed["Environment"])
         )
     except ValueError as error:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification systemd environment is malformed"
         ) from error
     if effective_environment != expected_environment:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification systemd environment differs from reviewed isolation"
         )
     if set(shlex.split(observed["UnsetEnvironment"])) != _OUTER_UNSET_ENVIRONMENT:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification unset environment differs from reviewed isolation"
         )
     expected_pre = [
@@ -636,14 +636,14 @@ def _qualification_runtime_document(
         ),
     ]
     if _command_argv(observed["ExecStartPre"]) != expected_pre:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification ExecStartPre differs from reviewed authority"
         )
     expected_start = " ".join(_supervisor_command(root, plan_path, manifest_path))
     if _command_argv(observed["ExecStart"]) != [expected_start]:
-        raise V20RunnerError("qualification ExecStart differs from reviewed authority")
+        raise V21RunnerError("qualification ExecStart differs from reviewed authority")
     if _command_argv(observed["ExecStartPost"]):
-        raise V20RunnerError("qualification unit has an ExecStartPost")
+        raise V21RunnerError("qualification unit has an ExecStartPost")
     expected_stop = " ".join(
         _terminal_recorder_command(
             root,
@@ -655,11 +655,11 @@ def _qualification_runtime_document(
         )
     )
     if _command_argv(observed["ExecStopPost"]) != [expected_stop]:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification ExecStopPost differs from reviewed authority"
         )
     if not observed["SystemCallFilter"] or "mount" not in observed["SystemCallFilter"]:
-        raise V20RunnerError("qualification unit lacks its mount syscall filter")
+        raise V21RunnerError("qualification unit lacks its mount syscall filter")
     try:
         main_cgroup = (proc_root / str(main_pid) / "cgroup").read_text(encoding="utf-8")
         main_argv = [
@@ -670,16 +670,16 @@ def _qualification_runtime_document(
             if value
         ]
     except (OSError, UnicodeDecodeError) as error:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification supervisor process identity is unreadable"
         ) from error
     if [row for row in main_cgroup.splitlines() if row.startswith("0::")] != [
         f"0::{cgroup_path}"
     ]:
-        raise V20RunnerError("qualification supervisor left the reviewed cgroup")
+        raise V21RunnerError("qualification supervisor left the reviewed cgroup")
     expected_process_argv = _supervisor_command(root, plan_path, manifest_path)
     if main_argv != expected_process_argv:
-        raise V20RunnerError(
+        raise V21RunnerError(
             "qualification supervisor process argv differs from authority"
         )
     plan_reference = _stable_reference(plan_path, relative_to=root)
@@ -707,7 +707,7 @@ def _qualification_runtime_document(
     core: dict[str, object] = {
         "schema_version": WORKER_RUNTIME_SCHEMA,
         "status": "pass",
-        "worker_id": "qualification-v20",
+        "worker_id": "qualification-v21",
         "worker_ordinal": 1,
         "unit": QUALIFICATION_UNIT,
         "cgroup_path": cgroup_path,
@@ -758,12 +758,12 @@ def _capture_command_with_runtime_evidence(
     isolated_python_command: Callable[..., list[str]],
 ) -> list[str]:
     if len(command) < 2:
-        raise ValueError("v20 runner lacks sealed capture runtime")
+        raise ValueError("v21 runner lacks sealed capture runtime")
     if (
         not evidence_path.is_absolute()
         or re.fullmatch(r"[0-9a-f]{64}", evidence_sha256) is None
     ):
-        raise ValueError("v20 runner lacks qualification cgroup evidence")
+        raise ValueError("v21 runner lacks qualification cgroup evidence")
     augmented = [
         *command,
         "--worker-runtime-evidence",
@@ -781,11 +781,11 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
     except OSError as error:
-        raise V20RunnerError(f"{label} is unreadable") from error
+        raise V21RunnerError(f"{label} is unreadable") from error
     try:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
-            raise V20RunnerError(f"{label} is not a regular file")
+            raise V21RunnerError(f"{label} is not a regular file")
         chunks: list[bytes] = []
         while True:
             chunk = os.read(descriptor, 1024 * 1024)
@@ -798,7 +798,7 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
     try:
         current = os.stat(path, follow_symlinks=False)
     except OSError as error:
-        raise V20RunnerError(f"{label} changed while it was read") from error
+        raise V21RunnerError(f"{label} changed while it was read") from error
     identity = lambda value: (
         value.st_dev,
         value.st_ino,
@@ -808,53 +808,53 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
         value.st_ctime_ns,
     )
     if identity(before) != identity(after) or identity(after) != identity(current):
-        raise V20RunnerError(f"{label} changed while it was read")
+        raise V21RunnerError(f"{label} changed while it was read")
     return b"".join(chunks)
 
 
 def _option(argv: Sequence[str], name: str) -> str:
     indexes = [index for index, value in enumerate(argv) if value == name]
     if len(indexes) != 1 or indexes[0] + 1 >= len(argv):
-        raise V20RunnerError(f"v20 runner requires one {name}")
+        raise V21RunnerError(f"v21 runner requires one {name}")
     value = argv[indexes[0] + 1]
     if not value or value.startswith("-"):
-        raise V20RunnerError(f"v20 runner has an invalid {name}")
+        raise V21RunnerError(f"v21 runner has an invalid {name}")
     return value
 
 
 def _project_file(root: Path, spelling: object, label: str) -> Path:
     if not isinstance(spelling, str) or not spelling:
-        raise V20RunnerError(f"{label} has no path")
+        raise V21RunnerError(f"{label} has no path")
     candidate = Path(spelling)
     path = candidate if candidate.is_absolute() else root / candidate
     try:
         relative = path.relative_to(root)
     except ValueError as error:
-        raise V20RunnerError(f"{label} escapes the project") from error
+        raise V21RunnerError(f"{label} escapes the project") from error
     current = root
     for part in relative.parts:
         current /= part
         if current.is_symlink():
-            raise V20RunnerError(f"{label} traverses a symlink")
+            raise V21RunnerError(f"{label} traverses a symlink")
     if not path.is_file():
-        raise V20RunnerError(f"{label} is unavailable: {path}")
+        raise V21RunnerError(f"{label} is unavailable: {path}")
     return path.resolve()
 
 
 def _authenticate(root: Path, plan: Path, manifest: Path) -> dict[str, object]:
-    if plan != (root / "bsim/backfill-c10-fresh-v20.toml").resolve():
-        raise V20RunnerError("v20 runner uses another generated plan")
+    if plan != (root / "bsim/backfill-c10-fresh-v21.toml").resolve():
+        raise V21RunnerError("v21 runner uses another generated plan")
     expected_manifest = (
         root / f"var/fidb-bsim/{CAMPAIGN_ID}/materialized-plan.json"
     ).resolve()
     if manifest != expected_manifest:
-        raise V20RunnerError("v20 runner uses another materialized manifest")
-    manifest_payload = _read_regular_file_once(manifest, "materialized v20 manifest")
+        raise V21RunnerError("v21 runner uses another materialized manifest")
+    manifest_payload = _read_regular_file_once(manifest, "materialized v21 manifest")
     try:
         authority = json.loads(manifest_payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise V20RunnerError("materialized v20 manifest is unreadable") from error
-    plan_payload = _read_regular_file_once(plan, "generated v20 plan")
+        raise V21RunnerError("materialized v21 manifest is unreadable") from error
+    plan_payload = _read_regular_file_once(plan, "generated v21 plan")
     reference = authority.get("plan") if isinstance(authority, dict) else None
     if (
         not isinstance(authority, dict)
@@ -862,16 +862,16 @@ def _authenticate(root: Path, plan: Path, manifest: Path) -> dict[str, object]:
         or authority.get("state") != "materialized-disarmed"
         or authority.get("campaign_id") != CAMPAIGN_ID
         or not isinstance(reference, dict)
-        or reference.get("path") != "bsim/backfill-c10-fresh-v20.toml"
+        or reference.get("path") != "bsim/backfill-c10-fresh-v21.toml"
         or reference.get("sha256") != hashlib.sha256(plan_payload).hexdigest()
     ):
-        raise V20RunnerError("materialized manifest does not authenticate the plan")
+        raise V21RunnerError("materialized manifest does not authenticate the plan")
     try:
         document = tomllib.loads(plan_payload.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise V20RunnerError("generated v20 plan is unreadable") from error
+        raise V21RunnerError("generated v21 plan is unreadable") from error
     if document.get("id") != CAMPAIGN_ID:
-        raise V20RunnerError("generated v20 plan has another campaign identity")
+        raise V21RunnerError("generated v21 plan has another campaign identity")
     return document
 
 
@@ -886,7 +886,7 @@ def _sealed_file(
         or len(digest) != 64
         or _sha256_file(path) != digest
     ):
-        raise V20RunnerError(f"{key} differs from generated authority")
+        raise V21RunnerError(f"{key} differs from generated authority")
     return path
 
 
@@ -894,23 +894,23 @@ def _require_scripts_namespace_anchor_absent(root: Path) -> None:
     for relative in ("scripts.py", "scripts/__init__.py"):
         candidate = root / relative
         if candidate.exists() or candidate.is_symlink():
-            raise V20RunnerError(f"scripts namespace anchor must be absent: {relative}")
+            raise V21RunnerError(f"scripts namespace anchor must be absent: {relative}")
 
 
 def _bootstrap_arguments(argv: Sequence[str]) -> tuple[Path, Path, Path, list[str]]:
     values = list(argv)
-    if values[:1] == ["--v20-bootstrap-project-root"]:
+    if values[:1] == ["--v21-bootstrap-project-root"]:
         if len(values) < 7:
-            raise V20RunnerError("v20 capture launcher bootstrap is incomplete")
+            raise V21RunnerError("v21 capture launcher bootstrap is incomplete")
         root = Path(values[1])
-        if values[2] != "--v20-bootstrap-plan":
-            raise V20RunnerError("v20 capture launcher lacks its plan")
+        if values[2] != "--v21-bootstrap-plan":
+            raise V21RunnerError("v21 capture launcher lacks its plan")
         plan = Path(values[3])
-        if values[4] != "--v20-bootstrap-manifest":
-            raise V20RunnerError("v20 capture launcher lacks its manifest")
+        if values[4] != "--v21-bootstrap-manifest":
+            raise V21RunnerError("v21 capture launcher lacks its manifest")
         manifest = Path(values[5])
         if values[6] != "--":
-            raise V20RunnerError("v20 capture launcher lacks its delimiter")
+            raise V21RunnerError("v21 capture launcher lacks its delimiter")
         forwarded = values[7:]
     else:
         root = Path(_option(values, "--project-root"))
@@ -918,14 +918,14 @@ def _bootstrap_arguments(argv: Sequence[str]) -> tuple[Path, Path, Path, list[st
         manifest = Path(_option(values, "--manifest"))
         forwarded = values
     if root != PROJECT_ROOT or root.is_symlink() or not root.is_dir():
-        raise V20RunnerError("v20 runner requires the exact project root")
+        raise V21RunnerError("v21 runner requires the exact project root")
     for path, label in ((plan, "plan"), (manifest, "manifest")):
         if not path.is_absolute():
             path = root / path
         if label == "plan":
-            plan = _project_file(root, str(path), "generated v20 plan")
+            plan = _project_file(root, str(path), "generated v21 plan")
         else:
-            manifest = _project_file(root, str(path), "materialized v20 manifest")
+            manifest = _project_file(root, str(path), "materialized v21 manifest")
     return root, plan, manifest, forwarded
 
 
@@ -937,12 +937,12 @@ def _bootstrap(argv: Sequence[str]):
         or sys.flags.dont_write_bytecode != 1
         or sys.pycache_prefix != PYCACHE_PREFIX
     ):
-        raise V20RunnerError(
-            "v20 runner requires pinned Python with -I -S -B and pycache seal"
+        raise V21RunnerError(
+            "v21 runner requires pinned Python with -I -S -B and pycache seal"
         )
     root, plan_path, manifest_path, forwarded = _bootstrap_arguments(argv)
     if Path(sys.executable) != root / ".venv/bin/python":
-        raise V20RunnerError("v20 runner uses another Python interpreter")
+        raise V21RunnerError("v21 runner uses another Python interpreter")
     plan = _authenticate(root, plan_path, manifest_path)
     execution = plan.get("execution")
     qualification = plan.get("qualification_execution")
@@ -950,15 +950,15 @@ def _bootstrap(argv: Sequence[str]):
     if not all(
         isinstance(value, dict) for value in (execution, qualification, profile)
     ):
-        raise V20RunnerError("generated v20 plan lacks execution authority")
+        raise V21RunnerError("generated v21 plan lacks execution authority")
     assert isinstance(execution, dict)
     assert isinstance(qualification, dict)
     assert isinstance(profile, dict)
     self_path = _sealed_file(
-        root, qualification, "work_runner", "scripts/bsim_c10_work_v20.py"
+        root, qualification, "work_runner", "scripts/bsim_c10_work_v21.py"
     )
     if self_path != Path(__file__).resolve():
-        raise V20RunnerError("running v20 work runner differs from its plan")
+        raise V21RunnerError("running v21 work runner differs from its plan")
     legacy_path = _sealed_file(
         root, qualification, "legacy_work_runner", "scripts/bsim_c10_work.py"
     )
@@ -966,7 +966,7 @@ def _bootstrap(argv: Sequence[str]):
         root,
         qualification,
         "campaign_supervisor",
-        "scripts/supervise_bsim_c10_v20.py",
+        "scripts/supervise_bsim_c10_v21.py",
     )
     launcher = _sealed_file(
         root, execution, "isolated_cli_launcher", "scripts/bsim_isolated_cli.py"
@@ -976,16 +976,16 @@ def _bootstrap(argv: Sequence[str]):
             root,
             qualification,
             "campaign_supervisor",
-            "scripts/supervise_bsim_c10_v20.py",
+            "scripts/supervise_bsim_c10_v21.py",
         )
         != supervisor_bootstrap
     ):
-        raise V20RunnerError("qualification supervisor changed before import")
+        raise V21RunnerError("qualification supervisor changed before import")
     specification = importlib.util.spec_from_file_location(
         "_fidb_bsim_supervisor_bootstrap", supervisor_bootstrap
     )
     if specification is None or specification.loader is None:
-        raise V20RunnerError("could not load sealed qualification bootstrap")
+        raise V21RunnerError("could not load sealed qualification bootstrap")
     bootstrap = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(bootstrap)
     bootstrap._reduce_environment()
@@ -1044,7 +1044,7 @@ def _install_adapter(
             root,
             qualification,
             "work_runner",
-            "scripts/bsim_c10_work_v20.py",
+            "scripts/bsim_c10_work_v21.py",
         )
         != Path(__file__).resolve()
         or _sealed_file(
@@ -1055,10 +1055,10 @@ def _install_adapter(
         )
         != legacy_path
     ):
-        raise V20RunnerError("qualification runners changed before import")
+        raise V21RunnerError("qualification runners changed before import")
     legacy = importlib.import_module("scripts.bsim_c10_work")
     if Path(legacy.__file__).resolve() != legacy_path:
-        raise V20RunnerError("historical work runner imported from another path")
+        raise V21RunnerError("historical work runner imported from another path")
     original_load_toml = legacy._load_toml
     original_load_context = legacy.load_context
     original_capture_command = legacy.capture_command
@@ -1093,7 +1093,7 @@ def _install_adapter(
             runtime = validate_runtime_identity(root, plan)
         except BSimRuntimeError as error:
             raise ValueError(str(error)) from error
-        object.__setattr__(context, "v20_runtime_identity", runtime)
+        object.__setattr__(context, "v21_runtime_identity", runtime)
         evidence_path, evidence_sha256, evidence = _qualification_runtime_evidence(
             root=root,
             plan_path=plan_path,
@@ -1102,28 +1102,28 @@ def _install_adapter(
             qualification=qualification,
         )
         object.__setattr__(
-            context, "v20_qualification_runtime_evidence_path", evidence_path
+            context, "v21_qualification_runtime_evidence_path", evidence_path
         )
         object.__setattr__(
-            context, "v20_qualification_runtime_evidence_sha256", evidence_sha256
+            context, "v21_qualification_runtime_evidence_sha256", evidence_sha256
         )
-        object.__setattr__(context, "v20_qualification_runtime_evidence", evidence)
+        object.__setattr__(context, "v21_qualification_runtime_evidence", evidence)
         return context
 
     def capture_command(context, item, output):
         command = original_capture_command(context, item, output)
-        runtime = getattr(context, "v20_runtime_identity", None)
+        runtime = getattr(context, "v21_runtime_identity", None)
         sealed = runtime.get("sealed_runtime") if isinstance(runtime, Mapping) else None
         if not isinstance(sealed, Mapping) or len(command) < 2:
-            raise ValueError("v20 runner lacks sealed capture runtime")
+            raise ValueError("v21 runner lacks sealed capture runtime")
         evidence_path = getattr(
-            context, "v20_qualification_runtime_evidence_path", None
+            context, "v21_qualification_runtime_evidence_path", None
         )
         evidence_sha256 = getattr(
-            context, "v20_qualification_runtime_evidence_sha256", ""
+            context, "v21_qualification_runtime_evidence_sha256", ""
         )
         if not isinstance(evidence_path, Path):
-            raise ValueError("v20 runner lacks qualification cgroup evidence")
+            raise ValueError("v21 runner lacks qualification cgroup evidence")
         return _capture_command_with_runtime_evidence(
             command=command,
             sealed_runtime=sealed,
@@ -1138,7 +1138,7 @@ def _install_adapter(
             or _sha256_file(context.manifest_path) != context.manifest_sha256
             or _sha256_file(context.dispatch_path) != context.dispatch_sha256
         ):
-            raise ValueError("v20 qualification authority changed before capture")
+            raise ValueError("v21 qualification authority changed before capture")
         for key in (
             "work_runner",
             "legacy_work_runner",
@@ -1155,15 +1155,15 @@ def _install_adapter(
             refreshed = validate_runtime_identity(root, plan)
         except BSimRuntimeError as error:
             raise ValueError(str(error)) from error
-        if refreshed != getattr(context, "v20_runtime_identity", None):
-            raise ValueError("v20 qualification runtime changed before capture")
+        if refreshed != getattr(context, "v21_runtime_identity", None):
+            raise ValueError("v21 qualification runtime changed before capture")
         evidence_path = getattr(
-            context, "v20_qualification_runtime_evidence_path", None
+            context, "v21_qualification_runtime_evidence_path", None
         )
         evidence_sha256 = getattr(
-            context, "v20_qualification_runtime_evidence_sha256", ""
+            context, "v21_qualification_runtime_evidence_sha256", ""
         )
-        evidence = getattr(context, "v20_qualification_runtime_evidence", None)
+        evidence = getattr(context, "v21_qualification_runtime_evidence", None)
         if (
             not isinstance(evidence_path, Path)
             or evidence_path != root / RUNTIME_EVIDENCE_RELATIVE
@@ -1171,13 +1171,13 @@ def _install_adapter(
             or evidence_path.is_symlink()
             or _sha256_file(evidence_path) != evidence_sha256
         ):
-            raise ValueError("v20 qualification runtime evidence changed")
-        _reject_symlink_components(evidence_path, "v20 qualification runtime evidence")
+            raise ValueError("v21 qualification runtime evidence changed")
+        _reject_symlink_components(evidence_path, "v21 qualification runtime evidence")
         try:
             retained = json.loads(evidence_path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
             raise ValueError(
-                "v20 qualification runtime evidence is unreadable"
+                "v21 qualification runtime evidence is unreadable"
             ) from error
         invocation_id = os.environ.get("INVOCATION_ID", "")
         if (
@@ -1189,7 +1189,7 @@ def _install_adapter(
             or _INVOCATION_ID.fullmatch(invocation_id) is None
         ):
             raise ValueError(
-                "v20 qualification runtime evidence belongs to another invocation"
+                "v21 qualification runtime evidence belongs to another invocation"
             )
         return refreshed
 
@@ -1197,14 +1197,14 @@ def _install_adapter(
         runtime = rehash(context)
         sealed = runtime.get("sealed_runtime")
         if not isinstance(sealed, Mapping):
-            raise ValueError("v20 qualification runtime identity is incomplete")
+            raise ValueError("v21 qualification runtime identity is incomplete")
         private = context.chunk_output / ".capture-runtime" / f"{ordinal:04d}"
         environment = minimal_runtime_environment(
             profile, private / "home", temp_root=private / "tmp"
         )
         invocation_id = os.environ.get("INVOCATION_ID", "")
         if _INVOCATION_ID.fullmatch(invocation_id) is None:
-            raise ValueError("v20 capture launcher lost its systemd invocation ID")
+            raise ValueError("v21 capture launcher lost its systemd invocation ID")
         environment["INVOCATION_ID"] = invocation_id
         process_factory = kwargs["process_factory"]
 
@@ -1212,11 +1212,11 @@ def _install_adapter(
             options["env"] = environment
             if len(command) >= 2 and Path(command[1]).resolve() == legacy_path:
                 forwarded = [
-                    "--v20-bootstrap-project-root",
+                    "--v21-bootstrap-project-root",
                     str(root),
-                    "--v20-bootstrap-plan",
+                    "--v21-bootstrap-plan",
                     str(plan_path),
-                    "--v20-bootstrap-manifest",
+                    "--v21-bootstrap-manifest",
                     str(manifest_path),
                     "--",
                     *command[2:],
@@ -1269,7 +1269,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return legacy.main()
         finally:
             sys.argv = previous
-    except (OSError, V20RunnerError, ValueError) as error:
+    except (OSError, V21RunnerError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

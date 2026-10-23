@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run v20 scratch qualification through the sealed Python/runtime boundary.
+"""Run v21 scratch qualification through the sealed Python/runtime boundary.
 
 The historical C10 supervisor remains byte-for-byte unchanged because completed
-evidence pins it.  This entrypoint authenticates the v20 plan and import trees
+evidence pins it.  This entrypoint authenticates the v21 plan and import trees
 before importing that implementation, then supplies isolated commands and a
 minimal environment to its resolver and runner children.
 """
@@ -24,8 +24,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
 
 
-class V20SupervisorError(ValueError):
-    """The v20 qualification launcher differs from its sealed authority."""
+class V21SupervisorError(ValueError):
+    """The v21 qualification launcher differs from its sealed authority."""
 
 
 def _sha256_file(path: Path) -> str:
@@ -42,11 +42,11 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
     except OSError as error:
-        raise V20SupervisorError(f"{label} is unreadable") from error
+        raise V21SupervisorError(f"{label} is unreadable") from error
     try:
         before = os.fstat(descriptor)
         if not stat.S_ISREG(before.st_mode):
-            raise V20SupervisorError(f"{label} is not a regular file")
+            raise V21SupervisorError(f"{label} is not a regular file")
         chunks: list[bytes] = []
         while True:
             chunk = os.read(descriptor, 1024 * 1024)
@@ -59,7 +59,7 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
     try:
         current = os.stat(path, follow_symlinks=False)
     except OSError as error:
-        raise V20SupervisorError(f"{label} changed while it was read") from error
+        raise V21SupervisorError(f"{label} changed while it was read") from error
     identity = lambda value: (
         value.st_dev,
         value.st_ino,
@@ -69,36 +69,36 @@ def _read_regular_file_once(path: Path, label: str) -> bytes:
         value.st_ctime_ns,
     )
     if identity(before) != identity(after) or identity(after) != identity(current):
-        raise V20SupervisorError(f"{label} changed while it was read")
+        raise V21SupervisorError(f"{label} changed while it was read")
     return b"".join(chunks)
 
 
 def _option(argv: Sequence[str], name: str) -> str:
     indexes = [index for index, value in enumerate(argv) if value == name]
     if len(indexes) != 1 or indexes[0] + 1 >= len(argv):
-        raise V20SupervisorError(f"v20 supervisor requires one {name}")
+        raise V21SupervisorError(f"v21 supervisor requires one {name}")
     value = argv[indexes[0] + 1]
     if not value or value.startswith("-"):
-        raise V20SupervisorError(f"v20 supervisor has an invalid {name}")
+        raise V21SupervisorError(f"v21 supervisor has an invalid {name}")
     return value
 
 
 def _project_file(root: Path, spelling: object, label: str) -> Path:
     if not isinstance(spelling, str) or not spelling:
-        raise V20SupervisorError(f"{label} has no path")
+        raise V21SupervisorError(f"{label} has no path")
     candidate = Path(spelling)
     path = candidate if candidate.is_absolute() else root / candidate
     try:
         relative = path.relative_to(root)
     except ValueError as error:
-        raise V20SupervisorError(f"{label} escapes the project") from error
+        raise V21SupervisorError(f"{label} escapes the project") from error
     current = root
     for part in relative.parts:
         current /= part
         if current.is_symlink():
-            raise V20SupervisorError(f"{label} traverses a symlink")
+            raise V21SupervisorError(f"{label} traverses a symlink")
     if not path.is_file():
-        raise V20SupervisorError(f"{label} is unavailable: {path}")
+        raise V21SupervisorError(f"{label} is unavailable: {path}")
     return path.resolve()
 
 
@@ -117,7 +117,7 @@ def _sealed_file(
         or len(digest) != 64
         or _sha256_file(path) != digest
     ):
-        raise V20SupervisorError(f"{key} differs from generated authority")
+        raise V21SupervisorError(f"{key} differs from generated authority")
     return path
 
 
@@ -125,7 +125,7 @@ def _require_scripts_namespace_anchor_absent(root: Path) -> None:
     for relative in ("scripts.py", "scripts/__init__.py"):
         candidate = root / relative
         if candidate.exists() or candidate.is_symlink():
-            raise V20SupervisorError(
+            raise V21SupervisorError(
                 f"scripts namespace anchor must be absent: {relative}"
             )
 
@@ -156,7 +156,7 @@ def _qualification_invocation_id() -> str:
     if len(invocation_id) != 32 or any(
         character not in "0123456789abcdef" for character in invocation_id
     ):
-        raise V20SupervisorError(
+        raise V21SupervisorError(
             "qualification runtime lacks an exact systemd invocation ID"
         )
     return invocation_id
@@ -173,20 +173,20 @@ def _require_qualification_service_boundary(
             if row.startswith("0::")
         ]
     except (OSError, UnicodeDecodeError) as error:
-        raise V20SupervisorError(
+        raise V21SupervisorError(
             "qualification cgroup identity is unreadable"
         ) from error
     if len(rows) != 1:
-        raise V20SupervisorError(
+        raise V21SupervisorError(
             "qualification supervisor is not in one cgroup-v2 hierarchy"
         )
     cgroup_path = rows[0][3:]
     if (
         not cgroup_path.startswith("/")
         or ".." in Path(cgroup_path).parts
-        or Path(cgroup_path).name != "fidb-bsim-qualification-v20.service"
+        or Path(cgroup_path).name != "fidb-bsim-qualification-v21.service"
     ):
-        raise V20SupervisorError(
+        raise V21SupervisorError(
             "qualification supervisor is outside the reviewed systemd unit"
         )
     return invocation_id
@@ -247,7 +247,7 @@ def _load_isolated_launcher(path: Path):
         "_fidb_bsim_isolated_bootstrap", path
     )
     if specification is None or specification.loader is None:
-        raise V20SupervisorError("could not load the sealed import bootstrap")
+        raise V21SupervisorError("could not load the sealed import bootstrap")
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)
     return module
@@ -258,21 +258,21 @@ def _authenticate_plan_manifest(
 ) -> dict[str, object]:
     """Authenticate plan bytes before any plan-selected code is imported."""
 
-    expected_plan = root / "bsim/backfill-c10-fresh-v20.toml"
+    expected_plan = root / "bsim/backfill-c10-fresh-v21.toml"
     expected_manifest = (
         root
-        / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/materialized-plan.json"
+        / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/materialized-plan.json"
     )
     if plan != expected_plan.resolve():
-        raise V20SupervisorError("v20 supervisor uses another generated plan")
+        raise V21SupervisorError("v21 supervisor uses another generated plan")
     if manifest != expected_manifest.resolve():
-        raise V20SupervisorError("v20 supervisor uses another materialized manifest")
-    manifest_payload = _read_regular_file_once(manifest, "materialized v20 manifest")
+        raise V21SupervisorError("v21 supervisor uses another materialized manifest")
+    manifest_payload = _read_regular_file_once(manifest, "materialized v21 manifest")
     try:
         manifest_document = json.loads(manifest_payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise V20SupervisorError("materialized v20 manifest is unreadable") from error
-    plan_payload = _read_regular_file_once(plan, "generated v20 plan")
+        raise V21SupervisorError("materialized v21 manifest is unreadable") from error
+    plan_payload = _read_regular_file_once(plan, "generated v21 plan")
     plan_reference = (
         manifest_document.get("plan") if isinstance(manifest_document, dict) else None
     )
@@ -282,18 +282,18 @@ def _authenticate_plan_manifest(
         != "fidb-bsim-c10-materialized-work-plan/v1"
         or manifest_document.get("state") != "materialized-disarmed"
         or manifest_document.get("campaign_id")
-        != "c10-bsim-fresh-sealed-generation-v20"
+        != "c10-bsim-fresh-sealed-generation-v21"
         or not isinstance(plan_reference, dict)
-        or plan_reference.get("path") != "bsim/backfill-c10-fresh-v20.toml"
+        or plan_reference.get("path") != "bsim/backfill-c10-fresh-v21.toml"
         or plan_reference.get("sha256") != hashlib.sha256(plan_payload).hexdigest()
     ):
-        raise V20SupervisorError(
-            "materialized v20 manifest does not authenticate the generated plan"
+        raise V21SupervisorError(
+            "materialized v21 manifest does not authenticate the generated plan"
         )
     try:
         document = tomllib.loads(plan_payload.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise V20SupervisorError("generated v20 plan is unreadable") from error
+        raise V21SupervisorError("generated v21 plan is unreadable") from error
     return document
 
 
@@ -305,18 +305,18 @@ def _bootstrap(argv: Sequence[str]):
         or sys.flags.dont_write_bytecode != 1
         or sys.pycache_prefix != PYCACHE_PREFIX
     ):
-        raise V20SupervisorError(
-            "v20 supervisor requires pinned Python with -I -S -B and pycache seal"
+        raise V21SupervisorError(
+            "v21 supervisor requires pinned Python with -I -S -B and pycache seal"
         )
     root = Path(_option(argv, "--project-root"))
     if root != PROJECT_ROOT or root.is_symlink() or not root.is_dir():
-        raise V20SupervisorError("v20 supervisor requires the exact project root")
+        raise V21SupervisorError("v21 supervisor requires the exact project root")
     expected_python = root / ".venv/bin/python"
     if Path(sys.executable) != expected_python:
-        raise V20SupervisorError("v20 supervisor uses another Python interpreter")
-    plan = _project_file(root, _option(argv, "--plan"), "generated v20 plan")
+        raise V21SupervisorError("v21 supervisor uses another Python interpreter")
+    plan = _project_file(root, _option(argv, "--plan"), "generated v21 plan")
     manifest = _project_file(
-        root, _option(argv, "--manifest"), "materialized v20 manifest"
+        root, _option(argv, "--manifest"), "materialized v21 manifest"
     )
     document = _authenticate_plan_manifest(root, plan, manifest)
     profile = document.get("profile")
@@ -325,7 +325,7 @@ def _bootstrap(argv: Sequence[str]):
     if not all(
         isinstance(section, dict) for section in (profile, execution, qualification)
     ):
-        raise V20SupervisorError("generated v20 plan is incomplete")
+        raise V21SupervisorError("generated v21 plan is incomplete")
     assert isinstance(profile, dict)
     assert isinstance(execution, dict)
     assert isinstance(qualification, dict)
@@ -333,10 +333,10 @@ def _bootstrap(argv: Sequence[str]):
         root,
         qualification,
         "campaign_supervisor",
-        "scripts/supervise_bsim_c10_v20.py",
+        "scripts/supervise_bsim_c10_v21.py",
     )
     if self_path != Path(__file__).resolve():
-        raise V20SupervisorError("running v20 supervisor differs from its plan")
+        raise V21SupervisorError("running v21 supervisor differs from its plan")
     legacy_path = _sealed_file(
         root,
         qualification,
@@ -349,28 +349,28 @@ def _bootstrap(argv: Sequence[str]):
         "legacy_work_runner",
         "scripts/bsim_c10_work.py",
     )
-    v20_runner = _sealed_file(
+    v21_runner = _sealed_file(
         root,
         qualification,
         "work_runner",
-        "scripts/bsim_c10_work_v20.py",
+        "scripts/bsim_c10_work_v21.py",
     )
     if (
         qualification.get("qualification_systemd_unit")
-        != "fidb-bsim-qualification-v20.service"
+        != "fidb-bsim-qualification-v21.service"
     ):
-        raise V20SupervisorError("qualification systemd unit differs from authority")
+        raise V21SupervisorError("qualification systemd unit differs from authority")
     _sealed_file(
         root,
         qualification,
         "qualification_service_template",
-        "operations/fidb-bsim-qualification-v20.service",
+        "operations/fidb-bsim-qualification-v21.service",
     )
     _sealed_file(
         root,
         qualification,
         "qualification_terminal_recorder",
-        "scripts/record_bsim_qualification_terminal_v20.py",
+        "scripts/record_bsim_qualification_terminal_v21.py",
     )
     launcher = _sealed_file(
         root,
@@ -415,11 +415,11 @@ def _bootstrap(argv: Sequence[str]):
         qualification,
         legacy_path,
         legacy_runner,
-        v20_runner,
+        v21_runner,
     )
 
 
-def _install_v20_adapter(
+def _install_v21_adapter(
     *,
     root: Path,
     plan_path: Path,
@@ -428,14 +428,14 @@ def _install_v20_adapter(
     qualification: Mapping[str, object],
     legacy_path: Path,
     legacy_runner: Path,
-    v20_runner: Path,
+    v21_runner: Path,
 ):
     if (
         _sealed_file(
             root,
             qualification,
             "campaign_supervisor",
-            "scripts/supervise_bsim_c10_v20.py",
+            "scripts/supervise_bsim_c10_v21.py",
         )
         != Path(__file__).resolve()
         or _sealed_file(
@@ -456,35 +456,35 @@ def _install_v20_adapter(
             root,
             qualification,
             "work_runner",
-            "scripts/bsim_c10_work_v20.py",
+            "scripts/bsim_c10_work_v21.py",
         )
-        != v20_runner
+        != v21_runner
         or _sealed_file(
             root,
             qualification,
             "qualification_service_template",
-            "operations/fidb-bsim-qualification-v20.service",
+            "operations/fidb-bsim-qualification-v21.service",
         )
-        != (root / "operations/fidb-bsim-qualification-v20.service").resolve()
+        != (root / "operations/fidb-bsim-qualification-v21.service").resolve()
         or _sealed_file(
             root,
             qualification,
             "qualification_terminal_recorder",
-            "scripts/record_bsim_qualification_terminal_v20.py",
+            "scripts/record_bsim_qualification_terminal_v21.py",
         )
-        != (root / "scripts/record_bsim_qualification_terminal_v20.py").resolve()
+        != (root / "scripts/record_bsim_qualification_terminal_v21.py").resolve()
     ):
-        raise V20SupervisorError("qualification scripts changed before import")
+        raise V21SupervisorError("qualification scripts changed before import")
     legacy = importlib.import_module("scripts.supervise_bsim_c10")
     if Path(legacy.__file__).resolve() != legacy_path:
-        raise V20SupervisorError("historical supervisor imported from another path")
+        raise V21SupervisorError("historical supervisor imported from another path")
     imported_runner = getattr(legacy, "runner_processes", None)
     imported_runner_file = getattr(imported_runner, "__file__", None)
     if (
         not isinstance(imported_runner_file, str)
         or Path(imported_runner_file).resolve() != legacy_runner
     ):
-        raise V20SupervisorError("historical supervisor imported another work runner")
+        raise V21SupervisorError("historical supervisor imported another work runner")
     original_load_toml = legacy._load_toml
     original_load_authority = legacy.load_authority
 
@@ -518,9 +518,9 @@ def _install_v20_adapter(
     )
     from dataclasses import replace
 
-    class V20CampaignSupervisor(legacy.CampaignSupervisor):
+    class V21CampaignSupervisor(legacy.CampaignSupervisor):
         def __init__(self, authority, **kwargs):
-            authority = replace(authority, runner=v20_runner)
+            authority = replace(authority, runner=v21_runner)
             super().__init__(authority, **kwargs)
             try:
                 self.runtime_identity = validate_runtime_identity(root, plan)
@@ -530,7 +530,7 @@ def _install_v20_adapter(
         def canaries(self, *, execute: bool):
             try:
                 _qualification_invocation_id()
-            except V20SupervisorError as error:
+            except V21SupervisorError as error:
                 raise legacy.SupervisorError(str(error)) from error
             return super().canaries(execute=execute)
 
@@ -615,7 +615,7 @@ def _install_v20_adapter(
             )
             try:
                 invocation_id = _qualification_invocation_id()
-            except V20SupervisorError as error:
+            except V21SupervisorError as error:
                 raise legacy.SupervisorError(str(error)) from error
             environment["INVOCATION_ID"] = invocation_id
             previous = dict(os.environ)
@@ -628,7 +628,7 @@ def _install_v20_adapter(
                 os.environ.update(previous)
 
     legacy.load_authority = load_authority
-    legacy.CampaignSupervisor = V20CampaignSupervisor
+    legacy.CampaignSupervisor = V21CampaignSupervisor
     return legacy
 
 
@@ -645,9 +645,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             qualification,
             legacy_path,
             legacy_runner,
-            v20_runner,
+            v21_runner,
         ) = _bootstrap(arguments)
-        legacy = _install_v20_adapter(
+        legacy = _install_v21_adapter(
             root=root,
             plan_path=plan_path,
             plan=plan,
@@ -655,10 +655,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             qualification=qualification,
             legacy_path=legacy_path,
             legacy_runner=legacy_runner,
-            v20_runner=v20_runner,
+            v21_runner=v21_runner,
         )
         return legacy.main(arguments)
-    except (OSError, V20SupervisorError, ValueError) as error:
+    except (OSError, V21SupervisorError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
 

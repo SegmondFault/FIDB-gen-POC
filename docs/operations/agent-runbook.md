@@ -2511,6 +2511,40 @@ path.  Unexpected live leases require stopping the exact services and a new
 reviewed recovery authority.  Failed or interrupted attempts remain evidence;
 do not delete, requeue or recover them through an ambient CLI.
 
+### v21 OpenSSL restart boundary
+
+Generation v21 is the current-runtime successor to the sealed v20 campaign.
+It is a new authority, coordinator ledger, qualification ledger, report root,
+typed-canary root and set of systemd units; v20 remains immutable failure and
+comparison evidence. The v21 closed set retains the reviewed ten-library C10
+shape, but the authorised production scope for this restart is only
+`production-01-openssl` / `c10-openssl`. Do not admit SQLite or any later
+library without a separate user instruction and fresh resolution preflight.
+
+Two OpenSSL cells are known deterministic Ghidra 12.1.2 generator failures:
+positions 70 and 76, exact identities
+`openssl@3.5.8:linux-arm32-gcc-12:optimization_o3` and
+`openssl@3.5.8:linux-arm32-gcc-13:optimization_o3`. The retained v20 attempts
+show the same `Conditional execution: Illegal op in iblock` failure for
+`ch_on_transport_params`; Ghidra emits neither a vector nor a primary
+vectorless descriptor. Never synthesize that descriptor. Before v21 is armed,
+resolve those exact v21 jobs, verify their source-cell seals and exact
+identities against v20, then use the supported `quarantine-pathological`
+transition while the queue is paused, disarmed and lease-free. The quarantine
+reason must cite the v20 job IDs and retained attempt paths. Any changed job,
+source seal, position, function or failure class requires new investigation.
+
+The v21 admission sequence otherwise remains the standard closed-set chain:
+commit the reviewed v21 intent and implementation, run the pre-seal host
+probe, refresh runtime manifests through the supported materializer, commit
+those pins, materialize the closed set create-only, qualify all ten reviewed
+strata plus the typed canary, run pre-arm, synchronize generation one, apply
+the exact two-job quarantine, arm generation two, run resolution preflight for
+OpenSSL, create only the OpenSSL start block, and start no more worker units
+than its allocation receipt authorises. A successful OpenSSL drain with the
+two recorded quarantines is a bounded 220/222 result, not evidence that the
+missing functions or cells passed.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

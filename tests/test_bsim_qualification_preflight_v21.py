@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from fidb_poc import bsim_c10_preflight as preflight
 
-NOW = datetime(2026, 10, 16, 10, 0, tzinfo=UTC)
+NOW = datetime(2026, 10, 23, 10, 0, tzinfo=UTC)
 INVOCATION_ID = "a" * 32
 LIBRARIES = (
     "openssl",
@@ -36,11 +36,11 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name).resolve()
-        self.plan_path = self.root / "bsim/backfill-c10-fresh-v20.toml"
+        self.plan_path = self.root / "bsim/backfill-c10-fresh-v21.toml"
         self.runtime_root = (
-            self.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20"
+            self.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21"
         )
-        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261015-v20"
+        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261023-v21"
         self.manifest_path = self.runtime_root / "materialized-plan.json"
         self.qualification_root = self.runtime_root / "qualifications"
         self.canary_root = self.runtime_root / "canaries"
@@ -52,8 +52,8 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         self.progress_path = (
             self.report_root / "supervisor-progress/000021-canaries-complete.json"
         )
-        self.service = self.root / "operations/fidb-bsim-qualification-v20.service"
-        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v20.py"
+        self.service = self.root / "operations/fidb-bsim-qualification-v21.service"
+        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v21.py"
         self.unit_root = self.root / "user-units"
         self.installed = self.unit_root / preflight.QUALIFICATION_UNIT
         for path, body in (
@@ -64,9 +64,9 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(body)
         self.plan_path.parent.mkdir(parents=True, exist_ok=True)
-        self.plan_path.write_text("generated v20 plan\n", encoding="utf-8")
+        self.plan_path.write_text("generated v21 plan\n", encoding="utf-8")
         self.plan = {
-            "id": "c10-bsim-fresh-sealed-generation-v20",
+            "id": "c10-bsim-fresh-sealed-generation-v21",
             "outputs": {
                 "runtime_root": self.runtime_root.relative_to(self.root).as_posix(),
                 "report_root": self.report_root.relative_to(self.root).as_posix(),
@@ -247,7 +247,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         core = {
             "schema_version": preflight.QUALIFICATION_RUNTIME_SCHEMA,
             "status": "pass",
-            "worker_id": "qualification-v20",
+            "worker_id": "qualification-v21",
             "worker_ordinal": 1,
             "unit": preflight.QUALIFICATION_UNIT,
             "cgroup_path": cgroup_path,
@@ -348,7 +348,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
             "plan": self._authority_reference(self.plan_path),
             "manifest": self._authority_reference(self.manifest_path),
             "ledger": {
-                "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/qualification-ledger.sqlite3",
+                "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/qualification-ledger.sqlite3",
                 "sha256": "d" * 64,
             },
             "ledger_status": {
@@ -402,7 +402,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         }
         _write_json(self.terminal_path, terminal)
         return {
-            "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/qualification-ledger.sqlite3",
+            "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/qualification-ledger.sqlite3",
             "sha256": "d" * 64,
             "status_sha256": status_sha256,
             "qualifications": qualification_refs,

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import record_bsim_typed_terminal_v20 as terminal
+from scripts import record_bsim_typed_terminal_v21 as terminal
 
 
 class TypedTerminalRecorderTests(unittest.TestCase):
@@ -20,10 +20,10 @@ class TypedTerminalRecorderTests(unittest.TestCase):
         self.result = self.typed_root / "typed-canary-result.json"
         self.result.write_text('{"status":"pass"}\n', encoding="utf-8")
         self.output = self.typed_root / "terminal-evidence.json"
-        self.recorder = self.root / "scripts/record_bsim_typed_terminal_v20.py"
+        self.recorder = self.root / "scripts/record_bsim_typed_terminal_v21.py"
         self.recorder.parent.mkdir()
         self.recorder.write_text("# reviewed recorder\n", encoding="utf-8")
-        self.unit = "fidb-bsim-typed-canary-v20.service"
+        self.unit = "fidb-bsim-typed-canary-v21.service"
         self.fragment = self.root / "user-units" / self.unit
         self.fragment.parent.mkdir()
         self.fragment.write_text("[Service]\nType=exec\n", encoding="utf-8")

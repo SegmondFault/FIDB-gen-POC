@@ -8,10 +8,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from scripts import supervise_bsim_c10_v20 as supervisor
+from scripts import supervise_bsim_c10_v21 as supervisor
 
 
-class V20QualificationSupervisorTests(unittest.TestCase):
+class V21QualificationSupervisorTests(unittest.TestCase):
     def test_terminal_summary_waits_for_all_ten_qualifications(self) -> None:
         checks = SimpleNamespace(
             verify_c10_ledger=Mock(),
@@ -28,8 +28,8 @@ class V20QualificationSupervisorTests(unittest.TestCase):
     def test_terminal_summary_revalidates_completed_qualification(self) -> None:
         authority = SimpleNamespace(
             project_root=Path("/project"),
-            plan={"id": "v20"},
-            manifest={"campaign_id": "v20"},
+            plan={"id": "v21"},
+            manifest={"campaign_id": "v21"},
             ledger=Path("/project/ledger.sqlite"),
             plan_path=Path("/project/plan.toml"),
             manifest_path=Path("/project/manifest.json"),
@@ -79,7 +79,7 @@ class V20QualificationSupervisorTests(unittest.TestCase):
             proc_cgroup.write_text(
                 "0::/user.slice/user-1000.slice/"
                 "user@1000.service/app.slice/"
-                "fidb-bsim-qualification-v20.service\n",
+                "fidb-bsim-qualification-v21.service\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {"INVOCATION_ID": "a" * 32}, clear=True):
@@ -92,13 +92,13 @@ class V20QualificationSupervisorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             proc_cgroup = Path(temporary) / "cgroup"
             proc_cgroup.write_text(
-                "0::/user.slice/fidb-bsim-qualification-v20.service\n",
+                "0::/user.slice/fidb-bsim-qualification-v21.service\n",
                 encoding="utf-8",
             )
             with (
                 patch.dict(os.environ, {"INVOCATION_ID": "A" * 32}, clear=True),
                 self.assertRaisesRegex(
-                    supervisor.V20SupervisorError, "systemd invocation ID"
+                    supervisor.V21SupervisorError, "systemd invocation ID"
                 ),
             ):
                 supervisor._require_qualification_service_boundary(proc_cgroup)
@@ -110,7 +110,7 @@ class V20QualificationSupervisorTests(unittest.TestCase):
             with (
                 patch.dict(os.environ, {"INVOCATION_ID": "b" * 32}, clear=True),
                 self.assertRaisesRegex(
-                    supervisor.V20SupervisorError, "reviewed systemd unit"
+                    supervisor.V21SupervisorError, "reviewed systemd unit"
                 ),
             ):
                 supervisor._require_qualification_service_boundary(proc_cgroup)
@@ -130,7 +130,7 @@ class V20QualificationSupervisorTests(unittest.TestCase):
             patch.object(
                 supervisor,
                 "_require_qualification_service_boundary",
-                side_effect=supervisor.V20SupervisorError("outside reviewed unit"),
+                side_effect=supervisor.V21SupervisorError("outside reviewed unit"),
             ) as guard,
             patch.object(supervisor, "_bootstrap") as bootstrap,
             patch.object(supervisor.sys, "stderr", io.StringIO()),
@@ -156,7 +156,7 @@ class V20QualificationSupervisorTests(unittest.TestCase):
                     patch.object(
                         supervisor,
                         "_bootstrap",
-                        side_effect=supervisor.V20SupervisorError("stop after guard"),
+                        side_effect=supervisor.V21SupervisorError("stop after guard"),
                     ),
                     patch.object(supervisor.sys, "stderr", io.StringIO()),
                 ):

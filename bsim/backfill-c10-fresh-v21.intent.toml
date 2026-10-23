@@ -1,8 +1,8 @@
 schema_version = "fidb-bsim-c10-generation-intent/v1"
-id = "c10-bsim-fresh-sealed-generation-v20"
+id = "c10-bsim-fresh-sealed-generation-v21"
 label = "First-ten-library BSim runtime-sealed production successor"
 state = "user-approved-awaiting-gates"
-authorized_local_start = "2026-10-15T13:18:57+02:00"
+authorized_local_start = "2026-10-23T00:00:00+02:00"
 timezone = "Europe/Luxembourg"
 portable_signatures_only = true
 postgresql_materialization = false
@@ -188,7 +188,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v20.service"
+systemd_unit = "fidb-bsim-qualification-v21.service"
 
 [typed_canary]
 mode = "isolated-one-cell-prearm"
@@ -203,22 +203,22 @@ require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v20.service"
+systemd_unit = "fidb-bsim-typed-canary-v21.service"
 
 [outputs]
-runtime_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20"
-work_ledger = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/qualification-ledger.sqlite3"
-coordinator_database = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/coordinator.sqlite3"
-materialized_manifest = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/materialized-plan.json"
-queue_authority = "bsim/backfill-c10-fresh-v20.queue.toml"
-armed_queue_authority = "bsim/backfill-c10-fresh-v20.armed.queue.toml"
-typed_canary_queue_authority = "bsim/backfill-c10-fresh-v20.typed-canary.queue.toml"
-canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/canaries"
-production_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/production"
-qualification_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/qualifications"
-worker_resolution_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/worker-resolutions"
-report_root = "var/fidb-bsim/scheduled-c10-20261015-v20"
-typed_canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v20/typed-canary"
+runtime_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21"
+work_ledger = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/qualification-ledger.sqlite3"
+coordinator_database = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/coordinator.sqlite3"
+materialized_manifest = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/materialized-plan.json"
+queue_authority = "bsim/backfill-c10-fresh-v21.queue.toml"
+armed_queue_authority = "bsim/backfill-c10-fresh-v21.armed.queue.toml"
+typed_canary_queue_authority = "bsim/backfill-c10-fresh-v21.typed-canary.queue.toml"
+canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/canaries"
+production_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/production"
+qualification_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/qualifications"
+worker_resolution_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/worker-resolutions"
+report_root = "var/fidb-bsim/scheduled-c10-20261023-v21"
+typed_canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v21/typed-canary"
 bundle_format = "fidb-bsim-signature-bundle/v1"
 proposed_zstd_level = 19
 zstd_threads = 1

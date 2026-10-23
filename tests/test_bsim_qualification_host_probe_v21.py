@@ -15,9 +15,9 @@ from unittest.mock import patch
 
 from fidb_poc import bsim_capture_verify
 from fidb_poc import bsim_runtime
-from scripts import bsim_c10_work_v20 as runner
-from scripts import probe_bsim_qualification_v20 as probe
-from scripts import record_bsim_qualification_terminal_v20 as recorder
+from scripts import bsim_c10_work_v21 as runner
+from scripts import probe_bsim_qualification_v21 as probe
+from scripts import record_bsim_qualification_terminal_v21 as recorder
 
 
 class QualificationHostProbeTests(unittest.TestCase):
@@ -28,8 +28,8 @@ class QualificationHostProbeTests(unittest.TestCase):
         self.project_patch.start()
         for relative in (
             probe.PROBE_SCRIPT,
-            probe.V20_RUNNER,
-            probe.V20_TERMINAL_RECORDER,
+            probe.V21_RUNNER,
+            probe.V21_TERMINAL_RECORDER,
             Path("src/fidb_poc/__init__.py"),
             probe.RUNTIME_MODULE,
         ):
@@ -111,7 +111,7 @@ class QualificationHostProbeTests(unittest.TestCase):
         self.assertNotIn("qualification-ledger.sqlite3", rendered)
         self.assertNotIn("c10-bsim-fresh-sealed-generation-v17", rendered)
         self.assertNotIn("c10-bsim-fresh-sealed-generation-v19", rendered)
-        self.assertNotIn("c10-bsim-fresh-sealed-generation-v20", rendered)
+        self.assertNotIn("c10-bsim-fresh-sealed-generation-v21", rendered)
 
     def test_prepare_is_create_only_and_never_creates_a_ledger(self) -> None:
         authority = self._prepare()
@@ -212,7 +212,7 @@ class QualificationHostProbeTests(unittest.TestCase):
         ):
             probe._source_git_authority(self.paths, run_command=abnormal_flags)
 
-        for relative in (probe.V20_RUNNER, Path("src/fidb_poc/__init__.py")):
+        for relative in (probe.V21_RUNNER, Path("src/fidb_poc/__init__.py")):
             with self.subTest(dirty_source=relative.as_posix()):
                 source_path = self.root / relative
                 original = source_path.read_bytes()
@@ -246,7 +246,7 @@ class QualificationHostProbeTests(unittest.TestCase):
             result = advanced_head(paths, revision)
             if revision == "HEAD":
                 result["files"] = copy.deepcopy(result["files"])
-                result["files"][probe.V20_RUNNER.as_posix()]["blob"] = "0" * 40
+                result["files"][probe.V21_RUNNER.as_posix()]["blob"] = "0" * 40
             return result
 
         with self.assertRaisesRegex(
@@ -495,7 +495,7 @@ class QualificationHostProbeTests(unittest.TestCase):
         ):
             probe._denied_write(target, create=False)
 
-    def test_real_v20_capture_wrapper_binds_only_probe_receipt(self) -> None:
+    def test_real_v21_capture_wrapper_binds_only_probe_receipt(self) -> None:
         self._prepare()
         receipt = {"schema_version": probe.WORKER_RUNTIME_SCHEMA, "status": "pass"}
         probe._write_json_create_only(self.paths.runtime_evidence, receipt)
@@ -709,19 +709,19 @@ class QualificationHostProbeTests(unittest.TestCase):
             "materialized_manifest": (self.paths.manifest, "append"),
             "typed_canary": (self.paths.typed_sentinel, "append"),
             "project_sentinel": (self.paths.project_sentinel, "append"),
-            "tmp": (Path("/tmp") / f"fidb-bsim-v20-preseal-{self.token}", "create"),
+            "tmp": (Path("/tmp") / f"fidb-bsim-v21-preseal-{self.token}", "create"),
             "var_tmp": (
-                Path("/var/tmp") / f"fidb-bsim-v20-preseal-{self.token}",
+                Path("/var/tmp") / f"fidb-bsim-v21-preseal-{self.token}",
                 "create",
             ),
             "dev_shm": (
-                Path("/dev/shm") / f"fidb-bsim-v20-preseal-{self.token}",
+                Path("/dev/shm") / f"fidb-bsim-v21-preseal-{self.token}",
                 "create",
             ),
             "cgroup": (
                 Path("/sys/fs/cgroup")
                 / self.cgroup_path.lstrip("/")
-                / f"fidb-bsim-v20-preseal-{self.token}",
+                / f"fidb-bsim-v21-preseal-{self.token}",
                 "create",
             ),
         }.items():
@@ -747,7 +747,7 @@ class QualificationHostProbeTests(unittest.TestCase):
             {
                 "schema_version": probe.WORKER_RUNTIME_SCHEMA,
                 "status": "pass",
-                "worker_id": "qualification-v20-preseal-host-probe",
+                "worker_id": "qualification-v21-preseal-host-probe",
                 "worker_ordinal": 1,
                 "unit": self.paths.unit,
                 "cgroup_path": self.cgroup_path,
@@ -1003,12 +1003,12 @@ class QualificationHostProbeTests(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    os.environ.get("FIDB_RUN_V20_QUALIFICATION_HOST_PROBE") == "1",
-    "set FIDB_RUN_V20_QUALIFICATION_HOST_PROBE=1 and a fresh token to run systemd",
+    os.environ.get("FIDB_RUN_V21_QUALIFICATION_HOST_PROBE") == "1",
+    "set FIDB_RUN_V21_QUALIFICATION_HOST_PROBE=1 and a fresh token to run systemd",
 )
 class LiveQualificationHostProbeTests(unittest.TestCase):
     def test_exact_transient_service_and_post_gc_evidence(self) -> None:
-        token = os.environ.get("FIDB_V20_QUALIFICATION_HOST_PROBE_TOKEN", "")
+        token = os.environ.get("FIDB_V21_QUALIFICATION_HOST_PROBE_TOKEN", "")
         self.assertRegex(token, r"[0-9a-f]{32}\Z")
         root = Path(__file__).resolve().parents[1]
         command = [

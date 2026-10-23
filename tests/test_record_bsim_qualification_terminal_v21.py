@@ -7,28 +7,28 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts import record_bsim_qualification_terminal_v20 as terminal
+from scripts import record_bsim_qualification_terminal_v21 as terminal
 
 
 class QualificationTerminalRecorderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name).resolve()
-        self.runtime_root = self.root / "var/fidb-bsim/campaign-v20"
-        self.report_root = self.root / "var/fidb-bsim/report-v20"
+        self.runtime_root = self.root / "var/fidb-bsim/campaign-v21"
+        self.report_root = self.root / "var/fidb-bsim/report-v21"
         self.progress_root = self.report_root / "supervisor-progress"
         self.runtime_root.mkdir(parents=True)
         self.progress_root.mkdir(parents=True)
-        self.plan = self.root / "bsim/plan-v20.toml"
+        self.plan = self.root / "bsim/plan-v21.toml"
         self.manifest = self.runtime_root / "materialized-plan.json"
         self.runtime = (
             self.runtime_root / "qualification-worker-runtime/runtime-evidence.json"
         )
         self.runtime.parent.mkdir()
         self.output = self.runtime_root / "qualification-terminal-evidence.json"
-        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v20.py"
-        self.reviewed = self.root / "operations/fidb-bsim-qualification-v20.service"
-        self.installed = self.root / "units/fidb-bsim-qualification-v20.service"
+        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v21.py"
+        self.reviewed = self.root / "operations/fidb-bsim-qualification-v21.service"
+        self.installed = self.root / "units/fidb-bsim-qualification-v21.service"
         for path in (self.plan, self.recorder, self.reviewed, self.installed):
             path.parent.mkdir(parents=True, exist_ok=True)
         self.recorder.write_text("# reviewed recorder\n", encoding="utf-8")
@@ -46,9 +46,9 @@ class QualificationTerminalRecorderTests(unittest.TestCase):
                     f'id = "{terminal.CAMPAIGN_ID}"',
                     "",
                     "[qualification_execution]",
-                    'qualification_terminal_recorder = "scripts/record_bsim_qualification_terminal_v20.py"',
+                    'qualification_terminal_recorder = "scripts/record_bsim_qualification_terminal_v21.py"',
                     f'qualification_terminal_recorder_sha256 = "{recorder_sha}"',
-                    'qualification_service_template = "operations/fidb-bsim-qualification-v20.service"',
+                    'qualification_service_template = "operations/fidb-bsim-qualification-v21.service"',
                     f'qualification_service_template_sha256 = "{service_sha}"',
                     f'qualification_systemd_unit = "{terminal.UNIT}"',
                     "",
