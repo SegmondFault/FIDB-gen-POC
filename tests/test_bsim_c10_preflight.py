@@ -366,7 +366,7 @@ class C10PreflightTests(unittest.TestCase):
                 {"role": role, "path": path, "sha256": "a" * 64}
                 for role, path in (
                     ("libpython", "/usr/lib/libpython3.14.so.1.0"),
-                    ("libsqlite3", "/usr/lib/libsqlite3.so.3.53.4"),
+                    ("libsqlite3", "/usr/lib/libsqlite3.so.3.54.0"),
                     ("libcrypto", "/usr/lib/libcrypto.so.3"),
                     ("libzstd", "/usr/lib/libzstd.so.1.5.7"),
                 )

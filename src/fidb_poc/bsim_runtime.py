@@ -48,7 +48,7 @@ PYTHON_STDLIB_REQUIRED_ABSENT_PATHS = ("/usr/lib/python314.zip",)
 PYTHON_PYCACHE_PREFIX = "/proc/fidb-bsim-disabled-pycache"
 NATIVE_RUNTIME_LIBRARY_PATHS = (
     ("libpython", "/usr/lib/libpython3.14.so.1.0"),
-    ("libsqlite3", "/usr/lib/libsqlite3.so.3.53.4"),
+    ("libsqlite3", "/usr/lib/libsqlite3.so.3.54.0"),
     ("libcrypto", "/usr/lib/libcrypto.so.3"),
     ("libzstd", "/usr/lib/libzstd.so.1.5.7"),
 )

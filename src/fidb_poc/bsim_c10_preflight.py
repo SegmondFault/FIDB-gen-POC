@@ -544,7 +544,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
     native_libraries = profile.get("native_runtime_libraries")
     native_paths = (
         ("libpython", "/usr/lib/libpython3.14.so.1.0"),
-        ("libsqlite3", "/usr/lib/libsqlite3.so.3.53.4"),
+        ("libsqlite3", "/usr/lib/libsqlite3.so.3.54.0"),
         ("libcrypto", "/usr/lib/libcrypto.so.3"),
         ("libzstd", "/usr/lib/libzstd.so.1.5.7"),
     )
