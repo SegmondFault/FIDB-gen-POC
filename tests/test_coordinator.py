@@ -2316,6 +2316,31 @@ matrices = ["tier0-uclibc-powerpc"]
         by_id = {row["job_id"]: row for row in snapshot["jobs"]}
         self.assertTrue(all(by_id[job_id]["state"] == "queued" for job_id in jobs))
 
+    def test_pathological_quarantine_can_atomically_pause_disarmed_queue(self):
+        disarmed_path = self.write_queue(filename="disarmed.toml", armed=False)
+        with Coordinator(self.database) as coordinator:
+            coordinator.sync(self.config(disarmed_path), now=10)
+            job_id = coordinator.snapshot()["jobs"][0]["job_id"]
+            quarantined = coordinator.quarantine_pathological_jobs(
+                "batch-baseline",
+                (job_id,),
+                1,
+                "reviewed deterministic failure",
+                pause_if_disarmed=True,
+                now=11,
+            )
+            status = coordinator.status()
+            paused = [
+                row for row in coordinator.events() if row["event_type"] == "queue.paused"
+            ]
+
+        self.assertEqual(1, quarantined["quarantined"])
+        self.assertTrue(status["paused"])
+        self.assertFalse(status["armed"])
+        self.assertEqual(1, status["counts"]["failed"])
+        self.assertEqual(1, len(paused))
+        self.assertTrue(paused[0]["payload"]["atomic_with_pathological_quarantine"])
+
     def test_operator_requeue_interrupted_fences_worker_and_preserves_attempt(self):
         armed_path = self.write_queue(filename="armed.toml", armed=True)
         disarmed_path = self.write_queue(filename="disarmed.toml", armed=False)

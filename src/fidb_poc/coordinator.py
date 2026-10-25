@@ -3835,6 +3835,7 @@ class Coordinator:
         reason: str,
         *,
         actor: str = "operator",
+        pause_if_disarmed: bool = False,
         now: float | datetime | None = None,
     ) -> dict[str, object]:
         """Quarantine an exact reviewed queued/failed set without erasing evidence."""
@@ -3852,9 +3853,26 @@ class Coordinator:
         timestamp = self._now(now)
         with self._transaction():
             state = self._state_locked()
-            if bool(state["armed"]) or not bool(state["paused"]):
+            if bool(state["armed"]):
                 raise CoordinatorError(
                     "pathological quarantine requires a paused, disarmed queue"
+                )
+            if not bool(state["paused"]):
+                if not pause_if_disarmed:
+                    raise CoordinatorError(
+                        "pathological quarantine requires a paused, disarmed queue"
+                    )
+                self._connection.execute(
+                    "UPDATE coordinator_state SET paused = 1 WHERE singleton = 1"
+                )
+                self._event_locked(
+                    "queue.paused",
+                    now=timestamp,
+                    actor=actor,
+                    payload={
+                        "reason": "atomic pathological quarantine safety transition",
+                        "atomic_with_pathological_quarantine": True,
+                    },
                 )
             if state["active_batch_id"] not in (None, selected_batch):
                 raise CoordinatorError(
