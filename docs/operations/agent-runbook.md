@@ -2629,6 +2629,26 @@ status with 220 queued and two failed OpenSSL jobs, then arm generation two,
 resolve and admit only `c10-openssl`, and start no more workers than the fresh
 allocation receipt authorizes.
 
+V25 passed its host probe, typed canary and all ten exact qualification strata,
+then initialized its production coordinator in the disarmed generation-one
+state with 2,220 queued jobs and no attempts, leases or admission. Its prearm
+receipt blocked before quarantine or arm because the prearm verifier's
+duplicated worker-code key list omitted `bulk_signature_dumper`, while the
+correct typed cell seal included and bound that file. The rejection was a
+validation false negative, not missing provenance. Preserve the v25 closed set,
+typed and qualification evidence, production coordinator and blocked prearm
+receipt exactly; do not retry, arm, quarantine, reset or repair v25 in place.
+
+V26 is the sole successor after that terminal gate. It adds the missing
+`bulk_signature_dumper` identity to the exact prearm recomputation and a key-set
+parity regression test against the sealing worker, without weakening any file,
+digest or equality check. V26 requires a new host probe, closed set, typed
+canary, all ten exact qualifications and the complete prearm chain. After
+generation-one sync, apply only the two reviewed OpenSSL quarantines, require
+paused/disarmed/lease-free status with 220 queued and two failed OpenSSL jobs,
+then arm generation two, resolve and admit only `c10-openssl`, and start no
+more workers than the fresh allocation receipt authorizes.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

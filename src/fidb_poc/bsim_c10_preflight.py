@@ -65,7 +65,7 @@ QUALIFICATION_RUNTIME_DOMAIN = "fidb-bsim-qualification-runtime-evidence-v1"
 QUALIFICATION_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 QUALIFICATION_SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
 QUALIFICATION_MOUNT_SCHEMA = "fidb-bsim-qualification-mount-sandbox/v1"
-QUALIFICATION_UNIT = "fidb-bsim-qualification-v25.service"
+QUALIFICATION_UNIT = "fidb-bsim-qualification-v26.service"
 QUALIFICATION_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
 REQUIRED_PREFLIGHT_GATES = frozenset(
     {
@@ -623,7 +623,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v25.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v26.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1210,7 +1210,7 @@ def _qualification_supervisor_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/supervise_bsim_c10_v25.py"),
+        str(project_root / "scripts/supervise_bsim_c10_v26.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1237,7 +1237,7 @@ def _qualification_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_qualification_terminal_v25.py"),
+        str(project_root / "scripts/record_bsim_qualification_terminal_v26.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1374,7 +1374,7 @@ def _validate_qualification_runtime_evidence(
         set(runtime) != fields
         or runtime.get("schema_version") != QUALIFICATION_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "qualification-v25"
+        or runtime.get("worker_id") != "qualification-v26"
         or runtime.get("worker_ordinal") != 1
         or runtime.get("unit") != QUALIFICATION_UNIT
         or runtime.get("invocation_id") != invocation_id
@@ -1386,7 +1386,7 @@ def _validate_qualification_runtime_evidence(
         != canonical_sha256({"domain": QUALIFICATION_RUNTIME_DOMAIN, "evidence": core})
     ):
         raise C10PreflightError(
-            "qualification runtime evidence is not the exact v25 service receipt"
+            "qualification runtime evidence is not the exact v26 service receipt"
         )
 
     limits = _mapping(runtime.get("limits"), "qualification cgroup limits")
@@ -1613,16 +1613,16 @@ def verify_qualification_terminal_evidence(
     manifest_path: Path,
     c10_binding: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Revalidate the one durable v25 qualification service invocation."""
+    """Revalidate the one durable v26 qualification service invocation."""
 
     qualification = _mapping(
         plan.get("qualification_execution"), "plan qualification_execution"
     )
     if qualification.get("qualification_systemd_unit") != QUALIFICATION_UNIT:
-        raise C10PreflightError("qualification systemd unit differs from v25")
+        raise C10PreflightError("qualification systemd unit differs from v26")
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v25"
-    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261025-v25"
+    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v26"
+    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261025-v26"
     if (
         outputs.get("runtime_root") != expected_runtime_relative
         or outputs.get("report_root") != expected_report_relative
@@ -1631,7 +1631,7 @@ def verify_qualification_terminal_evidence(
         or outputs.get("canary_root") != f"{expected_runtime_relative}/canaries"
     ):
         raise C10PreflightError(
-            "qualification output paths differ from the fixed v25 authority"
+            "qualification output paths differ from the fixed v26 authority"
         )
     runtime_root = _runtime_path(
         project_root, outputs.get("runtime_root"), "qualification runtime root"
@@ -1668,10 +1668,10 @@ def verify_qualification_terminal_evidence(
         "qualification service authority",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_qualification_terminal_v25.py"
+        project_root / "scripts/record_bsim_qualification_terminal_v26.py"
     ).resolve()
     expected_service = (
-        project_root / "operations/fidb-bsim-qualification-v25.service"
+        project_root / "operations/fidb-bsim-qualification-v26.service"
     ).resolve()
     recorder_digest = _digest(
         qualification.get("qualification_terminal_recorder_sha256"),
@@ -2411,7 +2411,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_typed_terminal_v25.py"),
+        str(project_root / "scripts/record_bsim_typed_terminal_v26.py"),
         "--project-root",
         str(project_root),
         "--typed-root",
@@ -2454,7 +2454,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v25"
+        or document.get("worker_id") != "typed-canary-v26"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(invocation_id, str)
@@ -2520,7 +2520,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v25.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v26.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -2682,7 +2682,7 @@ def _validate_typed_terminal_evidence(
     invocation_id = terminal.get("invocation_id")
     if (
         descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v25.service"
+        or unit != "fidb-bsim-typed-canary-v26.service"
         or set(terminal) != fields
         or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
         or terminal.get("status") != "pass"
@@ -2729,7 +2729,7 @@ def _validate_typed_terminal_evidence(
         "typed terminal recorder",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_typed_terminal_v25.py"
+        project_root / "scripts/record_bsim_typed_terminal_v26.py"
     ).resolve()
     recorder_sha256 = _digest(
         execution.get("typed_terminal_recorder_sha256"),
@@ -2750,7 +2750,7 @@ def _validate_typed_terminal_evidence(
         "typed-canary service authority",
     )
     expected_service = (
-        project_root / "operations/fidb-bsim-typed-canary-v25.service"
+        project_root / "operations/fidb-bsim-typed-canary-v26.service"
     ).resolve()
     service_sha256 = _digest(
         execution.get("typed_canary_service_template_sha256"),
@@ -2775,7 +2775,7 @@ def _validate_typed_terminal_evidence(
         or terminal.get("unit_fragment") != expected_fragment
         or runtime.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v25"
+        or runtime.get("worker_id") != "typed-canary-v26"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -2791,36 +2791,39 @@ def _validate_typed_terminal_evidence(
     return terminal
 
 
+_WORKER_CODE_IDENTITY_KEYS = (
+    "coordinator_module",
+    "coordinator_config_module",
+    "plan_request_module",
+    "bsim_queue_module",
+    "bsim_queue_cli_module",
+    "bsim_admission_module",
+    "bsim_preflight_module",
+    "evidence_module",
+    "capture_contract_module",
+    "collision_index_module",
+    "hardware_worker_module",
+    "isolated_cli_launcher",
+    "worker_service_template",
+    "typed_canary_service_template",
+    "typed_terminal_recorder",
+    "capture_support_driver",
+    "bulk_signature_dumper",
+    "capture_verifier",
+    "runtime_module",
+    "queue_service_module",
+    "operations_policy_module",
+    "pipeline_module",
+    "validation_analysis_module",
+)
+
+
 def _expected_worker_code_identity(
     project_root: Path, plan: Mapping[str, Any]
 ) -> dict[str, dict[str, object]]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    keys = (
-        "coordinator_module",
-        "coordinator_config_module",
-        "plan_request_module",
-        "bsim_queue_module",
-        "bsim_queue_cli_module",
-        "bsim_admission_module",
-        "bsim_preflight_module",
-        "evidence_module",
-        "capture_contract_module",
-        "collision_index_module",
-        "hardware_worker_module",
-        "isolated_cli_launcher",
-        "worker_service_template",
-        "typed_canary_service_template",
-        "typed_terminal_recorder",
-        "capture_support_driver",
-        "capture_verifier",
-        "runtime_module",
-        "queue_service_module",
-        "operations_policy_module",
-        "pipeline_module",
-        "validation_analysis_module",
-    )
     identities: dict[str, dict[str, object]] = {}
-    for key in keys:
+    for key in _WORKER_CODE_IDENTITY_KEYS:
         spelling = execution.get(key)
         if not isinstance(spelling, str) or not spelling:
             raise C10PreflightError(f"plan execution.{key} has no path")
@@ -3235,7 +3238,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v25"
+        or attempt.get("worker_id") != "typed-canary-v26"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")
