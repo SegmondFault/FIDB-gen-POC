@@ -7,6 +7,7 @@ import unittest
 
 from scripts.bsim_bulk_dumpsigs import (
     load_expected_md5s,
+    load_expected_programs,
     prepare_output_directory,
     validate_dump_set,
 )
@@ -24,7 +25,13 @@ class BulkDumpAttributionTests(unittest.TestCase):
 
 class BulkDumpInputTests(unittest.TestCase):
     def _summary(
-        self, root: Path, values: list[str], *, count: int | None = None
+        self,
+        root: Path,
+        values: list[str],
+        *,
+        count: int | None = None,
+        signatures_emitted: int = 1450,
+        functions_omitted: int = 0,
     ) -> Path:
         path = root / "semantic-summary.json"
         path.write_text(
@@ -32,7 +39,14 @@ class BulkDumpInputTests(unittest.TestCase):
                 {
                     "schema_version": "fidb-bsim-semantic-summary/v2",
                     "program_count": len(values) if count is None else count,
-                    "programs": [{"executable_md5": value} for value in values],
+                    "programs": [
+                        {
+                            "executable_md5": value,
+                            "signatures_emitted": signatures_emitted,
+                            "functions_omitted": functions_omitted,
+                        }
+                        for value in values
+                    ],
                 }
             ),
             encoding="utf-8",
@@ -45,6 +59,26 @@ class BulkDumpInputTests(unittest.TestCase):
             values = ["b" * 32, "0" * 32, "a" * 32]
             self.assertEqual(
                 load_expected_md5s(self._summary(root, values)), sorted(values)
+            )
+
+    def test_binds_query_limit_to_the_sealed_function_population(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.assertEqual(
+                load_expected_programs(
+                    self._summary(
+                        root,
+                        ["a" * 32],
+                        signatures_emitted=1450,
+                        functions_omitted=23,
+                    )
+                ),
+                [
+                    {
+                        "executable_md5": "a" * 32,
+                        "query_function_limit": 1473,
+                    }
+                ],
             )
 
     def test_rejects_duplicate_or_malformed_md5s(self) -> None:
@@ -62,6 +96,26 @@ class BulkDumpInputTests(unittest.TestCase):
             root = Path(temporary)
             with self.assertRaisesRegex(ValueError, "count is inconsistent"):
                 load_expected_md5s(self._summary(root, ["a" * 32], count=2))
+
+    def test_rejects_missing_or_invalid_function_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = self._summary(root, ["a" * 32])
+            document = json.loads(path.read_text(encoding="utf-8"))
+            del document["programs"][0]["signatures_emitted"]
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "invalid function counts"):
+                load_expected_programs(path)
+
+            with self.assertRaisesRegex(ValueError, "invalid query bound"):
+                load_expected_programs(
+                    self._summary(
+                        root,
+                        ["a" * 32],
+                        signatures_emitted=0,
+                        functions_omitted=0,
+                    )
+                )
 
 
 class BulkDumpOutputTests(unittest.TestCase):

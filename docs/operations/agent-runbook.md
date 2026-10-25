@@ -2563,13 +2563,35 @@ content; no arbitrary exclusion is accepted, and a missing, renamed or
 non-directory `./man` path fails closed. This is a boundary correction, not a
 relaxation of runtime identity.
 
-V22 is the only executable successor after that incident. It has distinct
+V22 was the executable successor after that incident. It has distinct
 intent, generated plan, manifest, queues, runtime/report roots, qualification
 evidence and systemd units. V21 remains preserved. Apply the same complete
 typed-canary, ten-stratum qualification, prearm, two-job OpenSSL quarantine,
 arm and resolution gates before admitting `c10-openssl`; no later library is
 authorized. A passing diagnostic capture or concurrent throughput sample
 cannot substitute for that chain.
+
+V22 reached its isolated typed canary but failed closed before qualification
+or production initialization. Preserve invocation
+`5b2f7587e66448beaf3141cba8cdcdd8`, its terminal evidence and the complete
+typed-canary root. Fresh import, signature generation, H2 creation and ingest
+all completed, but Ghidra's `BulkSignatures.dumpSigs` constructed a
+`QueryName` with its unchanged 1,000-function default. The SQLite canary had
+1,450 vectorized functions, so the returned XML was truncated and exact
+semantic comparison correctly rejected it. A read-only query against the
+preserved H2 database with `maxfunc` bound to the sealed 1,450-function count
+recovered all signatures and reproduced both aggregate and per-Program
+semantic SHA-256 values exactly. This is a validation-export defect, not an H2
+ingest loss and not permission to accept the truncated result.
+
+V23 is the sole successor after that terminal gate. Its bulk dumper uses the
+same public `QueryName`/`ResponseName` database path but sets `maxfunc` per
+Program to the already sealed `signatures_emitted + functions_omitted` count
+from `semantic-summary.json`. Missing, non-integer, zero, negative or
+Java-integer-overflowing bounds fail before the database is opened. V22 must
+not be reset or retried. V23 requires a new closed set, typed canary, all ten
+exact qualifications and the remaining standard admission chain; only
+OpenSSL is authorized for production.
 
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a

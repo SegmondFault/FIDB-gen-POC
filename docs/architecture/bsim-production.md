@@ -408,7 +408,10 @@ general operating pattern: keep Ghidra/PyGhidra alive for a bounded batch and
 put the batch in a crash-isolated outer process.
 
 The opt-in `scripts/bsim_bulk_dumpsigs.py` successor prototype applies that
-pattern without changing Ghidra's query or XML-writing implementation.  On the
+pattern while retaining Ghidra's public `QueryName`/`ResponseName` and XML-
+writing implementation. It must set `QueryName.maxfunc` from each Program's
+sealed semantic-summary population: the Ghidra constructor default is 1,000
+and silently truncates larger executable dumps. On the
 retained OpenSSL canary with 1,088 Programs, the v20 stock path spent
 1,696.53 seconds across 1,088 `dumpsigs` processes.  The sealed, isolated
 prototype dumped the same set in 1.20 seconds, or 3.42 seconds including its
@@ -418,6 +421,15 @@ sets normalized to semantic SHA-256
 `76147e5382313073ecee52921aba730e0246482dabcc17f7ecc25b73891c03c3`
 with 21,711 signatures and one explicit omission.  Reprofiling the prototype
 output took another 4.23 seconds.
+
+The v22 typed canary independently exercised a single SQLite Program with
+1,450 signatures and exposed that default-limit hazard. Its truncated dump was
+rejected by exact semantic comparison. A read-only query against the retained
+H2 database with `maxfunc=1450` recovered all 1,450 signatures and reproduced
+the original aggregate and per-Program semantic SHA-256 values. V23 therefore
+derives the per-Program query limit as the already sealed
+`signatures_emitted + functions_omitted` count and rejects invalid bounds
+before opening the database.
 
 This result qualifies the optimization concept, not a production authority.
 The v20 plan and completed evidence remain bound to their existing capture

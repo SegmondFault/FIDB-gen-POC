@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Dump many BSim executables through one isolated PyGhidra process.
 
-This successor prototype preserves Ghidra ``BulkSignatures.dumpSigs``
-semantics while avoiding one JVM and one database connection per executable.
-Its persistent-process design is adapted from BSimVis, and its database flow
-follows Ghidra's BSimLaunchable/BulkSignatures implementation.  See ``NOTICE``.
+This successor prototype preserves Ghidra's ``QueryName``/``ResponseName``
+signature-dump semantics while avoiding one JVM and one database connection
+per executable.  Its persistent-process design is adapted from BSimVis, and
+its database flow follows Ghidra's BSimLaunchable/BulkSignatures
+implementation.  See ``NOTICE``.
 
 The script does not create, update, or delete database records.  It only reads
 an existing BSim database and writes one official signature XML document per
@@ -33,6 +34,7 @@ BOOTSTRAP_SITE_PACKAGES = (
 MD5_PATTERN = re.compile(r"[0-9a-f]{32}")
 RESULT_SCHEMA = "fidb-bsim-bulk-dumpsigs-result/v1"
 SEMANTIC_SUMMARY_SCHEMA = "fidb-bsim-semantic-summary/v2"
+MAX_JAVA_INT = (1 << 31) - 1
 
 
 def _require_pinned_module_origin(name: str) -> None:
@@ -48,8 +50,8 @@ def _require_pinned_module_origin(name: str) -> None:
         ) from error
 
 
-def load_expected_md5s(summary_path: Path) -> list[str]:
-    """Load and validate the exact executable set from semantic evidence."""
+def load_expected_programs(summary_path: Path) -> list[dict[str, object]]:
+    """Load the exact executable set and query bounds from semantic evidence."""
 
     try:
         document = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -63,17 +65,53 @@ def load_expected_md5s(summary_path: Path) -> list[str]:
     expected_count = document.get("program_count")
     if expected_count != len(programs):
         raise ValueError("semantic summary Program count is inconsistent")
-    values: list[str] = []
+    values: list[dict[str, object]] = []
     for ordinal, program in enumerate(programs):
         if not isinstance(program, dict):
             raise ValueError(f"semantic summary Program {ordinal} is not an object")
-        value = program.get("executable_md5")
-        if not isinstance(value, str) or MD5_PATTERN.fullmatch(value) is None:
+        executable_md5 = program.get("executable_md5")
+        if (
+            not isinstance(executable_md5, str)
+            or MD5_PATTERN.fullmatch(executable_md5) is None
+        ):
             raise ValueError(f"semantic summary Program {ordinal} has invalid MD5")
-        values.append(value)
-    if len(set(values)) != len(values):
+        signatures_emitted = program.get("signatures_emitted")
+        functions_omitted = program.get("functions_omitted")
+        if (
+            not isinstance(signatures_emitted, int)
+            or isinstance(signatures_emitted, bool)
+            or signatures_emitted < 0
+            or not isinstance(functions_omitted, int)
+            or isinstance(functions_omitted, bool)
+            or functions_omitted < 0
+        ):
+            raise ValueError(
+                f"semantic summary Program {ordinal} has invalid function counts"
+            )
+        query_function_limit = signatures_emitted + functions_omitted
+        if query_function_limit <= 0 or query_function_limit > MAX_JAVA_INT:
+            raise ValueError(
+                f"semantic summary Program {ordinal} has an invalid query bound"
+            )
+        values.append(
+            {
+                "executable_md5": executable_md5,
+                "query_function_limit": query_function_limit,
+            }
+        )
+    md5_values = [str(row["executable_md5"]) for row in values]
+    if len(set(md5_values)) != len(md5_values):
         raise ValueError("semantic summary contains duplicate executable MD5 values")
-    return sorted(values)
+    return sorted(values, key=lambda row: str(row["executable_md5"]))
+
+
+def load_expected_md5s(summary_path: Path) -> list[str]:
+    """Load the exact executable set from fully validated semantic evidence."""
+
+    return [
+        str(row["executable_md5"])
+        for row in load_expected_programs(summary_path)
+    ]
 
 
 def prepare_output_directory(path: Path) -> Path:
@@ -123,27 +161,65 @@ def start_ghidra(install_dir: Path, vm_args: list[str]):
     return launcher
 
 
-def dump_all(database_url: str, output: Path, md5_values: list[str]) -> None:
-    """Use Ghidra's public BSim API and retain one connection for the batch."""
+def dump_all(
+    database_url: str,
+    output: Path,
+    programs: list[dict[str, object]],
+) -> None:
+    """Use Ghidra's public BSim API and retain one connection for the batch.
 
-    from ghidra.features.bsim.query import BSimServerInfo
-    from ghidra.features.bsim.query.ingest import BulkSignatures
-    from java.io import File
+    ``QueryName`` defaults ``maxfunc`` to 1,000.  That silently truncates a
+    signature dump for larger executables, so every query is instead bounded
+    by the exact function population already sealed in semantic evidence.
+    """
+
+    from ghidra.features.bsim.query import BSimClientFactory, BSimServerInfo
+    from ghidra.features.bsim.query.protocol import QueryName
+    from java.io import FileWriter
     from java.net import URL
 
     server_info = BSimServerInfo(URL(database_url))
-    bulk = BulkSignatures(server_info)
+    database = BSimClientFactory.buildClient(server_info, True)
     try:
-        result_folder = File(str(output))
-        for ordinal, executable_md5 in enumerate(md5_values, start=1):
-            bulk.dumpSigs(result_folder, executable_md5, None)
-            if ordinal == 1 or ordinal % 100 == 0 or ordinal == len(md5_values):
+        if not database.initialize():
+            error = database.getLastError()
+            message = "unknown BSim database initialization failure"
+            if error is not None and error.message is not None:
+                message = str(error.message)
+            raise RuntimeError(message)
+        database_information = database.getInfo()
+        if database_information is None:
+            raise RuntimeError("BSim database did not return its information")
+        for ordinal, program in enumerate(programs, start=1):
+            executable_md5 = str(program["executable_md5"])
+            query = QueryName()
+            query.spec.exemd5 = executable_md5
+            query.maxfunc = int(program["query_function_limit"])
+            query.fillinCallgraph = bool(database_information.trackcallgraph)
+            response = query.execute(database)
+            if response is None:
+                error = database.getLastError()
+                message = "unknown BSim signature query failure"
+                if error is not None and error.message is not None:
+                    message = str(error.message)
+                raise RuntimeError(message)
+            if not response.uniqueexecutable:
+                raise RuntimeError(
+                    f"BSim query did not resolve one executable: {executable_md5}"
+                )
+            destination = output / f"sigs_{executable_md5}"
+            writer = FileWriter(str(destination))
+            try:
+                response.manage.saveXml(writer)
+            finally:
+                writer.close()
+            if ordinal == 1 or ordinal % 100 == 0 or ordinal == len(programs):
                 print(
-                    f"dumped {ordinal}/{len(md5_values)} executables",
+                    f"dumped {ordinal}/{len(programs)} executables",
                     flush=True,
                 )
     finally:
-        bulk.close()
+        database.close()
 
 
 def main() -> int:
@@ -192,13 +268,14 @@ def main() -> int:
         for module in ("jpype", "pyghidra"):
             _require_pinned_module_origin(module)
 
-    md5_values = load_expected_md5s(arguments.semantic_summary.resolve())
+    programs = load_expected_programs(arguments.semantic_summary.resolve())
+    md5_values = [str(row["executable_md5"]) for row in programs]
     output = prepare_output_directory(arguments.output)
     started_at = time.monotonic()
     start_ghidra(install_dir, arguments.vm_arg)
     startup_seconds = time.monotonic() - started_at
     dump_started_at = time.monotonic()
-    dump_all(arguments.database_url, output, md5_values)
+    dump_all(arguments.database_url, output, programs)
     dump_seconds = time.monotonic() - dump_started_at
     validate_dump_set(output, md5_values)
     result = {
@@ -210,7 +287,11 @@ def main() -> int:
         "dump_seconds": dump_seconds,
         "elapsed_seconds": time.monotonic() - started_at,
         "process_count": 1,
-        "database_connection_scope": "one-BulkSignatures-instance-per-batch",
+        "database_connection_scope": "one-FunctionDatabase-instance-per-batch",
+        "function_query_limit_source": "sealed-semantic-summary",
+        "maximum_function_query_limit": max(
+            int(row["query_function_limit"]) for row in programs
+        ),
     }
     print(json.dumps(result, sort_keys=True), flush=True)
     return 0
