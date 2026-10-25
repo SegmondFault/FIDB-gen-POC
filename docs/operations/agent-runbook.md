@@ -2593,6 +2593,20 @@ not be reset or retried. V23 requires a new closed set, typed canary, all ten
 exact qualifications and the remaining standard admission chain; only
 OpenSSL is authorized for production.
 
+V23 passed its typed canary and all ten exact qualification strata, but its
+production ledger was never initialized. The final admission review found
+that the generic queue CLI correctly refuses BSim ledgers while the sealed
+BSim CLI did not expose the required `quarantine-pathological` transition.
+Do not bypass the workload guard or call coordinator internals. V24 is the
+successor authority: it adds only that exact evidence-preserving transition
+to the sealed BSim command surface and launcher allowlist, retains v23 as
+immutable qualification evidence, and must repeat the closed-set and
+qualification gates. Invoke quarantine only after generation-one sync and
+before arm, against the exact two reviewed OpenSSL job IDs and with the v20
+attempt paths in the reason. The queue must remain paused, disarmed and
+lease-free. All other v21 OpenSSL scope and bounded 220/222 requirements
+remain unchanged.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

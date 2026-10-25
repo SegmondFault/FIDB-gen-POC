@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build content-addressed Java and Python runtime manifests.
 
-The default mode is read-only and prints the exact TOML fields for the v23
+The default mode is read-only and prints the exact TOML fields for the v24
 intent.  ``--write`` additionally installs immutable manifest bytes beneath
 ``artifacts/bsim/profiles/sha256``.  ``--update-intent`` performs the one
-supported deterministic update of the reviewed v23 intent; generated campaign
+supported deterministic update of the reviewed v24 intent; generated campaign
 authority remains outside this tool's scope.
 """
 
@@ -39,11 +39,13 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/record_bsim_typed_terminal_v21.py",
     "scripts/record_bsim_typed_terminal_v22.py",
     "scripts/record_bsim_typed_terminal_v23.py",
+    "scripts/record_bsim_typed_terminal_v24.py",
     "scripts/record_bsim_qualification_terminal.py",
     "scripts/record_bsim_qualification_terminal_v19.py",
     "scripts/record_bsim_qualification_terminal_v21.py",
     "scripts/record_bsim_qualification_terminal_v22.py",
     "scripts/record_bsim_qualification_terminal_v23.py",
+    "scripts/record_bsim_qualification_terminal_v24.py",
     "scripts/capture_bsim_objects.py",
     "scripts/capture_bsim_project.py",
     "scripts/build_bsim_capture_catalogue.py",
@@ -60,6 +62,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/supervise_bsim_c10_v21.py",
     "scripts/supervise_bsim_c10_v22.py",
     "scripts/supervise_bsim_c10_v23.py",
+    "scripts/supervise_bsim_c10_v24.py",
     "scripts/bsim_c10_work.py",
     "scripts/bsim_c10_work_v14.py",
     "scripts/bsim_c10_work_v15.py",
@@ -70,11 +73,13 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/bsim_c10_work_v21.py",
     "scripts/bsim_c10_work_v22.py",
     "scripts/bsim_c10_work_v23.py",
+    "scripts/bsim_c10_work_v24.py",
     "scripts/probe_bsim_qualification_v18.py",
     "scripts/probe_bsim_qualification_v19.py",
     "scripts/probe_bsim_qualification_v21.py",
     "scripts/probe_bsim_qualification_v22.py",
     "scripts/probe_bsim_qualification_v23.py",
+    "scripts/probe_bsim_qualification_v24.py",
     "scripts/resolve_bsim_c10_workers.py",
     "scripts/preflight_bsim_c10.py",
     "operations/fidb-bsim-worker@.service",
@@ -87,11 +92,13 @@ AUTHORITATIVE_GIT_PATHS = (
     "operations/fidb-bsim-typed-canary-v21.service",
     "operations/fidb-bsim-typed-canary-v22.service",
     "operations/fidb-bsim-typed-canary-v23.service",
+    "operations/fidb-bsim-typed-canary-v24.service",
     "operations/fidb-bsim-qualification-v18.service",
     "operations/fidb-bsim-qualification-v19.service",
     "operations/fidb-bsim-qualification-v21.service",
     "operations/fidb-bsim-qualification-v22.service",
     "operations/fidb-bsim-qualification-v23.service",
+    "operations/fidb-bsim-qualification-v24.service",
     "operations/bsim-worker.env.example",
     "bsim/work-ledger-v2.sql",
 )
@@ -290,7 +297,7 @@ def _authoritative_paths(project_root: Path, intent_path: Path) -> tuple[str, ..
             intent_path.resolve().relative_to(project_root.resolve()).as_posix()
         )
     except ValueError as error:
-        raise ValueError("v23 intent escapes the source repository") from error
+        raise ValueError("v24 intent escapes the source repository") from error
     return (*AUTHORITATIVE_GIT_PATHS, intent_relative)
 
 
@@ -615,7 +622,7 @@ def _native_runtime_libraries_line(
 def _update_intent(
     project_root: Path, groups: tuple[tuple[str, list[str]], ...]
 ) -> None:
-    intent = project_root / "bsim/backfill-c10-fresh-v23.intent.toml"
+    intent = project_root / "bsim/backfill-c10-fresh-v24.intent.toml"
     original = intent.read_text(encoding="utf-8")
     lines = original.splitlines()
     try:
@@ -624,7 +631,7 @@ def _update_intent(
             index for index in range(start, len(lines)) if lines[index].startswith("[")
         )
     except (ValueError, StopIteration) as error:
-        raise ValueError("v23 intent lacks a bounded [runtime] section") from error
+        raise ValueError("v24 intent lacks a bounded [runtime] section") from error
 
     generated_keys = {
         line.split("=", 1)[0].strip()
@@ -654,7 +661,7 @@ def _update_intent(
             rendered.extend(pending.pop(key))
     if pending:
         raise ValueError(
-            "v23 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
+            "v24 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
         )
     replacement = [*lines[:start], *rendered, *lines[end:]]
     updated = "\n".join(replacement) + "\n"
@@ -681,7 +688,7 @@ def _update_intent(
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        description=("Compute v23 Java, Python, package, and source-tree authority")
+        description=("Compute v24 Java, Python, package, and source-tree authority")
     )
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     result.add_argument(
@@ -693,7 +700,7 @@ def parser() -> argparse.ArgumentParser:
         "--update-intent",
         action="store_true",
         help=(
-            "replace only generated runtime fields in the v23 intent; requires --write"
+            "replace only generated runtime fields in the v24 intent; requires --write"
         ),
     )
     return result
@@ -709,7 +716,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if arguments.update_intent and not arguments.write:
         raise ValueError("--update-intent requires --write")
-    intent_path = project_root / "bsim/backfill-c10-fresh-v23.intent.toml"
+    intent_path = project_root / "bsim/backfill-c10-fresh-v24.intent.toml"
     try:
         revision = require_clean_source_authority(
             project_root,

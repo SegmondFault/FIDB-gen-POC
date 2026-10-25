@@ -95,6 +95,7 @@ from .queue_cli import (
     _preflight,
     _print_json,
     _project_root,
+    _quarantine_pathological,
     _reconfigure_runtime,
     _requeue_failed,
     _requeue_interrupted,
@@ -103,12 +104,12 @@ from .queue_cli import (
     _status,
 )
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v23.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v24.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v23/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v24/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v23.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v23.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v24.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v24.armed.queue.toml")
 _V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
 _V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 _V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
@@ -163,6 +164,12 @@ _V22_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v22.typed-canary.queue.t
 _V22_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v22/coordinator.sqlite3"
 )
+_V23_QUEUE = Path("bsim/backfill-c10-fresh-v23.queue.toml")
+_V23_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v23.armed.queue.toml")
+_V23_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v23.typed-canary.queue.toml")
+_V23_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v23/coordinator.sqlite3"
+)
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -197,6 +204,7 @@ _SEALED_ENTRY_COMMANDS = frozenset(
     {
         "sync",
         "arm",
+        "quarantine-pathological",
         "preflight",
         "resolve-preflight",
         "start-block",
@@ -226,6 +234,7 @@ _V20_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V21_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V22_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V23_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V24_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V16_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
@@ -236,6 +245,7 @@ _V20_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V21_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V22_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V23_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V24_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
     "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
@@ -250,8 +260,8 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v23.service"),
-    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v23.py",
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v24.service"),
+    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v24.py",
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
@@ -597,7 +607,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(root / "scripts/record_bsim_typed_terminal_v23.py"),
+        str(root / "scripts/record_bsim_typed_terminal_v24.py"),
         "--project-root",
         str(root),
         "--typed-root",
@@ -1491,6 +1501,14 @@ def parser() -> argparse.ArgumentParser:
     recover.add_argument("--expected-count", required=True, type=int)
     recover.add_argument("--reason", required=True)
 
+    quarantine = commands.add_parser(
+        "quarantine-pathological", parents=[_common_parser(queue=False)]
+    )
+    quarantine.add_argument("--batch", required=True)
+    quarantine.add_argument("--job", action="append", required=True, dest="jobs")
+    quarantine.add_argument("--expected-count", required=True, type=int)
+    quarantine.add_argument("--reason", required=True)
+
     commands.add_parser("preflight", parents=[_common_parser(queue=True)])
     resolution = commands.add_parser(
         "resolve-preflight", parents=[_common_parser(queue=False)]
@@ -1680,7 +1698,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v23.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v24.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -1704,7 +1722,7 @@ def _typed_terminal_recorder_authority(
     root: Path, plan: Mapping[str, Any]
 ) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "scripts/record_bsim_typed_terminal_v23.py"
+    expected_relative = "scripts/record_bsim_typed_terminal_v24.py"
     source = _safe_project_path(
         root,
         execution.get("typed_terminal_recorder"),
@@ -4511,10 +4529,10 @@ def _validate_typed_terminal_evidence(
     if (
         plan_typed.get("require_terminal_evidence") is not True
         or descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v23.service"
+        or unit != "fidb-bsim-typed-canary-v24.service"
     ):
         raise BSimQueueCliError(
-            "typed-canary authority does not require the v23 terminal boundary"
+            "typed-canary authority does not require the v24 terminal boundary"
         )
     terminal_path = typed_root / "terminal-evidence.json"
     if not terminal_path.is_file() or terminal_path.is_symlink():
@@ -4617,7 +4635,7 @@ def _validate_typed_terminal_evidence(
     if (
         runtime.get("schema_version") != WORKER_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v23"
+        or runtime.get("worker_id") != "typed-canary-v24"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -4800,7 +4818,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v23",
+        "typed-canary-v24",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -4882,13 +4900,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v23",
+            worker_id="typed-canary-v24",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v23",
+                "typed-canary-v24",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -5109,7 +5127,18 @@ def _targets_v22_authority(arguments: argparse.Namespace, root: Path) -> bool:
 
 
 def _targets_v23_authority(arguments: argparse.Namespace, root: Path) -> bool:
-    """Recognize current v23 authority, including hardlink aliases."""
+    """Recognize preserved v23 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V23_QUEUE, _V23_ARMED_QUEUE, _V23_TYPED_CANARY_QUEUE),
+        state_path=_V23_STATE,
+    )
+
+
+def _targets_v24_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v24 authority, including hardlink aliases."""
 
     return _targets_generation_authority(
         arguments,
@@ -5146,6 +5175,7 @@ def _require_generation_sealed_entry(
             ("v21", _targets_v21_authority),
             ("v22", _targets_v22_authority),
             ("v23", _targets_v23_authority),
+            ("v24", _targets_v24_authority),
         )
         if generation in generations and predicate(arguments, root)
     )
@@ -5233,13 +5263,19 @@ def _require_v22_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_v23_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Apply the current v23 fail-closed entry boundary."""
+    """Preserve the historical v23 fail-closed entry boundary."""
 
     _require_generation_sealed_entry(arguments, generations=frozenset({"v23"}))
 
 
+def _require_v24_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v24 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v24"}))
+
+
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect preserved v14-v22 and current v23 authority routes."""
+    """Protect preserved v14-v23 and current v24 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
@@ -5255,6 +5291,7 @@ def _require_sealed_entry(arguments: argparse.Namespace) -> None:
                 "v21",
                 "v22",
                 "v23",
+                "v24",
             }
         ),
     )
@@ -5276,6 +5313,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "requeue-interrupted": _requeue_interrupted,
         "requeue-interrupted-set": _requeue_interrupted_set,
         "recover-expired": _recover_expired,
+        "quarantine-pathological": _quarantine_pathological,
         "preflight": _preflight,
         "resolve-preflight": _resolution_preflight,
         "doctor": _bsim_doctor,
