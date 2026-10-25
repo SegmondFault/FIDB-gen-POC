@@ -642,11 +642,11 @@ def build_authority(
         ),
         "java_home_manifest_excluded_paths": ["./man"],
         "java_home_manifest_sha256": (
-            "1b8c5cdfb439df8550b25e91465bc8564747a83d727b9879c5082cb079139a80"
+            "d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac"
         ),
         "java_home_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/1b/"
-            "1b8c5cdfb439df8550b25e91465bc8564747a83d727b9879c5082cb079139a80.manifest"
+            "artifacts/bsim/profiles/sha256/d1/"
+            "d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac.manifest"
         ),
         "java_home_manifest_state": "materialized-and-sha256-verified",
         "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",

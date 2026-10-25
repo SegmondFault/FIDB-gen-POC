@@ -152,6 +152,11 @@ class QualificationHostProbeTests(unittest.TestCase):
             probe.prepare_probe(self.paths, git_inspector=rejected_git)
         self.assertFalse(self.paths.base.exists())
 
+    @patch.object(
+        probe,
+        "REVIEWED_GIT_SHA256",
+        hashlib.sha256(Path("/usr/bin/git").read_bytes()).hexdigest(),
+    )
     def test_source_git_gate_requires_normal_exact_head_files(self) -> None:
         rows = {}
         for spelling in probe.SOURCE_GIT_PATHS:
