@@ -39,6 +39,7 @@ PYTHON_PROJECT_SOURCE_MANIFEST_SCHEMA = (
 JAVA_HOME_MANIFEST_SYMLINK_POLICY = (
     "follow-symlinks-to-regular-files-and-directories-reject-broken-special-and-cycles"
 )
+JAVA_HOME_MANIFEST_EXCLUDED_PATHS = ("./man",)
 PYTHON_SITE_PACKAGES_MANIFEST_SYMLINK_POLICY = "reject-all-symlinks-and-special-files"
 PYTHON_STDLIB_MANIFEST_SYMLINK_POLICY = "reject-all-symlinks-and-special-files"
 PYTHON_PROJECT_SOURCE_MANIFEST_SYMLINK_POLICY = "reject-all-symlinks-and-special-files"
@@ -89,6 +90,7 @@ _SEALED_PROFILE_KEYS = {
     "java_home_manifest_algorithm",
     "java_home_manifest_path_spelling",
     "java_home_manifest_symlink_policy",
+    "java_home_manifest_excluded_paths",
     "java_home_manifest_sha256",
     "java_home_manifest_object_key",
     "java_home_manifest_state",
@@ -279,9 +281,15 @@ def regular_tree_manifest_payload(
                     )
                 continue
             if logical in exclusions:
-                if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                is_real_directory = entry.is_dir(follow_symlinks=False)
+                is_followed_directory_symlink = (
+                    follow_symlinks
+                    and entry.is_symlink()
+                    and entry.is_dir(follow_symlinks=True)
+                )
+                if not (is_real_directory or is_followed_directory_symlink):
                     raise BSimRuntimeError(
-                        f"manifest exclusion is not a real directory: {path}"
+                        f"manifest exclusion is not a traversable directory: {path}"
                     )
                 observed_exclusions.add(logical)
                 continue
@@ -744,6 +752,7 @@ def validate_sealed_runtime_profile(
         prefix="java_home_manifest",
         expected_schema=JAVA_HOME_MANIFEST_SCHEMA,
         expected_symlink_policy=JAVA_HOME_MANIFEST_SYMLINK_POLICY,
+        expected_excluded_paths=JAVA_HOME_MANIFEST_EXCLUDED_PATHS,
         label="Java home",
     )
     java_executable = _absolute_path(profile["java_executable"], "Java executable")

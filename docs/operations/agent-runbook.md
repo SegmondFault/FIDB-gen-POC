@@ -2545,6 +2545,32 @@ than its allocation receipt authorises. A successful OpenSSL drain with the
 two recorded quarantines is a bounded 220/222 result, not evidence that the
 missing functions or cells passed.
 
+V21 was never armed and neither its production nor qualification ledger was
+initialized. Its direct one-cell and two-cell diagnostics passed exact
+semantic verification, but a later four-cell diagnostic stopped after BSim
+signature generation when the sealed Java-home manifest changed. All four
+attempts had completed import and generation; preserve their
+`capture-result.json` files as terminal diagnostic evidence and do not retry
+or reinterpret them as a concurrency failure.
+
+The v21 Java-home manifest followed `/usr/lib/jvm/java-21-openjdk/man` into the
+machine-wide `/usr/share/man` tree. Unrelated package manual-page updates
+therefore changed 28 manifest rows even though the Java executable digest and
+runtime version were unchanged. Generation v22 corrects that authority
+boundary by requiring the exact logical exclusion `./man`. The manifest still
+follows and seals Java's runtime-relevant `conf` tree and all other Java-home
+content; no arbitrary exclusion is accepted, and a missing, renamed or
+non-directory `./man` path fails closed. This is a boundary correction, not a
+relaxation of runtime identity.
+
+V22 is the only executable successor after that incident. It has distinct
+intent, generated plan, manifest, queues, runtime/report roots, qualification
+evidence and systemd units. V21 remains preserved. Apply the same complete
+typed-canary, ten-stratum qualification, prearm, two-job OpenSSL quarantine,
+arm and resolution gates before admitting `c10-openssl`; no later library is
+authorized. A passing diagnostic capture or concurrent throughput sample
+cannot substitute for that chain.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

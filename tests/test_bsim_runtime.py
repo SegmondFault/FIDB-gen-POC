@@ -146,6 +146,48 @@ class BSimRuntimeTests(unittest.TestCase):
                     symlink_policy="reject-all-symlinks-and-special-files",
                 )
 
+    def test_java_manifest_excludes_only_the_reviewed_external_man_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            java = root / "java"
+            configuration = root / "configuration"
+            manuals = root / "system-manuals"
+            java.mkdir()
+            configuration.mkdir()
+            manuals.mkdir()
+            (java / "bin").mkdir()
+            (java / "bin/java").write_bytes(b"java-v1")
+            (configuration / "java.security").write_bytes(b"security-v1")
+            (manuals / "unrelated.1").write_bytes(b"manual-v1")
+            (java / "conf").symlink_to(configuration, target_is_directory=True)
+            (java / "man").symlink_to(manuals, target_is_directory=True)
+
+            first, count = regular_tree_manifest_payload(
+                java,
+                symlink_policy=bsim_runtime.JAVA_HOME_MANIFEST_SYMLINK_POLICY,
+                excluded_relative_paths=("./man",),
+            )
+            self.assertEqual(count, 2)
+            self.assertIn(b"./bin/java", first)
+            self.assertIn(b"./conf/java.security", first)
+            self.assertNotIn(b"unrelated.1", first)
+
+            (manuals / "unrelated.1").write_bytes(b"manual-v2")
+            after_manual_update, _ = regular_tree_manifest_payload(
+                java,
+                symlink_policy=bsim_runtime.JAVA_HOME_MANIFEST_SYMLINK_POLICY,
+                excluded_relative_paths=("./man",),
+            )
+            self.assertEqual(first, after_manual_update)
+
+            (configuration / "java.security").write_bytes(b"security-v2")
+            after_runtime_update, _ = regular_tree_manifest_payload(
+                java,
+                symlink_policy=bsim_runtime.JAVA_HOME_MANIFEST_SYMLINK_POLICY,
+                excluded_relative_paths=("./man",),
+            )
+            self.assertNotEqual(first, after_runtime_update)
+
     def test_stdlib_manifest_excludes_only_explicit_site_packages(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
