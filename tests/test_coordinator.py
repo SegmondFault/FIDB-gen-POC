@@ -2341,6 +2341,157 @@ matrices = ["tier0-uclibc-powerpc"]
         self.assertEqual(1, len(paused))
         self.assertTrue(paused[0]["payload"]["atomic_with_pathological_quarantine"])
 
+    def test_guarded_arm_atomically_resumes_exact_pathological_quarantine_pause(self):
+        disarmed_path = self.write_queue(
+            filename="disarmed.toml", armed=False, batch_extra="executions = 1"
+        )
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 1"
+        )
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(disarmed_path),
+                now=10,
+                plan_resolver=resolver,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            job_id = coordinator.snapshot()["jobs"][0]["job_id"]
+            coordinator.quarantine_pathological_jobs(
+                "batch-baseline",
+                (job_id,),
+                1,
+                "reviewed deterministic failure",
+                pause_if_disarmed=True,
+                now=11,
+            )
+            armed = coordinator.sync_queue(
+                self.config(armed_path),
+                now=12,
+                plan_resolver=resolver,
+                expected_current_sync_generation=1,
+                expected_current_config_path=disarmed_path,
+                expected_current_armed=False,
+                expected_current_config_sha256="a" * 64,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="b" * 64,
+                arm_authority_id="guarded-arm",
+                resume_pathological_quarantine_on_guarded_arm=True,
+            )
+            resumed = [
+                row
+                for row in coordinator.events()
+                if row["event_type"] == "queue.resumed"
+            ]
+
+        self.assertTrue(armed["armed"])
+        self.assertFalse(armed["paused"])
+        self.assertEqual(1, armed["counts"]["failed"])
+        self.assertEqual(1, armed["pathological_quarantines"])
+        self.assertEqual(1, len(resumed))
+        self.assertTrue(resumed[0]["payload"]["atomic_with_guarded_arm"])
+
+    def test_guarded_arm_refuses_to_resume_an_unexplained_pause(self):
+        disarmed_path = self.write_queue(
+            filename="disarmed.toml", armed=False, batch_extra="executions = 1"
+        )
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 1"
+        )
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(disarmed_path),
+                now=10,
+                plan_resolver=resolver,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            coordinator.pause("unexplained operator pause", now=11)
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "non-quarantine pause"
+            ):
+                coordinator.sync_queue(
+                    self.config(armed_path),
+                    now=12,
+                    plan_resolver=resolver,
+                    expected_current_sync_generation=1,
+                    expected_current_config_path=disarmed_path,
+                    expected_current_armed=False,
+                    expected_current_config_sha256="a" * 64,
+                    expected_current_arm_authority_id=None,
+                    new_config_sha256="b" * 64,
+                    arm_authority_id="guarded-arm",
+                    resume_pathological_quarantine_on_guarded_arm=True,
+                )
+            self.assertEqual(before, coordinator.snapshot())
+
+    def test_guarded_arm_refuses_manual_pause_with_active_quarantine(self):
+        disarmed_path = self.write_queue(
+            filename="disarmed.toml", armed=False, batch_extra="executions = 1"
+        )
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 1"
+        )
+        plan = self.bsim_plan()
+        resolver = lambda *_args, **_kwargs: plan
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(disarmed_path),
+                now=10,
+                plan_resolver=resolver,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256="a" * 64,
+                arm_authority_id=None,
+                require_virgin_state=True,
+            )
+            job_id = coordinator.snapshot()["jobs"][0]["job_id"]
+            coordinator.quarantine_pathological_jobs(
+                "batch-baseline",
+                (job_id,),
+                1,
+                "reviewed deterministic failure",
+                pause_if_disarmed=True,
+                now=11,
+            )
+            coordinator.resume(now=12)
+            coordinator.pause("manual review hold", now=13)
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "non-quarantine pause"
+            ):
+                coordinator.sync_queue(
+                    self.config(armed_path),
+                    now=14,
+                    plan_resolver=resolver,
+                    expected_current_sync_generation=1,
+                    expected_current_config_path=disarmed_path,
+                    expected_current_armed=False,
+                    expected_current_config_sha256="a" * 64,
+                    expected_current_arm_authority_id=None,
+                    new_config_sha256="b" * 64,
+                    arm_authority_id="guarded-arm",
+                    resume_pathological_quarantine_on_guarded_arm=True,
+                )
+            self.assertEqual(before, coordinator.snapshot())
+
     def test_operator_requeue_interrupted_fences_worker_and_preserves_attempt(self):
         armed_path = self.write_queue(filename="armed.toml", armed=True)
         disarmed_path = self.write_queue(filename="disarmed.toml", armed=False)

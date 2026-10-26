@@ -2649,6 +2649,30 @@ paused/disarmed/lease-free status with 220 queued and two failed OpenSSL jobs,
 then arm generation two, resolve and admit only `c10-openssl`, and start no
 more workers than the fresh allocation receipt authorizes.
 
+V26 subsequently passed the host probe, typed canary, all ten exact
+qualification strata and the complete prearm chain. Generation one contained
+2,220 queued jobs. The two reviewed deterministic OpenSSL failures were
+quarantined atomically, leaving the coordinator paused and disarmed with 220
+queued and two failed OpenSSL jobs, no live leases and no admission. Guarded
+arm reached generation two, but deliberately preserved that quarantine pause;
+the sealed surface disables a separate resume, so `start-block` rejected the
+still-paused coordinator before creating an active admission. Preserve the v26
+closed set, all qualification and quarantine evidence, armed coordinator and
+any content-addressed receipt bytes exactly; do not repair or resume v26.
+
+V27 is the sole successor. Its guarded arm may clear a pause only inside the
+same transaction that binds the new queue and arm authorities, and only when
+the latest queue pause event is the atomic pathological-quarantine transition,
+at least one pathological quarantine remains active, every active failed job
+is quarantined, no job is leased or running, and no active or lookahead
+admission exists. An ordinary operator pause, live work,
+unquarantined failure or admission still rejects the transition atomically;
+generic queue synchronization is unchanged. V27 must repeat the host probe,
+closed set, typed canary, all ten exact qualifications and prearm chain before
+the two OpenSSL quarantines and guarded arm. Resolve and admit only
+`c10-openssl`, and start no more workers than its fresh allocation receipt
+authorizes.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

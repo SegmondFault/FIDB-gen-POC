@@ -1308,6 +1308,7 @@ class Coordinator:
         new_config_sha256: str | None | object = _UNSET,
         arm_authority_id: str | None | object = _UNSET,
         require_virgin_state: bool = False,
+        resume_pathological_quarantine_on_guarded_arm: bool = False,
     ) -> dict[str, object]:
         """Resolve and durably synchronize every selected queue row.
 
@@ -1340,6 +1341,10 @@ class Coordinator:
             raise ValueError("expected current armed state must be boolean")
         if not isinstance(require_virgin_state, bool):
             raise ValueError("require_virgin_state must be a boolean")
+        if not isinstance(resume_pathological_quarantine_on_guarded_arm, bool):
+            raise ValueError(
+                "resume_pathological_quarantine_on_guarded_arm must be a boolean"
+            )
         expected_current_digest = expected_current_config_sha256
         if (
             expected_current_digest is not _UNSET
@@ -1359,6 +1364,20 @@ class Coordinator:
         next_arm_authority = arm_authority_id
         if next_arm_authority is not _UNSET and next_arm_authority is not None:
             next_arm_authority = _text(next_arm_authority, "arm authority id")
+        if resume_pathological_quarantine_on_guarded_arm and (
+            not queue_config.armed
+            or expected_current_sync_generation is None
+            or expected_current_path is None
+            or expected_current_armed is not False
+            or expected_current_digest is _UNSET
+            or expected_current_arm is not None
+            or next_config_digest is _UNSET
+            or next_arm_authority in {_UNSET, None}
+        ):
+            raise ValueError(
+                "pathological-quarantine resume requires an exact guarded arm "
+                "transition"
+            )
         timestamp = self._now(now)
         resolved_batches: list[
             tuple[
@@ -1516,6 +1535,66 @@ class Coordinator:
                 next_config_digest = state["config_sha256"]
             if next_arm_authority is _UNSET:
                 next_arm_authority = state["arm_authority_id"]
+            resume_quarantine_pause = (
+                resume_pathological_quarantine_on_guarded_arm
+                and bool(state["paused"])
+            )
+            active_pathological_quarantines = 0
+            if resume_quarantine_pause:
+                live = self._connection.execute(
+                    "SELECT COUNT(*) AS count FROM jobs "
+                    "WHERE active = 1 AND state IN ('leased', 'running')"
+                ).fetchone()
+                pause_event = self._connection.execute(
+                    "SELECT event_type, payload_json FROM events "
+                    "WHERE event_type IN ('queue.paused', 'queue.resumed') "
+                    "ORDER BY event_id DESC LIMIT 1"
+                ).fetchone()
+                atomic_quarantine_pause = False
+                if pause_event is not None and pause_event["event_type"] == "queue.paused":
+                    pause_payload = json.loads(str(pause_event["payload_json"]))
+                    atomic_quarantine_pause = (
+                        isinstance(pause_payload, dict)
+                        and pause_payload.get("atomic_with_pathological_quarantine")
+                        is True
+                    )
+                active_pathological_quarantines = int(
+                    self._connection.execute(
+                        "SELECT COUNT(*) AS count "
+                        "FROM pathological_cell_quarantines quarantine "
+                        "JOIN jobs ON jobs.job_id = quarantine.job_id "
+                        "WHERE quarantine.state = 'active' AND jobs.active = 1"
+                    ).fetchone()["count"]
+                )
+                unquarantined_failures = int(
+                    self._connection.execute(
+                        "SELECT COUNT(*) AS count FROM jobs "
+                        "WHERE active = 1 AND state = 'failed' "
+                        "AND NOT EXISTS ("
+                        "  SELECT 1 FROM pathological_cell_quarantines quarantine "
+                        "  WHERE quarantine.job_id = jobs.job_id "
+                        "  AND quarantine.state = 'active'"
+                        ")"
+                    ).fetchone()["count"]
+                )
+                if (
+                    int(live["count"])
+                    or not atomic_quarantine_pause
+                    or active_pathological_quarantines < 1
+                    or unquarantined_failures
+                    or any(
+                        state[column] is not None
+                        for column in (
+                            "active_batch_id",
+                            "active_admission_id",
+                            "lookahead_batch_id",
+                            "lookahead_admission_id",
+                        )
+                    )
+                ):
+                    raise CoordinatorError(
+                        "guarded arm cannot resume a non-quarantine pause"
+                    )
             generation = int(state["sync_generation"]) + 1
             self._connection.execute("UPDATE batches SET active = 0")
             self._connection.execute("UPDATE jobs SET active = 0")
@@ -1555,6 +1634,22 @@ class Coordinator:
                     self._timestamp(timestamp),
                 ),
             )
+            if resume_quarantine_pause:
+                self._connection.execute(
+                    "UPDATE coordinator_state SET paused = 0 WHERE singleton = 1"
+                )
+                self._event_locked(
+                    "queue.resumed",
+                    now=timestamp,
+                    actor=actor,
+                    payload={
+                        "reason": "atomic guarded arm after pathological quarantine",
+                        "atomic_with_guarded_arm": True,
+                        "active_pathological_quarantines": (
+                            active_pathological_quarantines
+                        ),
+                    },
+                )
 
             for batch_position, (
                 batch,
@@ -1893,6 +1988,9 @@ class Coordinator:
                     "created_jobs": created_jobs,
                     "carried_forward_jobs": carried_forward_jobs,
                     "armed": queue_config.armed,
+                    "resumed_pathological_quarantine_pause": (
+                        resume_quarantine_pause
+                    ),
                     "config_sha256": next_config_digest,
                     "arm_authority_id": next_arm_authority,
                 },
