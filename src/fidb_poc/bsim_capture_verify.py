@@ -1720,8 +1720,7 @@ def _verify_h2_round_trip(
     if (
         not isinstance(argv, list)
         or not any(
-            isinstance(value, str)
-            and Path(value).name == "bsim_bulk_dumpsigs.py"
+            isinstance(value, str) and Path(value).name == "bsim_bulk_dumpsigs.py"
             for value in argv
         )
         or bulk_command.get("returncode") != 0

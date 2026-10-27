@@ -2695,6 +2695,26 @@ host probe, typed canary, all ten qualification strata and complete prearm
 chain. Do not import v27 completion state into its coordinator or admit SQLite
 or any later library.
 
+V28 passed its host probe, typed canary and all ten qualification strata, but
+its production coordinator was never initialized. The mandatory complete
+backend gate then exposed four obsolete, byte-equivalent v24-v27 copies of the
+current qualification-preflight fixture. Those copies imported the current
+v28 verifier while constructing retired output paths, so 20 tests failed at
+the generation boundary rather than exercising their intended assertions. The
+canonical Black gate also found five tracked files requiring formatting. Do
+not delete, reinterpret or reuse the v28 qualification evidence, and do not
+initialize, quarantine or arm its production coordinator.
+
+V29 is the sole successor after that release-gate failure. It removes the four
+superseded fixture copies, gives the one current qualification-preflight suite
+a generation-neutral filename, and applies Black's formatting-only rewrite to
+the five reported files. Its production behavior, timeout envelope, worker
+limits, closed population, two exact OpenSSL quarantines and OpenSSL-only scope
+are otherwise unchanged. V29 requires a new source seal, host probe, closed
+set, typed canary, all ten qualification strata and complete guarded admission
+chain. The complete backend, Black and control-panel gates must pass before its
+production coordinator is initialized.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

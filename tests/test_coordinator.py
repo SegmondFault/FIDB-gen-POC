@@ -2331,7 +2331,9 @@ matrices = ["tier0-uclibc-powerpc"]
             )
             status = coordinator.status()
             paused = [
-                row for row in coordinator.events() if row["event_type"] == "queue.paused"
+                row
+                for row in coordinator.events()
+                if row["event_type"] == "queue.paused"
             ]
 
         self.assertEqual(1, quarantined["quarantined"])
@@ -2422,9 +2424,7 @@ matrices = ["tier0-uclibc-powerpc"]
             )
             coordinator.pause("unexplained operator pause", now=11)
             before = coordinator.snapshot()
-            with self.assertRaisesRegex(
-                CoordinatorError, "non-quarantine pause"
-            ):
+            with self.assertRaisesRegex(CoordinatorError, "non-quarantine pause"):
                 coordinator.sync_queue(
                     self.config(armed_path),
                     now=12,
@@ -2474,9 +2474,7 @@ matrices = ["tier0-uclibc-powerpc"]
             coordinator.resume(now=12)
             coordinator.pause("manual review hold", now=13)
             before = coordinator.snapshot()
-            with self.assertRaisesRegex(
-                CoordinatorError, "non-quarantine pause"
-            ):
+            with self.assertRaisesRegex(CoordinatorError, "non-quarantine pause"):
                 coordinator.sync_queue(
                     self.config(armed_path),
                     now=14,

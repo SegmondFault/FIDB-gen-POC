@@ -1536,8 +1536,7 @@ class Coordinator:
             if next_arm_authority is _UNSET:
                 next_arm_authority = state["arm_authority_id"]
             resume_quarantine_pause = (
-                resume_pathological_quarantine_on_guarded_arm
-                and bool(state["paused"])
+                resume_pathological_quarantine_on_guarded_arm and bool(state["paused"])
             )
             active_pathological_quarantines = 0
             if resume_quarantine_pause:
@@ -1551,7 +1550,10 @@ class Coordinator:
                     "ORDER BY event_id DESC LIMIT 1"
                 ).fetchone()
                 atomic_quarantine_pause = False
-                if pause_event is not None and pause_event["event_type"] == "queue.paused":
+                if (
+                    pause_event is not None
+                    and pause_event["event_type"] == "queue.paused"
+                ):
                     pause_payload = json.loads(str(pause_event["payload_json"]))
                     atomic_quarantine_pause = (
                         isinstance(pause_payload, dict)
@@ -1988,9 +1990,7 @@ class Coordinator:
                     "created_jobs": created_jobs,
                     "carried_forward_jobs": carried_forward_jobs,
                     "armed": queue_config.armed,
-                    "resumed_pathological_quarantine_pause": (
-                        resume_quarantine_pause
-                    ),
+                    "resumed_pathological_quarantine_pause": (resume_quarantine_pause),
                     "config_sha256": next_config_digest,
                     "arm_authority_id": next_arm_authority,
                 },
