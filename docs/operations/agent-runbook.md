@@ -2708,12 +2708,15 @@ initialize, quarantine or arm its production coordinator.
 V29 is the sole successor after that release-gate failure. It removes the four
 superseded fixture copies, gives the one current qualification-preflight suite
 a generation-neutral filename, and applies Black's formatting-only rewrite to
-the five reported files. Its production behavior, timeout envelope, worker
-limits, closed population, two exact OpenSSL quarantines and OpenSSL-only scope
-are otherwise unchanged. V29 requires a new source seal, host probe, closed
-set, typed canary, all ten qualification strata and complete guarded admission
-chain. The complete backend, Black and control-panel gates must pass before its
-production coordinator is initialized.
+the five reported files. The documented Black gate installs the locked
+development group into the same sealed virtual environment, so v29 also binds
+the resulting 435-file site-packages manifest in both the intent and the
+closed-set materializer boundary. Its production behavior, timeout envelope,
+worker limits, closed population, two exact OpenSSL quarantines and
+OpenSSL-only scope are otherwise unchanged. V29 requires a new source seal,
+host probe, closed set, typed canary, all ten qualification strata and complete
+guarded admission chain. The complete backend, Black and control-panel gates
+must pass before its production coordinator is initialized.
 
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
