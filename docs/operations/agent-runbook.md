@@ -2673,6 +2673,28 @@ the two OpenSSL quarantines and guarded arm. Resolve and admit only
 `c10-openssl`, and start no more workers than its fresh allocation receipt
 authorizes.
 
+V27 subsequently passed the host probe, typed canary, all ten qualification
+strata and the complete OpenSSL admission chain. It sealed 98 OpenSSL cells
+before `openssl@3.5.8:linux-arm32-gcc:optimization_o3` reached the reviewed
+3,600-second `generatesigs` stage ceiling after completing fresh import and
+advancing through 536 of 1,120 Programs. The timeout process group was
+terminated cleanly, its complete failed-attempt evidence was retained, the
+retryable job returned to the queue and the coordinator paused atomically.
+Preserve the v27 coordinator, 98 completed publications, two reviewed
+pathological quarantines and failed attempt exactly; do not resume, requeue or
+change the closed v27 authority.
+
+V28 is the sole successor after that production timeout. It changes only the
+reviewed time envelope: fresh import or official signature generation may run
+for at most 10,800 seconds, the complete cell may run for at most 14,400
+seconds, and a one-cell qualification chunk may run for at most 14,700
+seconds. The ten-worker ceiling, four-CPU worker shape, 6 GiB/8 GiB memory
+limits, validation gates, provenance chain, two exact OpenSSL quarantines and
+OpenSSL-only production scope are unchanged. V28 must use a new closed set,
+host probe, typed canary, all ten qualification strata and complete prearm
+chain. Do not import v27 completion state into its coordinator or admit SQLite
+or any later library.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.
