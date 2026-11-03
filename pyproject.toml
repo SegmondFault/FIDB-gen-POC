@@ -20,6 +20,7 @@ notebook = ["jupyterlab>=4,<5", "matplotlib>=3.10,<4"]
 fidb-poc = "fidb_poc.cli:main"
 fidb-language-probe = "fidb_poc.language_probe:main"
 fidb-hunt = "fidb_poc.hunt_cli:main"
+fidb-relic-manifest = "fidb_poc.relic_migration:main"
 
 [project.optional-dependencies]
 gpu = [
