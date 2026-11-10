@@ -2718,6 +2718,29 @@ host probe, closed set, typed canary, all ten qualification strata and complete
 guarded admission chain. The complete backend, Black and control-panel gates
 must pass before its production coordinator is initialized.
 
+V29 subsequently passed every gate and admitted only `c10-openssl`. It retained
+84 sealed completions and the two reviewed pathological quarantines before an
+operator emergency stop interrupted two leased cells. The guarded restart
+recovered those exact leases and preserved their attempts, but failed closed
+before starting a worker because a host Python 3.14 update changed the sealed
+standard-library tree. The coordinator remains paused with 136 OpenSSL jobs
+queued and no live lease. Preserve the v29 ledger, 84 publications, interrupted
+attempts, recovery events and failed restart evidence exactly. Do not refresh
+its runtime pins, restart its workers or import its completion state into a new
+coordinator.
+
+V30 is the current-runtime successor after that host drift. It changes the
+generation-specific authority and runtime pins, not the BSim capture semantics,
+population, ten-worker ceiling, timeout envelope, cgroup limits, two exact
+OpenSSL quarantines or OpenSSL-only production scope. It must repeat the
+pre-seal host probe, create-only closed-set materialization, typed canary, all
+ten exact qualification strata, complete backend/Black/control-panel gates and
+guarded admission chain. Rerun all 220 viable OpenSSL cells under the v30
+authority; do not add a bespoke completion importer merely to save the
+approximately four hours represented by the retained v29 prefix. Reusable
+runtime, recovery or throughput changes must be committed with regression tests
+before the v30 source and runtime seals are materialized.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

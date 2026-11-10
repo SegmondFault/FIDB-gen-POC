@@ -36,11 +36,11 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.root = Path(self.temporary.name).resolve()
-        self.plan_path = self.root / "bsim/backfill-c10-fresh-v29.toml"
+        self.plan_path = self.root / "bsim/backfill-c10-fresh-v30.toml"
         self.runtime_root = (
-            self.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v29"
+            self.root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v30"
         )
-        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261025-v29"
+        self.report_root = self.root / "var/fidb-bsim/scheduled-c10-20261110-v30"
         self.manifest_path = self.runtime_root / "materialized-plan.json"
         self.qualification_root = self.runtime_root / "qualifications"
         self.canary_root = self.runtime_root / "canaries"
@@ -52,8 +52,8 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         self.progress_path = (
             self.report_root / "supervisor-progress/000021-canaries-complete.json"
         )
-        self.service = self.root / "operations/fidb-bsim-qualification-v29.service"
-        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v29.py"
+        self.service = self.root / "operations/fidb-bsim-qualification-v30.service"
+        self.recorder = self.root / "scripts/record_bsim_qualification_terminal_v30.py"
         self.unit_root = self.root / "user-units"
         self.installed = self.unit_root / preflight.QUALIFICATION_UNIT
         for path, body in (
@@ -64,9 +64,9 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(body)
         self.plan_path.parent.mkdir(parents=True, exist_ok=True)
-        self.plan_path.write_text("generated v29 plan\n", encoding="utf-8")
+        self.plan_path.write_text("generated v30 plan\n", encoding="utf-8")
         self.plan = {
-            "id": "c10-bsim-fresh-sealed-generation-v29",
+            "id": "c10-bsim-fresh-sealed-generation-v30",
             "outputs": {
                 "runtime_root": self.runtime_root.relative_to(self.root).as_posix(),
                 "report_root": self.report_root.relative_to(self.root).as_posix(),
@@ -247,7 +247,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         core = {
             "schema_version": preflight.QUALIFICATION_RUNTIME_SCHEMA,
             "status": "pass",
-            "worker_id": "qualification-v29",
+            "worker_id": "qualification-v30",
             "worker_ordinal": 1,
             "unit": preflight.QUALIFICATION_UNIT,
             "cgroup_path": cgroup_path,
@@ -348,7 +348,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
             "plan": self._authority_reference(self.plan_path),
             "manifest": self._authority_reference(self.manifest_path),
             "ledger": {
-                "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v29/qualification-ledger.sqlite3",
+                "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v30/qualification-ledger.sqlite3",
                 "sha256": "d" * 64,
             },
             "ledger_status": {
@@ -402,7 +402,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         }
         _write_json(self.terminal_path, terminal)
         return {
-            "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v29/qualification-ledger.sqlite3",
+            "path": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v30/qualification-ledger.sqlite3",
             "sha256": "d" * 64,
             "status_sha256": status_sha256,
             "qualifications": qualification_refs,
