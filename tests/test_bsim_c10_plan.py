@@ -1493,7 +1493,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(".venv/bin/python", profile["python_executable"])
         self.assertEqual("/usr/bin/python3.14", profile["python_resolved_executable"])
         self.assertEqual(
-            "7579d289e4d95778305acd13fc71be2a3800f7f6a202619505875234659c2c60",
+            "d9dad2d9dee7b8fa6c69901b706e4f17c6a122da10bb60ce15a8f2ad9c06cc55",
             profile["python_executable_sha256"],
         )
         self.assertEqual(".venv/pyvenv.cfg", profile["python_venv_config"])

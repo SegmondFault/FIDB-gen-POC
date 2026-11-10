@@ -642,11 +642,11 @@ def build_authority(
         ),
         "java_home_manifest_excluded_paths": ["./man"],
         "java_home_manifest_sha256": (
-            "d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac"
+            "974095e4f588544db1bb6bc423ff88c4b5b4839a7185e7194aa01070c3e4451f"
         ),
         "java_home_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/d1/"
-            "d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac.manifest"
+            "artifacts/bsim/profiles/sha256/97/"
+            "974095e4f588544db1bb6bc423ff88c4b5b4839a7185e7194aa01070c3e4451f.manifest"
         ),
         "java_home_manifest_state": "materialized-and-sha256-verified",
         "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",
@@ -660,14 +660,14 @@ def build_authority(
         "python_executable": ".venv/bin/python",
         "python_resolved_executable": "/usr/bin/python3.14",
         "python_executable_sha256": (
-            "7579d289e4d95778305acd13fc71be2a3800f7f6a202619505875234659c2c60"
+            "d9dad2d9dee7b8fa6c69901b706e4f17c6a122da10bb60ce15a8f2ad9c06cc55"
         ),
         "native_runtime_libraries": [
             {
                 "role": "libpython",
                 "path": "/usr/lib/libpython3.14.so.1.0",
                 "sha256": (
-                    "3af3675671f40e31c90a22e3ed159b5dfebd32d6719270c40c64bec7e096df3c"
+                    "34ffee480e8d3ba6799908fdc2384568c45ae660c7cef3f21b156d789d992f77"
                 ),
             },
             {
@@ -707,11 +707,11 @@ def build_authority(
         ),
         "python_stdlib_manifest_excluded_paths": ["./site-packages"],
         "python_stdlib_manifest_sha256": (
-            "d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc"
+            "e65fb7286421e0eacb465d5514b3f7b83c194bf46e67a0be65f217a589daf92d"
         ),
         "python_stdlib_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/d8/"
-            "d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc.manifest"
+            "artifacts/bsim/profiles/sha256/e6/"
+            "e65fb7286421e0eacb465d5514b3f7b83c194bf46e67a0be65f217a589daf92d.manifest"
         ),
         "python_stdlib_manifest_state": "materialized-and-sha256-verified",
         "python_stdlib_required_absent_paths": ["/usr/lib/python314.zip"],
@@ -1172,8 +1172,8 @@ def build_authority(
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")
 
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
-    if authorized_date != "2026-10-25":
-        raise ValueError("C10 intent does not carry the scheduled 2026-10-25 authority")
+    if authorized_date != "2026-11-10":
+        raise ValueError("C10 intent does not carry the scheduled 2026-11-10 authority")
 
     root = {
         "schema_version": PLAN_SCHEMA,
