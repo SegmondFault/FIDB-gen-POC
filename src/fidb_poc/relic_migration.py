@@ -411,3 +411,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     except (OSError, UnicodeError, json.JSONDecodeError, RelicMigrationError) as error:
         parser.error(str(error))
     return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

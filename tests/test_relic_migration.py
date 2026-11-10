@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
@@ -131,3 +133,13 @@ class RelicMigrationTests(unittest.TestCase):
         self.functions.write_text("", encoding="utf-8")
         with self.assertRaisesRegex(RelicMigrationError, "no records"):
             self.build()
+
+    def test_module_entrypoint_exposes_cli(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "fidb_poc.relic_migration", "--help"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--cell-seal", result.stdout)
