@@ -2789,6 +2789,26 @@ manifest and digest, retain the complete source census and qualification
 strata, and project only the ordered unfinished cells into its production
 coordinator.  Never hand-copy a live queue count into a successor intent.
 
+The scratch qualification ledger for a continuation contains only the strata
+represented by its unfinished production cells.  It still derives those
+strata from the complete sealed source census and partitions every reference
+cell in each selected stratum, but runs only the single reviewed canary per
+selected stratum.  For the v30-to-v31 OpenSSL continuation this is one OpenSSL
+qualification canary, not a fresh SQLite-through-GMP sweep; the separate typed
+path canary remains mandatory.  Production authority remains the exact 100-cell
+unfinished continuation and is never expanded to the 222-cell qualification
+reference partition.
+
+If qualification initialization alone exposed a projection defect, preserve
+the init-only ledger before regenerating authority with
+`scripts/archive_empty_bsim_qualification.py`.  The command accepts only a
+disarmed ledger with one initialization event, all chunks and jobs planned,
+all qualifications pending, no vectors, no live sidecars and no execution or
+preflight evidence.  It content-addresses the unchanged SQLite bytes and a
+receipt below the supplied recovery root before removing only the canonical
+path.  Any completed, failed, running, armed or otherwise mutated state is not
+eligible and must remain a terminal generation.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

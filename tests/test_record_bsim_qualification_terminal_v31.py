@@ -131,10 +131,17 @@ class QualificationTerminalRecorderTests(unittest.TestCase):
                                 "plan_sha256": self.plan_binding["sha256"],
                                 "manifest_sha256": self.manifest_binding["sha256"],
                             },
-                            "chunks": {"complete": 10, "planned": 10},
-                            "jobs": {"complete": 10, "planned": 2210},
+                            "chunks": {
+                                "complete": terminal.QUALIFICATION_CANARIES,
+                                "planned": terminal.QUALIFICATION_PRODUCTION_CHUNKS,
+                            },
+                            "jobs": {
+                                "complete": terminal.QUALIFICATION_CANARIES,
+                                "planned": terminal.QUALIFICATION_JOBS
+                                - terminal.QUALIFICATION_CANARIES,
+                            },
                             "next_chunk": {
-                                "chunk_id": "production-01-openssl",
+                                "chunk_id": "qualification-production-01-openssl",
                                 "kind": "production",
                                 "library_id": "openssl",
                                 "state": "planned",
@@ -144,7 +151,9 @@ class QualificationTerminalRecorderTests(unittest.TestCase):
                                     "state": "qualified",
                                     "receipt_sha256": f"{ordinal:064x}",
                                 }
-                                for ordinal in range(1, 11)
+                                for ordinal in range(
+                                    1, terminal.QUALIFICATION_CANARIES + 1
+                                )
                             ],
                             "running_chunks": [],
                         }

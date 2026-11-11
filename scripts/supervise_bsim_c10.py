@@ -693,8 +693,9 @@ def load_authority(
             qualification_chunks = work.project_qualification_chunks(
                 chunks, list(explicit_order), work_by_id
             )
+            qualification_order = list(explicit_order)
         else:
-            qualification_chunks, _qualification_order = (
+            qualification_chunks, qualification_order = (
                 work.project_successor_qualification_chunks(
                     chunks,
                     list(explicit_order),
@@ -706,10 +707,23 @@ def load_authority(
         raise SupervisorError(str(error)) from error
     partition = [
         source_id
-        for chunk in qualification_chunks.values()
+        for chunk_id in qualification_order
+        for chunk in [qualification_chunks[chunk_id]]
         for source_id in chunk["source_cell_ids"]
     ]
-    if len(partition) != len(set(partition)) or set(partition) != set(work_by_id):
+    qualification_pairs = {
+        (chunk["library_id"], chunk["workload_stratum_id"])
+        for chunk in qualification_chunks.values()
+    }
+    expected_qualification_population = {
+        source_id
+        for source_id, item in work_by_id.items()
+        if (item["library_id"], item["workload_stratum_id"]) in qualification_pairs
+    }
+    if (
+        len(partition) != len(set(partition))
+        or set(partition) != expected_qualification_population
+    ):
         raise SupervisorError("fixed chunks do not partition the exact C10 population")
 
     counts = _mapping(manifest.get("counts"), "manifest counts")
@@ -752,10 +766,18 @@ def load_authority(
         outer_cell_timeout_seconds=outer_timeout,
         supervisor_chunk_timeout_seconds=supervisor_timeout,
         termination_grace_seconds=termination_grace,
-        chunks=chunks,
-        order=supervisor_order,
-        canary_order=tuple(canary_ids),
-        production_order=tuple(production_ids),
+        chunks=qualification_chunks,
+        order=tuple(qualification_order),
+        canary_order=tuple(
+            chunk_id
+            for chunk_id in qualification_order
+            if qualification_chunks[chunk_id]["kind"] == "canary"
+        ),
+        production_order=tuple(
+            chunk_id
+            for chunk_id in qualification_order
+            if qualification_chunks[chunk_id]["kind"] == "production"
+        ),
         code_references=code_references,
     )
 
@@ -973,6 +995,10 @@ class CampaignSupervisor:
         if status.get("schema_version") != LEDGER_STATUS_SCHEMA:
             raise SupervisorError("unsupported C10 ledger status schema")
         campaign = _mapping(status.get("campaign"), "ledger campaign")
+        qualification_pairs = {
+            (chunk["library_id"], chunk["workload_stratum_id"])
+            for chunk in self.authority.chunks.values()
+        }
         expected = {
             "campaign_id": self.authority.campaign_id,
             "plan_path": str(self.authority.plan_path),
@@ -983,8 +1009,10 @@ class CampaignSupervisor:
             "dispatch_path": str(self.authority.dispatch_path),
             "dispatch_sha256": self.authority.dispatch_sha256,
             "work_ledger_path": str(self.authority.ledger),
-            "expected_libraries": len(EXPECTED_LIBRARY_ORDER),
-            "expected_jobs": EXPECTED_CELLS,
+            "expected_libraries": len(qualification_pairs),
+            "expected_jobs": sum(
+                int(chunk["cell_count"]) for chunk in self.authority.chunks.values()
+            ),
             "expected_canary_chunks": len(self.authority.canary_order),
             "expected_production_chunks": len(self.authority.production_order),
             "expected_chunks": len(self.authority.order),
@@ -1039,7 +1067,9 @@ class CampaignSupervisor:
             status,
             {
                 "chunks": len(self.authority.order),
-                "work_items": EXPECTED_CELLS,
+                "work_items": sum(
+                    int(chunk["cell_count"]) for chunk in self.authority.chunks.values()
+                ),
                 "mutation_authorized": True,
             },
         )
@@ -2641,7 +2671,7 @@ class CampaignSupervisor:
             qualifications = _list(
                 status.get("qualifications"), "ledger qualifications"
             )
-            if len(qualifications) != len(EXPECTED_LIBRARY_ORDER) or any(
+            if len(qualifications) != len(self.authority.canary_order) or any(
                 not isinstance(row, dict) or row.get("state") != "qualified"
                 for row in qualifications
             ):

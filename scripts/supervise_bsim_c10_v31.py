@@ -215,9 +215,10 @@ def _qualification_terminal_summary(
     """Validate the durable service result only after all ten canaries pass."""
 
     qualifications = ledger_status.get("qualifications")
+    scope = preflight_checks._qualification_scope(authority.manifest)
     if not (
         isinstance(qualifications, list)
-        and len(qualifications) == 10
+        and len(qualifications) == scope["libraries"]
         and all(
             isinstance(row, Mapping) and row.get("state") == "qualified"
             for row in qualifications

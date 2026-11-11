@@ -151,9 +151,7 @@ class C10WorkLedgerTests(unittest.TestCase):
         self.assertEqual(
             [
                 "canary-alpha",
-                "canary-beta",
                 "qualification-production-01-alpha",
-                "qualification-production-02-beta",
             ],
             projected_order,
         )
@@ -161,12 +159,8 @@ class C10WorkLedgerTests(unittest.TestCase):
             ["cell-a2"],
             projected["qualification-production-01-alpha"]["source_cell_ids"],
         )
-        self.assertEqual(
-            ["cell-b2"],
-            projected["qualification-production-02-beta"]["source_cell_ids"],
-        )
         self.assertTrue(
-            projected["qualification-production-02-beta"]["qualification_only"]
+            projected["qualification-production-01-alpha"]["qualification_only"]
         )
 
     def _fixture(

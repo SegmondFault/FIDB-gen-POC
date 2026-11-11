@@ -44,7 +44,10 @@ def _path_sha(root: Path, path: Path) -> dict[str, object]:
 
 
 def build_fixture(
-    root: Path, *, qualification_only: bool = False
+    root: Path,
+    *,
+    qualification_only: bool = False,
+    continuation_tail: bool = False,
 ) -> supervisor_module.Authority:
     (root / "bsim").mkdir(parents=True)
     runtime = root / "var/fidb-bsim/c10-supervisor-test"
@@ -246,6 +249,18 @@ def build_fixture(
                 "source_cell_ids": source_ids[1:],
             }
         )
+    continuation = None
+    if continuation_tail:
+        tail = list(production[0]["source_cell_ids"][:100])
+        production = [
+            {**production[0], "cell_count": len(tail), "source_cell_ids": tail}
+        ]
+        production_ids = [str(production[0]["chunk_id"])]
+        continuation = {
+            "schema_version": "fidb-bsim-successor-continuation/v1",
+            "selected_cells": len(tail),
+            "source_cell_ids": tail,
+        }
     order = [*canary_ids, *production_ids]
     manifest = {
         "schema_version": supervisor_module.MANIFEST_SCHEMA,
@@ -276,8 +291,8 @@ def build_fixture(
             "libraries": 10,
             "work_items": 2220,
             "canary_chunks": 10,
-            "production_chunks": 10,
-            "chunks": 20,
+            "production_chunks": len(production),
+            "chunks": len(canaries) + len(production),
         },
         "chunks": {
             "canary_chunks": canaries,
@@ -287,6 +302,8 @@ def build_fixture(
         "supervisor_order": order,
         "work_items": work_items,
     }
+    if continuation is not None:
+        manifest["continuation"] = continuation
     manifest_path = runtime / "materialized-plan.json"
     _write(manifest_path, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return supervisor_module.load_authority(root, plan, manifest_path)
@@ -1150,6 +1167,36 @@ class C10SupervisorTests(unittest.TestCase):
             now=lambda: NOW,
             token=lambda: "fixturetoken",
         )
+
+    def test_successor_ledger_qualifies_only_the_production_stratum(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            authority = build_fixture(
+                Path(temporary),
+                qualification_only=True,
+                continuation_tail=True,
+            )
+            self.assertEqual(("canary-01-openssl",), authority.canary_order)
+            self.assertEqual(
+                ("qualification-production-01-openssl",),
+                authority.production_order,
+            )
+            supervisor_module.work.initialize_ledger(
+                authority.ledger,
+                authority.schema,
+                authority.manifest_path,
+                authority.plan_path,
+                authority.campaign_id,
+            )
+
+            status = supervisor_module.CampaignSupervisor(authority).status()[
+                "ledger_status"
+            ]
+
+            self.assertEqual(1, status["campaign"]["expected_libraries"])
+            self.assertEqual(222, status["campaign"]["expected_jobs"])
+            self.assertEqual(1, status["campaign"]["expected_canary_chunks"])
+            self.assertEqual(1, status["campaign"]["expected_production_chunks"])
+            self.assertEqual(2, status["campaign"]["expected_chunks"])
 
     def test_successor_scope_keeps_scratch_canaries_available(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

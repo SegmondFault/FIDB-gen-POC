@@ -103,6 +103,29 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
                 "production_chunks": 10,
                 "chunks": 20,
             },
+            "libraries": [
+                {
+                    "library_id": library,
+                    "workload_stratum_id": f"c10-{library}",
+                }
+                for library in LIBRARIES
+            ],
+            "work_items": [
+                {
+                    "source_cell_id": f"{library}-{ordinal:03d}",
+                    "library_id": library,
+                    "workload_stratum_id": f"c10-{library}",
+                }
+                for library in LIBRARIES
+                for ordinal in range(1, 223)
+            ],
+            "continuation": {
+                "schema_version": "fidb-bsim-successor-continuation/v1",
+                "selected_cells": 100,
+                "source_cell_ids": [
+                    f"openssl-{ordinal:03d}" for ordinal in range(2, 102)
+                ],
+            },
         }
         _write_json(self.manifest_path, self.manifest)
         self.typed_canary_root.mkdir()
@@ -291,7 +314,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
         runtime_wrapper["document"]["invocation_id"] = capture_invocation
         qualification_refs = []
         progress_qualifications = []
-        for ordinal, library in enumerate(LIBRARIES, start=1):
+        for ordinal, library in enumerate(LIBRARIES[:1], start=1):
             stratum = f"c10-{library}"
             capture_path = (
                 self.canary_root
@@ -333,7 +356,7 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
                 }
             )
         next_chunk = {
-            "chunk_id": "production-01-openssl",
+            "chunk_id": "qualification-production-01-openssl",
             "kind": "production",
             "library_id": "openssl",
             "workload_stratum_id": "c10-openssl",
@@ -360,8 +383,8 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
                         "plan_sha256": preflight.sha256_file(self.plan_path),
                         "manifest_sha256": preflight.sha256_file(self.manifest_path),
                     },
-                    "chunks": {"complete": 10, "planned": 10},
-                    "jobs": {"complete": 10, "planned": 2210},
+                    "chunks": {"complete": 1, "planned": 1},
+                    "jobs": {"complete": 1, "planned": 221},
                     "next_chunk": next_chunk,
                     "qualifications": progress_qualifications,
                     "running_chunks": [],
@@ -420,12 +443,12 @@ class QualificationTerminalPreflightTests(unittest.TestCase):
                 binding,
             )
 
-    def test_accepts_one_exact_invocation_across_all_ten_captures(self) -> None:
+    def test_accepts_one_exact_invocation_for_the_openssl_scope(self) -> None:
         result = self._verify(self._build_fixture())
 
         self.assertEqual(INVOCATION_ID, result["invocation_id"])
         self.assertEqual("success", result["service_result"])
-        self.assertEqual(10, len(result["qualification_captures"]))
+        self.assertEqual(1, len(result["qualification_captures"]))
 
     def test_rejects_one_capture_from_another_invocation(self) -> None:
         binding = self._build_fixture(capture_invocation="b" * 32)

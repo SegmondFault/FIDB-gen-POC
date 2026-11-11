@@ -36,6 +36,9 @@ DOMAIN = "fidb-bsim-qualification-terminal-evidence-v1"
 RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
 PROGRESS_SCHEMA = "fidb-bsim-c10-supervisor-progress/v1"
+QUALIFICATION_CANARIES = 1
+QUALIFICATION_PRODUCTION_CHUNKS = 1
+QUALIFICATION_JOBS = 222
 _INVOCATION_ID = re.compile(r"[0-9a-f]{32}\Z")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -225,20 +228,20 @@ def _progress_is_complete(
         or campaign.get("plan_sha256") != plan.get("sha256")
         or campaign.get("manifest_sha256") != manifest.get("sha256")
         or not isinstance(chunks, Mapping)
-        or chunks.get("complete") != 10
-        or chunks.get("planned") != 10
+        or chunks.get("complete") != QUALIFICATION_CANARIES
+        or chunks.get("planned") != QUALIFICATION_PRODUCTION_CHUNKS
         or set(chunks) != {"complete", "planned"}
         or not isinstance(jobs, Mapping)
-        or jobs.get("complete") != 10
-        or jobs.get("planned") != 2210
+        or jobs.get("complete") != QUALIFICATION_CANARIES
+        or jobs.get("planned") != QUALIFICATION_JOBS - QUALIFICATION_CANARIES
         or set(jobs) != {"complete", "planned"}
         or not isinstance(next_chunk, Mapping)
-        or next_chunk.get("chunk_id") != "production-01-openssl"
+        or next_chunk.get("chunk_id") != "qualification-production-01-openssl"
         or next_chunk.get("kind") != "production"
         or next_chunk.get("library_id") != "openssl"
         or next_chunk.get("state") != "planned"
         or not isinstance(qualifications, list)
-        or len(qualifications) != 10
+        or len(qualifications) != QUALIFICATION_CANARIES
         or any(
             not isinstance(row, Mapping)
             or row.get("state") != "qualified"

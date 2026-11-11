@@ -1075,6 +1075,79 @@ def _fid_status_from_connection(connection: sqlite3.Connection) -> dict[str, Any
     }
 
 
+def _qualification_scope(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    libraries = _list(manifest.get("libraries"), "manifest libraries")
+    ordered_pairs = [
+        (row.get("library_id"), row.get("workload_stratum_id"))
+        for row in libraries
+        if isinstance(row, Mapping)
+    ]
+    if len(ordered_pairs) != len(libraries) or len(set(ordered_pairs)) != len(
+        ordered_pairs
+    ):
+        raise C10PreflightError("manifest qualification strata are not exact")
+    continuation = manifest.get("continuation")
+    if continuation is None:
+        target_pairs = set(ordered_pairs)
+        counts = _mapping(manifest.get("counts"), "manifest counts")
+        job_count = counts.get("work_items")
+        if not isinstance(job_count, int) or isinstance(job_count, bool):
+            raise C10PreflightError("manifest work-item count is not exact")
+        production_chunks = _list(
+            _mapping(manifest.get("chunks"), "manifest chunks").get(
+                "production_chunks"
+            ),
+            "manifest production chunks",
+        )
+        production_count = len(production_chunks)
+    else:
+        work_items = _list(manifest.get("work_items"), "manifest work items")
+        work_by_id = {
+            row.get("source_cell_id"): row
+            for row in work_items
+            if isinstance(row, Mapping) and isinstance(row.get("source_cell_id"), str)
+        }
+        if len(work_by_id) != len(work_items):
+            raise C10PreflightError("manifest work items are not exact")
+        continuation = _mapping(continuation, "manifest continuation")
+        source_ids = _list(
+            continuation.get("source_cell_ids"), "continuation source cells"
+        )
+        if (
+            continuation.get("schema_version") != "fidb-bsim-successor-continuation/v1"
+            or not source_ids
+            or len(source_ids) != len(set(source_ids))
+            or continuation.get("selected_cells") != len(source_ids)
+            or any(source_id not in work_by_id for source_id in source_ids)
+        ):
+            raise C10PreflightError("successor qualification scope is not exact")
+        target_pairs = {
+            (
+                work_by_id[source_id].get("library_id"),
+                work_by_id[source_id].get("workload_stratum_id"),
+            )
+            for source_id in source_ids
+        }
+        production_count = len(target_pairs)
+        job_count = sum(
+            1
+            for row in work_by_id.values()
+            if (row.get("library_id"), row.get("workload_stratum_id")) in target_pairs
+        )
+
+    pairs = [pair for pair in ordered_pairs if pair in target_pairs]
+    if not pairs or set(pairs) != target_pairs:
+        raise C10PreflightError("successor qualification strata are not declared")
+    return {
+        "pairs": pairs,
+        "libraries": len(pairs),
+        "jobs": job_count,
+        "canary_chunks": len(pairs),
+        "production_chunks": production_count,
+        "chunks": len(pairs) + production_count,
+    }
+
+
 def verify_c10_ledger(
     project_root: Path,
     plan: Mapping[str, Any],
@@ -1092,7 +1165,7 @@ def verify_c10_ledger(
     status, ledger_files = _stable_status(ledger, c10_ledger_status, "C10 ledger")
     ledger_sha = str(ledger_files["main"]["sha256"])
     campaign = _mapping(status.get("campaign"), "C10 ledger campaign")
-    counts = _mapping(manifest.get("counts"), "manifest counts")
+    qualification_scope = _qualification_scope(manifest)
     dispatch = _mapping(plan.get("dispatch"), "plan dispatch")
     selected_sha = _digest(
         manifest.get("selected_population_sha256"), "selected-population digest"
@@ -1102,11 +1175,11 @@ def verify_c10_ledger(
         "manifest_sha256": sha256_file(manifest_path),
         "selected_population_sha256": selected_sha,
         "dispatch_sha256": dispatch.get("sha256"),
-        "expected_libraries": EXPECTED_LIBRARIES,
-        "expected_jobs": EXPECTED_CELLS,
-        "expected_canary_chunks": EXPECTED_CANARIES,
-        "expected_production_chunks": counts.get("production_chunks"),
-        "expected_chunks": counts.get("chunks"),
+        "expected_libraries": qualification_scope["libraries"],
+        "expected_jobs": qualification_scope["jobs"],
+        "expected_canary_chunks": qualification_scope["canary_chunks"],
+        "expected_production_chunks": qualification_scope["production_chunks"],
+        "expected_chunks": qualification_scope["chunks"],
     }
     mismatched = [key for key, value in expected.items() if campaign.get(key) != value]
     if mismatched:
@@ -1120,17 +1193,14 @@ def verify_c10_ledger(
 
     chunks = _mapping(status.get("chunks"), "C10 chunk counts")
     jobs = _mapping(status.get("jobs"), "C10 job counts")
-    expected_production_chunks = int(counts["production_chunks"])
     allowed_chunk_counts = {
-        "complete": EXPECTED_CANARIES,
-        "planned": expected_production_chunks,
+        "complete": qualification_scope["canary_chunks"],
+        "planned": qualification_scope["production_chunks"],
     }
     if any(
         chunks.get(state, 0) != value for state, value in allowed_chunk_counts.items()
     ):
-        raise C10PreflightError(
-            "C10 ledger does not have exactly ten completed canaries"
-        )
+        raise C10PreflightError("C10 ledger does not have the exact canary scope")
     if any(chunks.get(state, 0) for state in ("running", "failed")) or set(chunks) - {
         "complete",
         "planned",
@@ -1139,8 +1209,9 @@ def verify_c10_ledger(
             "C10 ledger contains an active, failed, or unknown chunk"
         )
     if (
-        jobs.get("complete", 0) != EXPECTED_CANARIES
-        or jobs.get("planned", 0) != EXPECTED_CELLS - EXPECTED_CANARIES
+        jobs.get("complete", 0) != qualification_scope["canary_chunks"]
+        or jobs.get("planned", 0)
+        != qualification_scope["jobs"] - qualification_scope["canary_chunks"]
         or jobs.get("running", 0) != 0
         or jobs.get("failed", 0) != 0
         or set(jobs) - {"complete", "planned"}
@@ -1155,21 +1226,14 @@ def verify_c10_ledger(
         raise C10PreflightError("C10 ledger next chunk is not planned production")
 
     qualifications = _list(status.get("qualifications"), "C10 qualifications")
-    libraries = _list(manifest.get("libraries"), "manifest libraries")
-    expected_pairs = [
-        (row.get("library_id"), row.get("workload_stratum_id"))
-        for row in libraries
-        if isinstance(row, dict)
-    ]
+    expected_pairs = qualification_scope["pairs"]
     actual_pairs = [
         (row.get("library_id"), row.get("workload_stratum_id"))
         for row in qualifications
         if isinstance(row, dict)
     ]
-    if len(qualifications) != EXPECTED_LIBRARIES or actual_pairs != expected_pairs:
-        raise C10PreflightError(
-            "C10 ledger does not contain the exact ten qualifications"
-        )
+    if len(qualifications) != len(expected_pairs) or actual_pairs != expected_pairs:
+        raise C10PreflightError("C10 ledger does not contain the exact qualifications")
     qualification_root = _runtime_path(
         project_root, outputs.get("qualification_root"), "qualification root"
     )
@@ -1856,7 +1920,7 @@ def verify_qualification_terminal_evidence(
         for row in progress_qualifications
         if isinstance(row, Mapping) and row.get("state") == "qualified"
     ]
-    manifest_counts = _mapping(manifest.get("counts"), "manifest counts")
+    qualification_scope = _qualification_scope(manifest)
     expected_ledger_binding = {key: c10_binding.get(key) for key in ("path", "sha256")}
     if (
         progress.get("schema_version") != "fidb-bsim-c10-supervisor-progress/v1"
@@ -1875,18 +1939,19 @@ def verify_qualification_terminal_evidence(
         or progress_campaign.get("manifest_sha256") != expected_manifest["sha256"]
         or progress_chunks
         != {
-            "complete": EXPECTED_CANARIES,
-            "planned": manifest_counts.get("production_chunks"),
+            "complete": qualification_scope["canary_chunks"],
+            "planned": qualification_scope["production_chunks"],
         }
         or progress_jobs
         != {
-            "complete": EXPECTED_CANARIES,
-            "planned": EXPECTED_CELLS - EXPECTED_CANARIES,
+            "complete": qualification_scope["canary_chunks"],
+            "planned": qualification_scope["jobs"]
+            - qualification_scope["canary_chunks"],
         }
         or progress_next != c10_binding.get("next_chunk")
         or snapshot.get("running_chunks") != []
-        or len(current_rows) != EXPECTED_LIBRARIES
-        or len(progress_qualifications) != EXPECTED_LIBRARIES
+        or len(current_rows) != qualification_scope["libraries"]
+        or len(progress_qualifications) != qualification_scope["libraries"]
         or progress_rows != current_rows
     ):
         raise C10PreflightError(
@@ -1996,9 +2061,9 @@ def verify_qualification_terminal_evidence(
                 "capture_result": _file_reference(capture_path, project_root),
             }
         )
-    if len(capture_bindings) != EXPECTED_LIBRARIES:
+    if len(capture_bindings) != qualification_scope["libraries"]:
         raise C10PreflightError(
-            "qualification did not bind exactly ten invocation-matched captures"
+            "qualification did not bind the exact invocation-matched captures"
         )
     return {
         "terminal_evidence": _file_reference(terminal_path, project_root),

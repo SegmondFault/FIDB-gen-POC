@@ -59,6 +59,40 @@ def _write_json(path: Path, value: object) -> None:
 
 
 class C10PreflightTests(unittest.TestCase):
+    def test_successor_qualification_scope_is_only_the_admitted_stratum(self) -> None:
+        manifest = {
+            "libraries": [
+                {"library_id": "openssl", "workload_stratum_id": "c10-openssl"},
+                {"library_id": "sqlite", "workload_stratum_id": "c10-sqlite"},
+            ],
+            "work_items": [
+                {
+                    "source_cell_id": f"{library}-{ordinal}",
+                    "library_id": library,
+                    "workload_stratum_id": f"c10-{library}",
+                }
+                for library in ("openssl", "sqlite")
+                for ordinal in (1, 2)
+            ],
+            "continuation": {
+                "schema_version": "fidb-bsim-successor-continuation/v1",
+                "selected_cells": 1,
+                "source_cell_ids": ["openssl-2"],
+            },
+        }
+
+        self.assertEqual(
+            {
+                "pairs": [("openssl", "c10-openssl")],
+                "libraries": 1,
+                "jobs": 2,
+                "canary_chunks": 1,
+                "production_chunks": 1,
+                "chunks": 2,
+            },
+            bsim_c10_preflight._qualification_scope(manifest),
+        )
+
     def test_prearm_worker_code_keys_match_the_sealed_worker(self) -> None:
         self.assertEqual(
             set(bsim_queue_cli._WORKER_CODE_PATHS),

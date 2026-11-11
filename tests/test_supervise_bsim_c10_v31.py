@@ -14,13 +14,16 @@ from scripts import supervise_bsim_c10_v31 as supervisor
 class V31QualificationSupervisorTests(unittest.TestCase):
     def test_terminal_summary_waits_for_all_ten_qualifications(self) -> None:
         checks = SimpleNamespace(
+            _qualification_scope=Mock(return_value={"libraries": 10}),
             verify_c10_ledger=Mock(),
             verify_qualification_terminal_evidence=Mock(),
         )
         status = {"qualifications": [{"state": "qualified"}] * 9}
 
         self.assertIsNone(
-            supervisor._qualification_terminal_summary(object(), status, checks)
+            supervisor._qualification_terminal_summary(
+                SimpleNamespace(manifest={}), status, checks
+            )
         )
         checks.verify_c10_ledger.assert_not_called()
         checks.verify_qualification_terminal_evidence.assert_not_called()
@@ -37,6 +40,7 @@ class V31QualificationSupervisorTests(unittest.TestCase):
         c10_binding = {"qualifications": ["bound"]}
         terminal = {"status": "pass", "invocation_id": "a" * 32}
         checks = SimpleNamespace(
+            _qualification_scope=Mock(return_value={"libraries": 10}),
             verify_c10_ledger=Mock(return_value=c10_binding),
             verify_qualification_terminal_evidence=Mock(return_value=terminal),
         )

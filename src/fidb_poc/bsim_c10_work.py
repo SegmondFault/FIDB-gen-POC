@@ -145,8 +145,22 @@ def project_successor_qualification_chunks(
     ):
         raise ValueError("successor qualification continuation is not exact")
 
+    target_pairs = {
+        (
+            work_items[source_id]["library_id"],
+            work_items[source_id]["workload_stratum_id"],
+        )
+        for source_id in source_ids
+    }
     canaries = [
-        chunks[chunk_id] for chunk_id in order if chunks[chunk_id]["kind"] == "canary"
+        chunks[chunk_id]
+        for chunk_id in order
+        if chunks[chunk_id]["kind"] == "canary"
+        and (
+            chunks[chunk_id]["library_id"],
+            chunks[chunk_id]["workload_stratum_id"],
+        )
+        in target_pairs
     ]
     pairs: list[tuple[str, str]] = []
     projected: dict[str, dict[str, Any]] = {}
@@ -196,7 +210,12 @@ def project_successor_qualification_chunks(
         for chunk_id in projected_order
         for source_id in projected[chunk_id]["source_cell_ids"]
     ]
-    if len(selected) != len(set(selected)) or set(selected) != set(work_items):
+    expected = {
+        source_id
+        for source_id, work_item in work_items.items()
+        if (work_item["library_id"], work_item["workload_stratum_id"]) in target_pairs
+    }
+    if len(selected) != len(set(selected)) or set(selected) != expected:
         raise ValueError(
             "successor qualification projection does not partition the population"
         )
@@ -632,6 +651,23 @@ def _load_authority(
             work_items,
             _mapping(continuation, "manifest continuation"),
         )
+        qualification_pairs = {
+            (chunk["library_id"], chunk["workload_stratum_id"])
+            for chunk in chunks.values()
+        }
+        libraries = [
+            library
+            for library in libraries
+            if (library["library_id"], library["workload_stratum_id"])
+            in qualification_pairs
+        ]
+        work_items = {
+            source_id: work_item
+            for source_id, work_item in work_items.items()
+            if (work_item["library_id"], work_item["workload_stratum_id"])
+            in qualification_pairs
+        }
+        pairs = qualification_pairs
     seen_production = False
     selected_cells: list[str] = []
     for sequence_ordinal, chunk_id in enumerate(order, start=1):
@@ -681,8 +717,8 @@ def _load_authority(
         ),
     }
     expected_manifest_counts = {
-        "libraries": len(libraries),
-        "work_items": len(work_items),
+        "libraries": expected_libraries,
+        "work_items": expected_jobs,
         **manifest_chunk_counts,
     }
     if any(
