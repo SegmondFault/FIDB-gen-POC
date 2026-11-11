@@ -262,6 +262,29 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         )
         self.assertNotEqual(full["plan_digest"], typed["plan_digest"])
 
+    def test_typed_canary_resolves_full_population_for_successor_tail(self) -> None:
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        openssl = document["chunks"]["production_chunks"][0]
+        selected = openssl["source_cell_ids"][132:]
+        document["chunks"]["production_chunks"] = [
+            {**openssl, "cell_count": len(selected), "source_cell_ids": selected}
+        ]
+        document["continuation"] = {
+            "schema_version": "fidb-bsim-successor-continuation/v1",
+            "population_sha256": "5" * 64,
+            "selected_cells": len(selected),
+            "source_cell_ids": selected,
+        }
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+
+        typed = resolve_bsim_typed_canary_plan(self.manifest, self.root)
+
+        self.assertEqual(1, typed["summary"]["planned_cells"])
+        self.assertEqual("c10-sqlite", typed["cells"][0]["matrix"])
+        self.assertEqual(
+            document["typed_canary"]["source_cell_id"], typed["cells"][0]["id"]
+        )
+
     def test_preflight_rejects_current_object_inventory_drift(self) -> None:
         resolved = resolve_bsim_plan(self.manifest, self.root)
         expected_inventory = dict(

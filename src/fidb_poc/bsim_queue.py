@@ -449,8 +449,34 @@ def resolve_bsim_typed_canary_plan(
     if not manifest_path.is_absolute():
         manifest_path = root / manifest_path
     manifest_path = manifest_path.resolve()
-    full = resolve_bsim_plan(manifest_path, root)
     manifest = load_bsim_manifest(manifest_path, root)
+    manifest_sha = _sha256(manifest_path)
+    relative_manifest = manifest_path.relative_to(root)
+    libraries = [
+        _mapping(row, "manifest library")
+        for row in _list(manifest.get("libraries"), "manifest libraries")
+    ]
+    if tuple(row.get("library_id") for row in libraries) != LIBRARY_ORDER:
+        raise BSimQueueError("BSim manifest library order differs from C10")
+    if any(row.get("cell_count") != 222 for row in libraries):
+        raise BSimQueueError("BSim manifest must contain 222 cells per library")
+    items = [
+        _mapping(row, "manifest work item")
+        for row in _list(manifest.get("work_items"), "manifest work items")
+    ]
+    if len(items) != 2_220:
+        raise BSimQueueError("BSim manifest must contain exactly 2,220 work items")
+    all_cells = [
+        _fresh_item_cell(item, relative_manifest, manifest_sha) for item in items
+    ]
+    ids = [str(cell["id"]) for cell in all_cells]
+    if len(set(ids)) != len(ids):
+        raise BSimQueueError("BSim manifest repeats source-cell IDs")
+    counts = {library: 0 for library in LIBRARY_ORDER}
+    for cell in all_cells:
+        counts[str(cell["library"]["id"])] += 1  # type: ignore[index]
+    if any(value != 222 for value in counts.values()):
+        raise BSimQueueError(f"BSim resolved cells are not 222 per library: {counts}")
     typed = _mapping(manifest.get("typed_canary"), "typed canary")
     expected = {
         "schema_version": "fidb-bsim-c10-typed-canary/v1",
@@ -499,9 +525,7 @@ def resolve_bsim_typed_canary_plan(
     ):
         raise BSimQueueError("typed canary is not the unique one-cell minimum")
     cells = [
-        _mapping(row, "resolved BSim cell")
-        for row in _list(full.get("cells"), "resolved BSim cells")
-        if isinstance(row, dict) and row.get("id") == typed.get("source_cell_id")
+        cell for cell in all_cells if cell.get("id") == typed.get("source_cell_id")
     ]
     if len(cells) != 1:
         raise BSimQueueError("typed canary source cell is not uniquely resolved")
@@ -523,8 +547,6 @@ def resolve_bsim_typed_canary_plan(
         "library_id": typed["library_id"],
         "position": 1,
     }
-    relative_manifest = manifest_path.relative_to(root)
-    manifest_sha = _sha256(manifest_path)
     digest_core = {
         "schema_version": RESOLVED_SCHEMA,
         "authority": {
