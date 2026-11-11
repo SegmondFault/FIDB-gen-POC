@@ -4692,6 +4692,163 @@ class Coordinator:
             "recovery_authority_sha256": authority_sha256,
         }
 
+    def pause_armed_successor_cutover(
+        self,
+        batch_id: str,
+        successor_campaign: str,
+        reason: str,
+        *,
+        expected_sync_generation: int,
+        expected_config_sha256: str,
+        expected_arm_authority_id: str,
+        expected_admission_id: str,
+        expected_plan_digest: str,
+        expected_batch_jobs: int,
+        minimum_complete: int,
+        expected_active_quarantines: int,
+        recovery_authority_sha256: str,
+        actor: str = "reviewed-successor-cutover",
+        now: float | datetime | None = None,
+    ) -> dict[str, object]:
+        """Pause new claims at an exact armed-campaign successor boundary.
+
+        Existing leases remain valid and may publish normally. Workers observe
+        the durable pause before their next claim and exit without admitting
+        more work, creating a clean boundary without interrupting an attempt.
+        """
+
+        selected_batch = _identifier(batch_id, "cutover batch id")
+        successor = _identifier(successor_campaign, "successor campaign id")
+        reason_text = _text(reason, "cutover reason")
+        sync_generation = _positive_integer(
+            expected_sync_generation, "expected sync generation"
+        )
+        config_sha256 = _sha256(
+            expected_config_sha256, "expected config sha256"
+        )
+        arm_authority_id = _sha256(
+            expected_arm_authority_id, "expected arm authority id"
+        )
+        admission_id = _sha256(
+            expected_admission_id, "expected admission id"
+        )
+        plan_digest = _sha256(expected_plan_digest, "expected plan digest")
+        batch_jobs = _positive_integer(expected_batch_jobs, "expected batch jobs")
+        complete_floor = _nonnegative_integer(
+            minimum_complete, "minimum complete jobs"
+        )
+        quarantine_count = _nonnegative_integer(
+            expected_active_quarantines, "expected active quarantines"
+        )
+        authority_sha256 = _sha256(
+            recovery_authority_sha256, "recovery authority sha256"
+        )
+        timestamp = self._now(now)
+
+        with self._transaction():
+            state = self._state_locked()
+            if not bool(state["armed"]) or bool(state["paused"]):
+                raise CoordinatorError(
+                    "successor cutover requires an armed, unpaused queue"
+                )
+            observed_identity = (
+                int(state["sync_generation"]),
+                state["config_sha256"],
+                state["arm_authority_id"],
+                state["active_batch_id"],
+                state["active_admission_id"],
+            )
+            expected_identity = (
+                sync_generation,
+                config_sha256,
+                arm_authority_id,
+                selected_batch,
+                admission_id,
+            )
+            if observed_identity != expected_identity:
+                raise CoordinatorError("successor cutover authority identity drifted")
+
+            rows = self._connection.execute(
+                """
+                SELECT jobs.state, COUNT(*) AS count
+                FROM jobs JOIN batches ON batches.batch_id = jobs.batch_id
+                WHERE jobs.batch_id = ? AND jobs.active = 1 AND batches.active = 1
+                GROUP BY jobs.state
+                """,
+                (selected_batch,),
+            ).fetchall()
+            counts = {job_state: 0 for job_state in sorted(_JOB_STATES)}
+            counts.update({str(row["state"]): int(row["count"]) for row in rows})
+            if sum(counts.values()) != batch_jobs:
+                raise CoordinatorError("successor cutover batch population drifted")
+            if counts["complete"] < complete_floor:
+                raise CoordinatorError("successor cutover completion floor is unmet")
+
+            observed_plan = self._connection.execute(
+                "SELECT DISTINCT plan_digest FROM jobs "
+                "WHERE batch_id = ? AND active = 1",
+                (selected_batch,),
+            ).fetchall()
+            if [str(row["plan_digest"]) for row in observed_plan] != [plan_digest]:
+                raise CoordinatorError("successor cutover plan identity drifted")
+
+            observed_quarantines = self._connection.execute(
+                "SELECT COUNT(*) AS count FROM pathological_cell_quarantines "
+                "WHERE state = 'active'"
+            ).fetchone()
+            if int(observed_quarantines["count"]) != quarantine_count:
+                raise CoordinatorError(
+                    "successor cutover active quarantine count drifted"
+                )
+            unquarantined = self._connection.execute(
+                """
+                SELECT jobs.job_id FROM jobs
+                JOIN batches ON batches.batch_id = jobs.batch_id
+                LEFT JOIN pathological_cell_quarantines AS quarantine
+                  ON quarantine.job_id = jobs.job_id AND quarantine.state = 'active'
+                WHERE jobs.batch_id = ? AND jobs.active = 1
+                  AND batches.active = 1 AND jobs.state = 'failed'
+                  AND quarantine.quarantine_id IS NULL
+                LIMIT 1
+                """,
+                (selected_batch,),
+            ).fetchone()
+            if unquarantined is not None:
+                raise CoordinatorError(
+                    "successor cutover refuses an unquarantined failure"
+                )
+
+            active_workers = counts["leased"] + counts["running"]
+            self._connection.execute(
+                "UPDATE coordinator_state SET paused = 1 WHERE singleton = 1"
+            )
+            self._event_locked(
+                "queue.paused",
+                now=timestamp,
+                actor=actor,
+                batch_id=selected_batch,
+                plan_digest=plan_digest,
+                payload={
+                    "reason": reason_text,
+                    "successor_cutover": True,
+                    "successor_campaign": successor,
+                    "active_workers_at_cutover": active_workers,
+                    "completed_at_cutover": counts["complete"],
+                    "recovery_authority_sha256": authority_sha256,
+                },
+            )
+
+        return {
+            "batch_id": selected_batch,
+            "successor_campaign": successor,
+            "paused": True,
+            "active_workers_at_cutover": active_workers,
+            "completed_at_cutover": counts["complete"],
+            "counts_at_cutover": counts,
+            "reason": reason_text,
+            "recovery_authority_sha256": authority_sha256,
+        }
+
     def release_pathological_quarantine(
         self,
         batch_id: str,

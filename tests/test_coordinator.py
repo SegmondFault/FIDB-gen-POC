@@ -2709,6 +2709,105 @@ matrices = ["tier0-uclibc-powerpc"]
         )
         self.assertTrue(events[-2]["payload"]["atomic_with_failure_batch_quarantine"])
 
+    def test_successor_cutover_pauses_new_claims_and_preserves_live_attempt(self):
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 3"
+        )
+        plan = self.bsim_plan(cells=3)
+        config_sha256 = "a" * 64
+        arm_authority_id = "b" * 64
+        admission_id = "c" * 64
+
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(armed_path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256=config_sha256,
+                arm_authority_id=arm_authority_id,
+                require_virgin_state=True,
+            )
+            coordinator.start_next_block(
+                admission_id,
+                scheduled=False,
+                expected_batch_id="batch-baseline",
+                now=11,
+            )
+            completed = coordinator.claim(
+                "worker-one", batch_id="batch-baseline", now=20
+            )
+            coordinator.complete(
+                completed["job_id"],
+                completed["lease_token"],
+                completed["lease_generation"],
+                now=21,
+            )
+            active = coordinator.claim(
+                "worker-two", batch_id="batch-baseline", now=22
+            )
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "authority identity drifted"
+            ):
+                coordinator.pause_armed_successor_cutover(
+                    "batch-baseline",
+                    "campaign-v-next",
+                    "split orchestration generations",
+                    expected_sync_generation=1,
+                    expected_config_sha256="d" * 64,
+                    expected_arm_authority_id=arm_authority_id,
+                    expected_admission_id=admission_id,
+                    expected_plan_digest=plan["plan_digest"],
+                    expected_batch_jobs=3,
+                    minimum_complete=1,
+                    expected_active_quarantines=0,
+                    recovery_authority_sha256="e" * 64,
+                    now=23,
+                )
+            self.assertEqual(before, coordinator.snapshot())
+
+            result = coordinator.pause_armed_successor_cutover(
+                "batch-baseline",
+                "campaign-v-next",
+                "split orchestration generations",
+                expected_sync_generation=1,
+                expected_config_sha256=config_sha256,
+                expected_arm_authority_id=arm_authority_id,
+                expected_admission_id=admission_id,
+                expected_plan_digest=plan["plan_digest"],
+                expected_batch_jobs=3,
+                minimum_complete=1,
+                expected_active_quarantines=0,
+                recovery_authority_sha256="e" * 64,
+                now=24,
+            )
+            paused = coordinator.status()
+            self.assertIsNone(
+                coordinator.claim("worker-three", batch_id="batch-baseline", now=25)
+            )
+            coordinator.complete(
+                active["job_id"],
+                active["lease_token"],
+                active["lease_generation"],
+                now=26,
+            )
+            after = coordinator.status()
+            event = coordinator.events()[-2]
+
+        self.assertTrue(result["paused"])
+        self.assertEqual(1, result["active_workers_at_cutover"])
+        self.assertTrue(paused["paused"])
+        self.assertEqual(1, paused["active_workers"])
+        self.assertTrue(after["paused"])
+        self.assertEqual(0, after["active_workers"])
+        self.assertEqual("queue.paused", event["event_type"])
+        self.assertTrue(event["payload"]["successor_cutover"])
+        self.assertEqual("campaign-v-next", event["payload"]["successor_campaign"])
+
     def test_guarded_arm_atomically_resumes_exact_pathological_quarantine_pause(self):
         disarmed_path = self.write_queue(
             filename="disarmed.toml", armed=False, batch_extra="executions = 1"

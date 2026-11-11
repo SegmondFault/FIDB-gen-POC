@@ -2766,6 +2766,18 @@ position, attempt, class and error-digest evidence; and the atomic pause event.
 It preserves every attempt, adds the exact failed set to the recovery cohort and
 resumes in one transaction.  Any drift rolls back the whole transition.
 
+A legacy admission may instead end at a clean successor boundary without
+interrupting its live attempts.  Use a separately committed implementation and
+canonical authority with `scripts/pause_bsim_successor_cutover.py`.  The
+transition verifies the exact queue, arm, admission, plan, batch population,
+completion floor and active-quarantine count; refuses any unquarantined
+failure; and atomically pauses new claims while preserving existing lease
+fences.  In-flight workers may publish normally, then observe the durable pause
+before their next claim and exit.  Keep the pre- and post-policy campaigns as
+distinct ledgers and artifact roots.  A later catalogue may reference both
+only through an explicit per-cell provenance manifest; never import or relabel
+the predecessor's completed rows as successor executions.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.
