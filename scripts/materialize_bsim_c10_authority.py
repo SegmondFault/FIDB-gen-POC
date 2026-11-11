@@ -788,7 +788,7 @@ def build_authority(
         "python_pycache_prefix": "/proc/fidb-bsim-disabled-pycache",
         "python_venv_config": ".venv/pyvenv.cfg",
         "python_venv_config_sha256": (
-            "deb07c21213466bf6bd9aeab565fb87242953f42bbe2690b11a5fd73fea51d1b"
+            "f2caf4647503dbc2496a3067f9db09f509b76a5ba8e076b124e5d9ab62ef3b9e"
         ),
         "python_site_packages": ".venv/lib/python3.14/site-packages",
         "python_site_packages_manifest_schema": (
@@ -804,11 +804,11 @@ def build_authority(
             "reject-all-symlinks-and-special-files"
         ),
         "python_site_packages_manifest_sha256": (
-            "2a088ca30a4cb26409707b9bedc4a288ab820bde03db34198013cbd65834c290"
+            "635bbe93b570425dcab4f341a5bbc47e85aefef6af944e86690cbee934e29e27"
         ),
         "python_site_packages_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/2a/"
-            "2a088ca30a4cb26409707b9bedc4a288ab820bde03db34198013cbd65834c290.manifest"
+            "artifacts/bsim/profiles/sha256/63/"
+            "635bbe93b570425dcab4f341a5bbc47e85aefef6af944e86690cbee934e29e27.manifest"
         ),
         "python_site_packages_manifest_state": "materialized-and-sha256-verified",
         # Pure rendering remains usable for deterministic fixtures while the

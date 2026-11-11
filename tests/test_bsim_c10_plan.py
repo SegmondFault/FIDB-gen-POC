@@ -1575,7 +1575,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         )
         self.assertEqual(".venv/pyvenv.cfg", profile["python_venv_config"])
         self.assertEqual(
-            "deb07c21213466bf6bd9aeab565fb87242953f42bbe2690b11a5fd73fea51d1b",
+            "f2caf4647503dbc2496a3067f9db09f509b76a5ba8e076b124e5d9ab62ef3b9e",
             profile["python_venv_config_sha256"],
         )
         self.assertEqual("/usr/bin/zstd", profile["zstd_executable"])
