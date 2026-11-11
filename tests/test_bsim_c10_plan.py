@@ -23,6 +23,7 @@ from scripts import materialize_bsim_c10_authority as authority_materializer
 from scripts.plan_bsim_c10 import (
     C10PlanError,
     C10_LIBRARY_IDS,
+    _successor_population_sha256,
     build_manifest,
     render_armed_queue,
     render_disarmed_queue,
@@ -366,7 +367,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v30.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v31.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -719,7 +720,7 @@ require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v30.service"
+systemd_unit = "fidb-bsim-typed-canary-v31.service"
 
 """
         qualification = """[qualification]
@@ -728,7 +729,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v30.service"
+systemd_unit = "fidb-bsim-qualification-v31.service"
 
 """
         fresh_text = (
@@ -1035,6 +1036,82 @@ systemd_unit = "fidb-bsim-qualification-v30.service"
         self.assertFalse(typed.operations.schedule.chain_batches)
         self.assertFalse(typed.operations.schedule.tail_fill.enabled)
 
+    def test_fresh_successor_selects_only_exact_unfinished_openssl_tail(
+        self,
+    ) -> None:
+        predecessor = build_manifest(self.root, self.fresh_plan_path)
+        openssl_ids = predecessor["chunks"]["production_chunks"][0]["source_cell_ids"]
+        population_path = self.root / "bsim/continuations/v30-openssl-v31.json"
+        cells = []
+        for position, source_cell_id in enumerate(openssl_ids, start=1):
+            if position <= 126:
+                state = "complete"
+            elif position <= 132:
+                state = "quarantined"
+            else:
+                state = "unfinished"
+            cells.append(
+                {
+                    "position": position,
+                    "job_id": f"predecessor-{position:03d}",
+                    "source_cell_id": source_cell_id,
+                    "predecessor_state": state,
+                }
+            )
+        population = {
+            "schema_version": "fidb-bsim-successor-population/v1",
+            "predecessor": {
+                "campaign_id": "c10-bsim-fresh-sealed-generation-v30",
+                "batch_id": "c10-openssl",
+            },
+            "counts": {"complete": 126, "quarantined": 6, "unfinished": 90},
+            "cells": cells,
+        }
+        population["population_sha256"] = _successor_population_sha256(population)
+        _write_json(population_path, population)
+        continuation = f"""[continuation]
+mode = "unfinished-cells-after-reviewed-cutover"
+predecessor_campaign = "c10-bsim-fresh-sealed-generation-v30"
+predecessor_batch = "c10-openssl"
+population_manifest = "bsim/continuations/v30-openssl-v31.json"
+population_manifest_sha256 = "{sha256_file(population_path)}"
+population_sha256 = "{population['population_sha256']}"
+expected_predecessor_jobs = 222
+expected_unfinished_cells = 90
+included_predecessor_states = ["unfinished"]
+completed_and_quarantined_role = "external-predecessor-evidence"
+
+"""
+        plan_path = self.root / "bsim/backfill-c10-fresh-successor.toml"
+        plan_path.write_text(
+            self.fresh_plan_path.read_text(encoding="utf-8").replace(
+                "[sealed_inputs]\n", continuation + "[sealed_inputs]\n"
+            ),
+            encoding="utf-8",
+        )
+
+        manifest = build_manifest(self.root, plan_path)
+        production = manifest["chunks"]["production_chunks"]
+        self.assertEqual(10, len(manifest["chunks"]["canary_chunks"]))
+        self.assertEqual(1, len(production))
+        self.assertEqual("openssl", production[0]["library_id"])
+        self.assertEqual(90, production[0]["cell_count"])
+        self.assertEqual(openssl_ids[132:], production[0]["source_cell_ids"])
+        self.assertEqual(90, manifest["counts"]["production_cells"])
+        self.assertEqual(90, manifest["continuation"]["selected_cells"])
+
+        manifest_path = self.root / "output/successor-materialized-plan.json"
+        queue_path = self.root / "output/successor-queue.toml"
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(render_manifest(manifest), encoding="utf-8")
+        queue_path.write_text(
+            render_disarmed_queue(self.root, manifest_path, manifest),
+            encoding="utf-8",
+        )
+        config = QueueConfig.load(queue_path, self.root)
+        self.assertEqual(("c10-openssl",), config.batch_order)
+        self.assertEqual(90, config.batches[0].executions)
+
     def test_fresh_mode_rejects_runtime_root_campaign_drift(self) -> None:
         original = self.fresh_plan_path.read_text(encoding="utf-8")
         try:
@@ -1196,7 +1273,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v30_intent_records_explicit_human_review_before_materialization(
+    def test_v31_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1207,7 +1284,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v30_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v31_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1224,7 +1301,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v30_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v31_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1232,9 +1309,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v30.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v31.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v30.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v31.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1347,23 +1424,23 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v30.py",
+            "scripts/supervise_bsim_c10_v31.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
-            "scripts/record_bsim_typed_terminal_v30.py",
+            "scripts/record_bsim_typed_terminal_v31.py",
             execution["typed_terminal_recorder"],
         )
         self.assertEqual(
-            "operations/fidb-bsim-qualification-v30.service",
+            "operations/fidb-bsim-qualification-v31.service",
             qualification_execution["qualification_service_template"],
         )
         self.assertEqual(
-            "fidb-bsim-qualification-v30.service",
+            "fidb-bsim-qualification-v31.service",
             qualification_execution["qualification_systemd_unit"],
         )
         self.assertEqual(
-            "scripts/record_bsim_qualification_terminal_v30.py",
+            "scripts/record_bsim_qualification_terminal_v31.py",
             qualification_execution["qualification_terminal_recorder"],
         )
         self.assertEqual(
@@ -1404,7 +1481,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             "qualification_terminal_recorder_sha256",
         ):
             self.assertEqual(64, len(qualification_execution[key]))
-        self.assertTrue(execution["stop_on_first_failure"])
+        self.assertFalse(execution["stop_on_first_failure"])
         self.assertEqual(2, execution["max_attempts_per_cell"])
         self.assertEqual(60, execution["retry_backoff_seconds"])
         self.assertEqual(300, execution["retry_backoff_max_seconds"])

@@ -299,12 +299,14 @@ def resolve_bsim_plan(
     ]
     if len(items) != 2_220:
         raise BSimQueueError("BSim manifest must contain exactly 2,220 work items")
-    cells = [_fresh_item_cell(item, relative_manifest, manifest_sha) for item in items]
-    ids = [str(cell["id"]) for cell in cells]
+    all_cells = [
+        _fresh_item_cell(item, relative_manifest, manifest_sha) for item in items
+    ]
+    ids = [str(cell["id"]) for cell in all_cells]
     if len(set(ids)) != len(ids):
         raise BSimQueueError("BSim manifest repeats source-cell IDs")
     counts = {library: 0 for library in LIBRARY_ORDER}
-    for cell in cells:
+    for cell in all_cells:
         counts[str(cell["library"]["id"])] += 1  # type: ignore[index]
     if any(value != 222 for value in counts.values()):
         raise BSimQueueError(f"BSim resolved cells are not 222 per library: {counts}")
@@ -314,21 +316,70 @@ def resolve_bsim_plan(
         _mapping(row, "production chunk")
         for row in _list(chunks.get("production_chunks"), "production chunks")
     ]
-    if (
-        len(production) != 10
-        or tuple(row.get("library_id") for row in production) != LIBRARY_ORDER
-        or any(row.get("cell_count") != 222 for row in production)
-    ):
-        raise BSimQueueError("manifest lacks ten ordered 222-cell production chunks")
+    continuation = manifest.get("continuation")
     by_library = {
-        library: {str(cell["id"]) for cell in cells if cell["library"]["id"] == library}  # type: ignore[index]
+        library: {
+            str(cell["id"])
+            for cell in all_cells
+            if cell["library"]["id"] == library  # type: ignore[index]
+        }
         for library in LIBRARY_ORDER
     }
-    for row in production:
-        source_ids = row.get("source_cell_ids")
-        library = str(row.get("library_id"))
-        if not isinstance(source_ids, list) or set(source_ids) != by_library[library]:
-            raise BSimQueueError(f"production chunk does not close library {library}")
+    if continuation is None:
+        if (
+            len(production) != 10
+            or tuple(row.get("library_id") for row in production) != LIBRARY_ORDER
+            or any(row.get("cell_count") != 222 for row in production)
+        ):
+            raise BSimQueueError(
+                "manifest lacks ten ordered 222-cell production chunks"
+            )
+        for row in production:
+            source_ids = row.get("source_cell_ids")
+            library = str(row.get("library_id"))
+            if (
+                not isinstance(source_ids, list)
+                or set(source_ids) != by_library[library]
+            ):
+                raise BSimQueueError(
+                    f"production chunk does not close library {library}"
+                )
+        cells = all_cells
+        matrices = [
+            {
+                "id": f"c10-{library}",
+                "kind": CELL_KIND,
+                "library_id": library,
+                "position": position,
+            }
+            for position, library in enumerate(LIBRARY_ORDER, start=1)
+        ]
+    else:
+        continued = _mapping(continuation, "manifest continuation")
+        source_ids = continued.get("source_cell_ids")
+        selected_cells = continued.get("selected_cells")
+        if (
+            continued.get("schema_version") != "fidb-bsim-successor-continuation/v1"
+            or len(production) != 1
+            or production[0].get("library_id") != "openssl"
+            or not isinstance(source_ids, list)
+            or not source_ids
+            or len(source_ids) != selected_cells
+            or production[0].get("source_cell_ids") != source_ids
+            or production[0].get("cell_count") != selected_cells
+            or not set(source_ids) < by_library["openssl"]
+        ):
+            raise BSimQueueError("manifest continuation is not one exact OpenSSL tail")
+        by_id = {str(cell["id"]): cell for cell in all_cells}
+        cells = [by_id[str(source_id)] for source_id in source_ids]
+        matrices = [
+            {
+                "id": "c10-openssl",
+                "kind": CELL_KIND,
+                "library_id": "openssl",
+                "position": 1,
+            }
+        ]
 
     queue_preview = [
         {
@@ -340,15 +391,6 @@ def resolve_bsim_plan(
         }
         for position, cell in enumerate(cells, start=1)
     ]
-    matrices = [
-        {
-            "id": f"c10-{library}",
-            "kind": CELL_KIND,
-            "library_id": library,
-            "position": position,
-        }
-        for position, library in enumerate(LIBRARY_ORDER, start=1)
-    ]
     digest_core = {
         "schema_version": RESOLVED_SCHEMA,
         "authority": {
@@ -356,6 +398,11 @@ def resolve_bsim_plan(
             "manifest_sha256": manifest_sha,
             "campaign_id": manifest.get("campaign_id"),
             "selected_population_sha256": manifest.get("selected_population_sha256"),
+            "continuation_population_sha256": (
+                continuation.get("population_sha256")
+                if isinstance(continuation, dict)
+                else None
+            ),
         },
         "matrices": matrices,
         "cells": cells,
@@ -368,10 +415,10 @@ def resolve_bsim_plan(
             b"fidb-bsim-coordinator-plan\x00v1\x00" + _canonical(digest_core)
         ).hexdigest(),
         "summary": {
-            "matrices": 10,
-            "base_cells": 2_220,
-            "desired_cells": 2_220,
-            "planned_cells": 2_220,
+            "matrices": len(matrices),
+            "base_cells": len(cells),
+            "desired_cells": len(cells),
+            "planned_cells": len(cells),
             "blocked_cells": 0,
         },
         "queue_digest": queue_identity_digest(queue_preview),
@@ -419,7 +466,7 @@ def resolve_bsim_typed_canary_plan(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v30.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v31.service",
         "production_admission_effect": "none",
     }
     for key, value in expected.items():

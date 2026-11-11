@@ -187,7 +187,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
             "require_terminal_evidence": True,
-            "systemd_unit": "fidb-bsim-typed-canary-v30.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v31.service",
             "source_cell_id": canaries[1]["source_cell_ids"][0],
             "exact_identity": items[222]["exact_identity"],
             "sealed_object_inventory_sha256": items[222]["sealed_object_inventory"][
@@ -220,6 +220,31 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         ):
             checked = preflight_bsim_cell(resolved["cells"][0], self.root)
         self.assertEqual(checked["library_id"], "openssl")
+
+    def test_resolver_projects_exact_successor_openssl_tail(self) -> None:
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        openssl = document["chunks"]["production_chunks"][0]
+        selected = openssl["source_cell_ids"][132:]
+        document["chunks"]["production_chunks"] = [
+            {**openssl, "cell_count": len(selected), "source_cell_ids": selected}
+        ]
+        document["continuation"] = {
+            "schema_version": "fidb-bsim-successor-continuation/v1",
+            "population_sha256": "5" * 64,
+            "selected_cells": len(selected),
+            "source_cell_ids": selected,
+        }
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+
+        resolved = resolve_bsim_plan(self.manifest, self.root)
+
+        self.assertEqual(90, resolved["summary"]["planned_cells"])
+        self.assertEqual(["c10-openssl"], [row["id"] for row in resolved["matrices"]])
+        self.assertEqual(selected, [row["id"] for row in resolved["cells"]])
+        self.assertEqual(
+            "5" * 64,
+            resolved["authority"]["continuation_population_sha256"],
+        )
 
     def test_typed_canary_resolver_projects_one_manifest_bound_sqlite_cell(
         self,

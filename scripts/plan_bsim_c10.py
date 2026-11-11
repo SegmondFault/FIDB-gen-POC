@@ -37,6 +37,7 @@ SELECTED_POPULATION_SCHEMA = "fidb-bsim-c10-selected-population/v1"
 FRESH_SELECTED_POPULATION_SCHEMA = "fidb-bsim-c10-selected-population/v2"
 SEALED_OBJECT_POPULATION_SCHEMA = "fidb-bsim-c10-sealed-object-population/v1"
 FRESH_INPUT_MODE = "fresh-sealed-object-import"
+SUCCESSOR_POPULATION_DOMAIN = b"fidb-bsim-successor-population\x00v1\x00"
 
 C10_LIBRARY_IDS = (
     "openssl",
@@ -158,6 +159,19 @@ def _canonical_digest(domain: bytes, value: object) -> str:
     digest.update(len(rendered).to_bytes(8, "big"))
     digest.update(rendered)
     return digest.hexdigest()
+
+
+def _successor_population_sha256(document: Mapping[str, Any]) -> str:
+    core = dict(document)
+    core.pop("population_sha256", None)
+    payload = json.dumps(
+        core,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(SUCCESSOR_POPULATION_DOMAIN + payload).hexdigest()
 
 
 def _scan_tree_shape(root: Path) -> dict[str, Any]:
@@ -681,7 +695,7 @@ def _typed_canary_descriptor(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v30.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v31.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1314,6 +1328,128 @@ def _materialize_fresh_chunks(
     )
 
 
+def _apply_successor_continuation(
+    project_root: Path,
+    plan: Mapping[str, Any],
+    work_items: list[dict[str, Any]],
+    sources: list[dict[str, Any]],
+    chunks: dict[str, Any],
+) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
+    specification = _require_mapping(plan.get("continuation"), "continuation")
+    if (
+        specification.get("mode") != "unfinished-cells-after-reviewed-cutover"
+        or specification.get("predecessor_campaign")
+        != "c10-bsim-fresh-sealed-generation-v30"
+        or specification.get("predecessor_batch") != "c10-openssl"
+        or specification.get("expected_predecessor_jobs") != 222
+        or specification.get("included_predecessor_states") != ["unfinished"]
+        or specification.get("completed_and_quarantined_role")
+        != "external-predecessor-evidence"
+    ):
+        raise C10PlanError("successor continuation contract is not exact")
+    population_path = _reviewed_path(
+        project_root,
+        specification.get("population_manifest"),
+        "successor population manifest",
+    )
+    _require_regular_file(population_path, "successor population manifest")
+    population_sha256 = sha256_file(population_path)
+    if population_sha256 != specification.get("population_manifest_sha256"):
+        raise C10PlanError("successor population manifest digest differs")
+    document = _load_json(population_path, "successor population manifest")
+    predecessor = _require_mapping(document.get("predecessor"), "predecessor")
+    counts = _require_mapping(document.get("counts"), "predecessor counts")
+    cells = [
+        _require_mapping(row, "predecessor cell")
+        for row in _require_list(document.get("cells"), "predecessor cells")
+    ]
+    expected_count_keys = {"complete", "quarantined", "unfinished"}
+    if set(counts) != expected_count_keys or any(
+        not isinstance(value, int) or isinstance(value, bool) or value < 0
+        for value in counts.values()
+    ):
+        raise C10PlanError("predecessor population counts are not exact")
+    if (
+        document.get("schema_version") != "fidb-bsim-successor-population/v1"
+        or document.get("population_sha256") != specification.get("population_sha256")
+        or _successor_population_sha256(document)
+        != specification.get("population_sha256")
+        or predecessor.get("campaign_id") != specification.get("predecessor_campaign")
+        or predecessor.get("batch_id") != specification.get("predecessor_batch")
+        or len(cells) != specification.get("expected_predecessor_jobs")
+        or sum(counts.values()) != specification.get("expected_predecessor_jobs")
+        or counts.get("unfinished") != specification.get("expected_unfinished_cells")
+    ):
+        raise C10PlanError("successor population differs from the generated plan")
+    if [row.get("position") for row in cells] != list(range(1, len(cells) + 1)):
+        raise C10PlanError("predecessor population positions are not exact")
+
+    openssl_items = [row for row in work_items if row["library_id"] == "openssl"]
+    by_source_id = {row["source_cell_id"]: row for row in openssl_items}
+    predecessor_ids = [str(row.get("source_cell_id")) for row in cells]
+    if len(set(predecessor_ids)) != 222 or set(predecessor_ids) != set(by_source_id):
+        raise C10PlanError("predecessor population differs from the OpenSSL census")
+    unfinished_ids = [
+        str(row["source_cell_id"])
+        for row in cells
+        if row.get("predecessor_state") == "unfinished"
+    ]
+    if not unfinished_ids or len(unfinished_ids) != specification.get(
+        "expected_unfinished_cells"
+    ):
+        raise C10PlanError("successor unfinished population count differs")
+    if any(
+        row.get("predecessor_state") not in {"complete", "quarantined", "unfinished"}
+        for row in cells
+    ):
+        raise C10PlanError("predecessor population contains an unknown state")
+    observed_counts = Counter(str(row["predecessor_state"]) for row in cells)
+    if dict(observed_counts) != dict(counts):
+        raise C10PlanError("predecessor population classifications differ from counts")
+
+    openssl_source = next(row for row in sources if row["id"] == "openssl")
+    production = _fresh_chunk_record(
+        [by_source_id[source_id] for source_id in unfinished_ids],
+        kind="production",
+        library=openssl_source,
+    )
+    continued = {
+        **chunks,
+        "policy": {
+            **_require_mapping(chunks.get("policy"), "chunk policy"),
+            "mode": "successor-continuation",
+            "production_unit": "unfinished-predecessor-openSSL-cells",
+            "production_chunks": 1,
+            "predecessor_campaign": specification["predecessor_campaign"],
+            "completed_and_quarantined_role": specification[
+                "completed_and_quarantined_role"
+            ],
+        },
+        "production_chunks": [production],
+    }
+    explicit_order = [
+        str(row["chunk_id"]) for row in [*continued["canary_chunks"], production]
+    ]
+    identity = {
+        "schema_version": "fidb-bsim-successor-continuation/v1",
+        "mode": specification["mode"],
+        "predecessor_campaign": specification["predecessor_campaign"],
+        "predecessor_batch": specification["predecessor_batch"],
+        "population_manifest": {
+            "path": _relative_path(
+                project_root, population_path, "successor population manifest"
+            ),
+            "sha256": population_sha256,
+        },
+        "population_sha256": document["population_sha256"],
+        "predecessor_counts": dict(counts),
+        "selected_state": "unfinished",
+        "selected_cells": len(unfinished_ids),
+        "source_cell_ids": unfinished_ids,
+    }
+    return continued, explicit_order, identity
+
+
 def build_manifest(
     project_root: Path,
     plan_path: Path,
@@ -1450,10 +1586,17 @@ def build_manifest(
         population_core,
     )
     chunking = _require_mapping(plan.get("chunking"), "chunking")
+    continuation_identity: dict[str, Any] | None = None
     if sealed_inputs is not None:
         canaries, chunks, explicit_order = _materialize_fresh_chunks(
             work_items, sources, chunking
         )
+        if plan.get("continuation") is not None:
+            chunks, explicit_order, continuation_identity = (
+                _apply_successor_continuation(
+                    project_root, plan, work_items, sources, chunks
+                )
+            )
         sealed_population_core = {
             "schema_version": SEALED_OBJECT_POPULATION_SCHEMA,
             "source_population_sha256": source_population["population_sha256"],
@@ -1578,6 +1721,8 @@ def build_manifest(
     }
     if typed_canary is not None:
         manifest["typed_canary"] = typed_canary
+    if continuation_identity is not None:
+        manifest["continuation"] = continuation_identity
     if sealed_object_population is not None:
         manifest["sealed_object_population"] = sealed_object_population
     return manifest
@@ -1628,21 +1773,37 @@ def render_disarmed_queue(
         _require_mapping(row, "production chunk")
         for row in _require_list(chunks.get("production_chunks"), "production chunks")
     ]
-    if (
-        len(production) != len(C10_LIBRARY_IDS)
-        or [row.get("library_id") for row in production] != list(C10_LIBRARY_IDS)
-        or any(
-            row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY for row in production
-        )
-    ):
-        raise C10PlanError(
-            "C10 queue requires ten ordered complete 222-cell library chunks"
-        )
+    continuation = manifest.get("continuation")
+    if continuation is None:
+        if (
+            len(production) != len(C10_LIBRARY_IDS)
+            or [row.get("library_id") for row in production] != list(C10_LIBRARY_IDS)
+            or any(
+                row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY
+                for row in production
+            )
+        ):
+            raise C10PlanError(
+                "C10 queue requires ten ordered complete 222-cell library chunks"
+            )
+    else:
+        continued = _require_mapping(continuation, "manifest continuation")
+        selected_cells = continued.get("selected_cells")
+        source_cell_ids = continued.get("source_cell_ids")
+        if (
+            continued.get("schema_version") != "fidb-bsim-successor-continuation/v1"
+            or len(production) != 1
+            or production[0].get("library_id") != "openssl"
+            or production[0].get("cell_count") != selected_cells
+            or not isinstance(source_cell_ids, list)
+            or production[0].get("source_cell_ids") != source_cell_ids
+        ):
+            raise C10PlanError("C10 continuation production chunk is not exact")
 
     manifest_sha256 = hashlib.sha256(
         render_manifest(manifest).encode("utf-8")
     ).hexdigest()
-    batch_ids = [f"c10-{library_id}" for library_id in C10_LIBRARY_IDS]
+    batch_ids = [f"c10-{row['library_id']}" for row in production]
     lines = [
         "# Generated disarmed authority; admission is always an explicit operator action.",
         'schema_version = "fidb-queue/v1"',
@@ -1675,7 +1836,8 @@ def render_disarmed_queue(
         "conservative_block_minutes = 60",
         "require_estimated_fit_before_cutoff = true",
     ]
-    for library_id in C10_LIBRARY_IDS:
+    for row in production:
+        library_id = str(row["library_id"])
         batch_id = f"c10-{library_id}"
         lines.extend(
             (
@@ -1686,7 +1848,7 @@ def render_disarmed_queue(
                 f"plan = {json.dumps(relative_manifest)}",
                 f"plan_sha256 = {json.dumps(manifest_sha256)}",
                 f"matrices = [{json.dumps(batch_id)}]",
-                f"executions = {EXPECTED_CELLS_PER_LIBRARY}",
+                f"executions = {int(row['cell_count'])}",
             )
         )
     rendered = "\n".join(lines) + "\n"

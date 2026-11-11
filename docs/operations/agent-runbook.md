@@ -2778,6 +2778,17 @@ distinct ledgers and artifact roots.  A later catalogue may reference both
 only through an explicit per-cell provenance manifest; never import or relabel
 the predecessor's completed rows as successor executions.
 
+After the predecessor has no active leases, seal that boundary with
+`scripts/snapshot_bsim_successor_population.py`.  The command is create-only
+and requires the reviewed cutover receipt, the exact predecessor batch size,
+the durable paused state, zero active workers, the latest authority-bound pause
+event and a quarantine record for every failed cell.  It records each source
+cell as predecessor-complete, predecessor-quarantined or unfinished and seals
+the ordered population digest.  A successor continuation must pin that exact
+manifest and digest, retain the complete source census and qualification
+strata, and project only the ordered unfinished cells into its production
+coordinator.  Never hand-copy a live queue count into a successor intent.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.
