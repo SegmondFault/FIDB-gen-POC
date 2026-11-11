@@ -618,6 +618,21 @@ def prepare_bsim_preflight_authority(
         if not isinstance(cell_id, str) or cell_id in resolved_cells:
             raise BSimQueueError("resolved BSim manifest repeats a cell ID")
         resolved_cells[cell_id] = normalized
+    requested_ids = {str(cell.get("id")) for cell in cells}
+    if not requested_ids.issubset(resolved_cells):
+        typed = resolve_bsim_typed_canary_plan(manifest_path, root)
+        typed_cells: dict[str, dict[str, Any]] = {}
+        for row in _list(typed.get("cells"), "resolved typed-canary cells"):
+            normalized = _mapping(row, "resolved typed-canary cell")
+            cell_id = normalized.get("id")
+            if not isinstance(cell_id, str) or cell_id in typed_cells:
+                raise BSimQueueError("resolved typed canary repeats a cell ID")
+            typed_cells[cell_id] = normalized
+        if requested_ids != set(typed_cells):
+            raise BSimQueueError(
+                "BSim preflight cells are outside production and typed authority"
+            )
+        resolved_cells = typed_cells
     manifest_items: dict[str, dict[str, Any]] = {}
     for row in _list(manifest.get("work_items"), "manifest work items"):
         normalized = _mapping(row, "manifest work item")

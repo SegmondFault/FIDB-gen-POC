@@ -278,11 +278,16 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         self.manifest.write_text(json.dumps(document), encoding="utf-8")
 
         typed = resolve_bsim_typed_canary_plan(self.manifest, self.root)
+        authority = prepare_bsim_preflight_authority(tuple(typed["cells"]), self.root)
 
         self.assertEqual(1, typed["summary"]["planned_cells"])
         self.assertEqual("c10-sqlite", typed["cells"][0]["matrix"])
         self.assertEqual(
             document["typed_canary"]["source_cell_id"], typed["cells"][0]["id"]
+        )
+        self.assertEqual(
+            {document["typed_canary"]["source_cell_id"]},
+            set(authority.resolved_cells),
         )
 
     def test_preflight_rejects_current_object_inventory_drift(self) -> None:
