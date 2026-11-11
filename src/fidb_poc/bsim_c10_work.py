@@ -113,6 +113,96 @@ def project_qualification_chunks(
     return projected
 
 
+def project_successor_qualification_chunks(
+    chunks: dict[str, dict[str, Any]],
+    order: list[str] | tuple[str, ...],
+    work_items: Mapping[str, Mapping[str, Any]],
+    continuation: Mapping[str, Any],
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Build a complete scratch-only ledger view for a tail continuation.
+
+    The successor production coordinator owns only the unfinished predecessor
+    cells.  Qualification still exercises one canary for every source stratum,
+    so its legacy ledger receives deterministic placeholders for the remaining
+    non-canary cells.  These derived chunks are never production authority.
+    """
+
+    source_ids = continuation.get("source_cell_ids")
+    selected_cells = continuation.get("selected_cells")
+    production_ids = [
+        source_id
+        for chunk_id in order
+        if chunks[chunk_id]["kind"] == "production"
+        for source_id in chunks[chunk_id]["source_cell_ids"]
+    ]
+    if (
+        continuation.get("schema_version") != "fidb-bsim-successor-continuation/v1"
+        or not isinstance(source_ids, list)
+        or source_ids != production_ids
+        or selected_cells != len(source_ids)
+        or not source_ids
+        or not set(source_ids) < set(work_items)
+    ):
+        raise ValueError("successor qualification continuation is not exact")
+
+    canaries = [
+        chunks[chunk_id] for chunk_id in order if chunks[chunk_id]["kind"] == "canary"
+    ]
+    pairs: list[tuple[str, str]] = []
+    projected: dict[str, dict[str, Any]] = {}
+    projected_order: list[str] = []
+    for chunk in canaries:
+        pair = (chunk["library_id"], chunk["workload_stratum_id"])
+        if len(chunk["source_cell_ids"]) != 1 or pair in pairs:
+            raise ValueError("successor qualification requires one canary per stratum")
+        pairs.append(pair)
+        chunk_id = str(chunk["chunk_id"])
+        projected[chunk_id] = {
+            **chunk,
+            "source_cell_ids": list(chunk["source_cell_ids"]),
+        }
+        projected_order.append(chunk_id)
+
+    for ordinal, (library_id, stratum_id) in enumerate(pairs, start=1):
+        canary_id = projected[projected_order[ordinal - 1]]["source_cell_ids"][0]
+        remaining = [
+            source_id
+            for source_id, work_item in work_items.items()
+            if (
+                work_item["library_id"],
+                work_item["workload_stratum_id"],
+            )
+            == (library_id, stratum_id)
+            and source_id != canary_id
+        ]
+        if not remaining:
+            raise ValueError("successor qualification production projection is empty")
+        chunk_id = f"qualification-production-{ordinal:02d}-{library_id}"
+        if chunk_id in projected:
+            raise ValueError("successor qualification chunk identity collides")
+        projected[chunk_id] = {
+            "chunk_id": chunk_id,
+            "kind": "production",
+            "library_id": library_id,
+            "workload_stratum_id": stratum_id,
+            "cell_count": len(remaining),
+            "source_cell_ids": remaining,
+            "qualification_only": True,
+        }
+        projected_order.append(chunk_id)
+
+    selected = [
+        source_id
+        for chunk_id in projected_order
+        for source_id in projected[chunk_id]["source_cell_ids"]
+    ]
+    if len(selected) != len(set(selected)) or set(selected) != set(work_items):
+        raise ValueError(
+            "successor qualification projection does not partition the population"
+        )
+    return projected, projected_order
+
+
 def utc_now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -525,7 +615,23 @@ def _load_authority(
         or set(order) != set(chunks)
     ):
         raise ValueError("explicit_chunk_order does not exactly cover the chunks")
-    chunks = project_qualification_chunks(chunks, order, work_items)
+    manifest_chunk_counts = {
+        "canary_chunks": sum(chunk["kind"] == "canary" for chunk in chunks.values()),
+        "production_chunks": sum(
+            chunk["kind"] == "production" for chunk in chunks.values()
+        ),
+        "chunks": len(chunks),
+    }
+    continuation = manifest.get("continuation")
+    if continuation is None:
+        chunks = project_qualification_chunks(chunks, order, work_items)
+    else:
+        chunks, order = project_successor_qualification_chunks(
+            chunks,
+            order,
+            work_items,
+            _mapping(continuation, "manifest continuation"),
+        )
     seen_production = False
     selected_cells: list[str] = []
     for sequence_ordinal, chunk_id in enumerate(order, start=1):
@@ -574,7 +680,15 @@ def _load_authority(
             ),
         ),
     }
-    if any(declared_counts.get(key) != value for key, value in expected_counts.items()):
+    expected_manifest_counts = {
+        "libraries": len(libraries),
+        "work_items": len(work_items),
+        **manifest_chunk_counts,
+    }
+    if any(
+        declared_counts.get(key) != value
+        for key, value in expected_manifest_counts.items()
+    ):
         raise ValueError("manifest declared counts do not match its contents")
 
     return {

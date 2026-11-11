@@ -25,6 +25,7 @@ from fidb_poc.bsim_c10_work import (
     ledger_status,
     mark_blocked,
     project_qualification_chunks,
+    project_successor_qualification_chunks,
     record_qualification,
     sha256_file,
     status_sha256,
@@ -95,6 +96,77 @@ class C10WorkLedgerTests(unittest.TestCase):
         self.assertEqual(["cell-b2"], projected["production-beta"]["source_cell_ids"])
         self.assertEqual(
             ["cell-a1", "cell-a2"], chunks["production-alpha"]["source_cell_ids"]
+        )
+
+    def test_successor_tail_gets_complete_qualification_only_projection(self) -> None:
+        work_items = {
+            source_id: {
+                "library_id": library_id,
+                "workload_stratum_id": f"c10-{library_id}",
+            }
+            for source_id, library_id in (
+                ("cell-a1", "alpha"),
+                ("cell-a2", "alpha"),
+                ("cell-b1", "beta"),
+                ("cell-b2", "beta"),
+            )
+        }
+        chunks = {
+            "canary-alpha": {
+                "chunk_id": "canary-alpha",
+                "kind": "canary",
+                "library_id": "alpha",
+                "workload_stratum_id": "c10-alpha",
+                "cell_count": 1,
+                "source_cell_ids": ["cell-a1"],
+            },
+            "canary-beta": {
+                "chunk_id": "canary-beta",
+                "kind": "canary",
+                "library_id": "beta",
+                "workload_stratum_id": "c10-beta",
+                "cell_count": 1,
+                "source_cell_ids": ["cell-b1"],
+            },
+            "production-alpha-tail": {
+                "chunk_id": "production-alpha-tail",
+                "kind": "production",
+                "library_id": "alpha",
+                "workload_stratum_id": "c10-alpha",
+                "cell_count": 1,
+                "source_cell_ids": ["cell-a2"],
+            },
+        }
+        order = ["canary-alpha", "canary-beta", "production-alpha-tail"]
+        continuation = {
+            "schema_version": "fidb-bsim-successor-continuation/v1",
+            "selected_cells": 1,
+            "source_cell_ids": ["cell-a2"],
+        }
+
+        projected, projected_order = project_successor_qualification_chunks(
+            chunks, order, work_items, continuation
+        )
+
+        self.assertEqual(
+            [
+                "canary-alpha",
+                "canary-beta",
+                "qualification-production-01-alpha",
+                "qualification-production-02-beta",
+            ],
+            projected_order,
+        )
+        self.assertEqual(
+            ["cell-a2"],
+            projected["qualification-production-01-alpha"]["source_cell_ids"],
+        )
+        self.assertEqual(
+            ["cell-b2"],
+            projected["qualification-production-02-beta"]["source_cell_ids"],
+        )
+        self.assertTrue(
+            projected["qualification-production-02-beta"]["qualification_only"]
         )
 
     def _fixture(

@@ -688,13 +688,26 @@ def load_authority(
     ):
         raise SupervisorError("manifest does not contain 222 cells per C10 library")
     try:
-        chunks = work.project_qualification_chunks(
-            chunks, list(explicit_order), work_by_id
-        )
+        continuation = manifest.get("continuation")
+        if continuation is None:
+            qualification_chunks = work.project_qualification_chunks(
+                chunks, list(explicit_order), work_by_id
+            )
+        else:
+            qualification_chunks, _qualification_order = (
+                work.project_successor_qualification_chunks(
+                    chunks,
+                    list(explicit_order),
+                    work_by_id,
+                    _mapping(continuation, "manifest continuation"),
+                )
+            )
     except ValueError as error:
         raise SupervisorError(str(error)) from error
     partition = [
-        source_id for chunk in chunks.values() for source_id in chunk["source_cell_ids"]
+        source_id
+        for chunk in qualification_chunks.values()
+        for source_id in chunk["source_cell_ids"]
     ]
     if len(partition) != len(set(partition)) or set(partition) != set(work_by_id):
         raise SupervisorError("fixed chunks do not partition the exact C10 population")
@@ -705,7 +718,7 @@ def load_authority(
         or counts.get("work_items") != EXPECTED_CELLS
         or counts.get("canary_chunks") != len(canary_ids)
         or counts.get("production_chunks") != len(production_ids)
-        or counts.get("chunks") != len(chunks)
+        or counts.get("chunks") != len(canary_ids) + len(production_ids)
     ):
         raise SupervisorError("manifest count aliases differ from its fixed contents")
 
