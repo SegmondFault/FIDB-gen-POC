@@ -2741,6 +2741,31 @@ approximately four hours represented by the retained v29 prefix. Reusable
 runtime, recovery or throughput changes must be committed with regression tests
 before the v30 source and runtime seals are materialized.
 
+The canonical production failure policy distinguishes cell-local evidence from
+campaign authority.  Typed canaries remain fail-closed.  Production workers
+publish a partial reconciliation only when the capture's reviewed completeness
+policy explicitly records `admitted-partial`; the raw `partial` label alone is
+never sufficient.  A deterministic cell-local failure is retained and placed
+in the named `<batch-id>-failures` recovery cohort while healthy cells continue.
+A failed capture process may retry up to the reviewed queue cap and joins that
+cohort only when the cap is exhausted.  Authority, runtime identity, digest,
+collision-index, publication-verification, host I/O and unknown failures still
+pause the admission atomically.  A production library may drain with failures
+only when every failed active job has one active quarantine record and the
+exact complete-plus-quarantined count equals the admitted cell count; an
+unquarantined failure cannot close the admission.
+
+An already sealed runtime does not silently acquire a newer implementation of
+this policy.  To bring a legacy armed pause into the canonical model without
+discarding completed work, use a committed recovery implementation and a
+canonical, content-addressed authority with
+`scripts/recover_bsim_failure_batch.py`.  That transition requires the exact
+queue, arm, admission and plan identities; exact state counts; zero live
+leases; the exact set of all unquarantined failed jobs; their immutable cell,
+position, attempt, class and error-digest evidence; and the atomic pause event.
+It preserves every attempt, adds the exact failed set to the recovery cohort and
+resumes in one transaction.  Any drift rolls back the whole transition.
+
 The remainder of this section documents the historical C53 retained-project
 capture and bespoke ledger so old evidence remains reproducible.  It is not a
 production instruction for the C10 successor.

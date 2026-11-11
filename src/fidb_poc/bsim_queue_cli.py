@@ -335,6 +335,10 @@ class BSimCaptureProcessError(BSimQueueCliError):
     """The isolated capture process failed or exceeded its outer timeout."""
 
 
+class BSimCellFailure(BSimQueueCliError):
+    """One content cell failed without invalidating the campaign authority."""
+
+
 @dataclass(frozen=True)
 class WorkerAllocation:
     receipt_path: Path
@@ -3583,6 +3587,24 @@ def _bind_worker_runtime_evidence(
     )
 
 
+def _admitted_reconciliation(capture: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the reviewed reconciliation admission for a publishable capture."""
+
+    reconciliation = _mapping(capture.get("reconciliation"), "capture reconciliation")
+    admission = _mapping(
+        reconciliation.get("admission"), "capture reconciliation admission"
+    )
+    observed = (reconciliation.get("status"), admission.get("status"))
+    if observed not in {
+        ("pass", "admitted-complete"),
+        ("partial", "admitted-partial"),
+    }:
+        raise BSimCellFailure(
+            "capture reconciliation is not admitted by the reviewed completeness policy"
+        )
+    return dict(admission)
+
+
 def _publish_cell(
     *,
     root: Path,
@@ -3705,8 +3727,7 @@ def _publish_cell(
         raise BSimQueueCliError("capture lacks a passing mandatory H2 round trip")
     if normalized.get("vector_hash_collision_count") != 0:
         raise BSimQueueCliError("capture reports a 64-bit/full-vector collision")
-    if reconciliation.get("status") != "pass":
-        raise BSimQueueCliError("capture reconciliation is not a pass")
+    reconciliation_admission = _admitted_reconciliation(capture)
     work_retention = _capture_work_retention(capture, capture_output)
 
     source_cell = _mapping(capture.get("source_cell"), "capture source cell")
@@ -3733,6 +3754,7 @@ def _publish_cell(
         "semantic_sha256": normalized.get("semantic_sha256"),
         "program_count": normalized.get("program_count"),
         "signature_count": normalized.get("signature_count"),
+        "reconciliation_admission": reconciliation_admission,
         "vector_index_sha256": sha256_file(staged_files["vector_index"]),
         "sealed_object_inventory_sha256": _mapping(
             capture.get("sealed_objects"), "capture sealed objects"
@@ -4080,9 +4102,11 @@ def _durably_stop_failed_claim(
     durable_message: str,
     retryable: bool,
     failure_class: str,
-    pause_reason: str,
+    pause_reason: str | None,
+    pathological: bool = False,
+    quarantine_on_terminal: bool = False,
 ) -> None:
-    """Fence and pause the failed lease before best-effort file evidence."""
+    """Fence the failed lease before best-effort file evidence."""
 
     try:
         coordinator.fail(
@@ -4092,6 +4116,8 @@ def _durably_stop_failed_claim(
             durable_message,
             retryable=retryable,
             failure_class=failure_class,
+            pathological=pathological,
+            quarantine_on_terminal=quarantine_on_terminal,
             pause_reason=pause_reason,
         )
     except LeaseConflictError:
@@ -4108,6 +4134,7 @@ def _execute_claim(
     allocation: WorkerAllocation,
     preflight_authority: BSimPreflightAuthority,
     lease: dict[str, Any],
+    quarantine_local_failures: bool = False,
 ) -> bool:
     token = str(lease["lease_token"])
     generation = int(lease["lease_generation"])
@@ -4179,9 +4206,10 @@ def _execute_claim(
         if (
             capture.get("schema_version") != CAPTURE_RESULT_SCHEMA
             or capture.get("capture_method") != CAPTURE_METHOD
-            or capture.get("status") != "pass"
         ):
-            raise BSimQueueCliError("fresh capture result is not a supported pass")
+            raise BSimQueueCliError("fresh capture result has an unsupported contract")
+        if capture.get("status") != "pass":
+            raise BSimCellFailure("fresh capture result is not a supported pass")
 
         with _stage(
             coordinator, heartbeat, lease, "independent-bsim-verification"
@@ -4193,11 +4221,12 @@ def _execute_claim(
                 plan=allocation.plan,
                 scratch_root=attempt_root / "verification-tmp",
             )
-            if (
-                verification.get("schema_version") != INDEPENDENT_VERIFICATION_SCHEMA
-                or verification.get("status") != "pass"
-            ):
-                raise BSimQueueCliError("independent capture verification did not pass")
+            if verification.get("schema_version") != INDEPENDENT_VERIFICATION_SCHEMA:
+                raise BSimQueueCliError(
+                    "independent capture verification has an unsupported contract"
+                )
+            if verification.get("status") != "pass":
+                raise BSimCellFailure("independent capture verification did not pass")
             details.update(
                 {
                     "semantic_sha256": verification["semantic_sha256"],
@@ -4299,6 +4328,9 @@ def _execute_claim(
         raise
     except Exception as error:
         retryable = isinstance(error, (BSimCaptureProcessError, OSError))
+        local_failure = quarantine_local_failures and isinstance(
+            error, (BSimCaptureProcessError, BSimCellFailure)
+        )
         _durably_stop_failed_claim(
             coordinator=coordinator,
             lease=lease,
@@ -4306,14 +4338,24 @@ def _execute_claim(
             error=error,
             durable_message=f"{type(error).__name__}: {error}",
             retryable=retryable,
-            failure_class=f"bsim:{type(error).__name__}",
-            pause_reason=(
-                f"BSim dispatch stopped on first failure: {job_id}: "
-                f"{type(error).__name__}"
+            failure_class=(
+                f"bsim-cell:{type(error).__name__}"
+                if local_failure
+                else f"bsim-systemic:{type(error).__name__}"
             ),
+            pause_reason=(
+                None
+                if local_failure
+                else (
+                    f"BSim dispatch stopped on systemic failure: {job_id}: "
+                    f"{type(error).__name__}"
+                )
+            ),
+            pathological=local_failure and not retryable,
+            quarantine_on_terminal=local_failure and retryable,
         )
         print(f"error: {job_id}: {error}", file=sys.stderr, flush=True)
-        return False
+        return local_failure
     finally:
         heartbeat.stop()
         # Do not delete failed capture or publication staging: both are evidence.
@@ -4417,7 +4459,7 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                 if lease is None:
                     if coordinator.finish_active_block_if_drained(
                         actor=arguments.worker_id,
-                        expected_complete=int(allocation.chunk["cell_count"]),
+                        expected_terminal=int(allocation.chunk["cell_count"]),
                     ):
                         _print_json(
                             {
@@ -4457,12 +4499,13 @@ def _run_worker(arguments: argparse.Namespace) -> int:
                     allocation=allocation,
                     preflight_authority=preflight_authority,
                     lease=lease,
+                    quarantine_local_failures=True,
                 )
                 if not succeeded:
                     return 1
                 drained = coordinator.finish_active_block_if_drained(
                     actor=arguments.worker_id,
-                    expected_complete=int(allocation.chunk["cell_count"]),
+                    expected_terminal=int(allocation.chunk["cell_count"]),
                 )
                 if drained:
                     _print_json(

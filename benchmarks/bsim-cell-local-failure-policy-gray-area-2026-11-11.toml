@@ -1,0 +1,27 @@
+schema_version = "fidb-performance-evidence/v1"
+id = "bsim-cell-local-failure-policy-gray-area-2026-11-11"
+host = "gray-area"
+subject = "canonical-bsim-production-failure-policy"
+baseline_commit = "c9878086150f463a527b4fda14ec528b31059f33"
+candidate = "containing-commit"
+decision = "Adopt cell-local quarantine as the canonical production policy. The unchanged coordinator success path remains wall-time neutral within measurement noise, while deterministic local failures no longer stop healthy cells."
+caveat = "This bounded benchmark measures the complete coordinator regression module under identical tests and Python 3.14.9, alternating baseline and candidate sources. It does not estimate Ghidra cell runtime, which is unchanged by this policy."
+
+[measurement]
+command = "python -B -m unittest -q tests.test_coordinator"
+python = "3.14.9"
+runs_per_variant = 7
+raw_result_sha256 = "c36324c4ec46a7460ef54c951232fccede71691e4c38a27262c17c16ad4fd6c5"
+baseline_median_seconds = 3.192262
+candidate_median_seconds = 3.094945
+candidate_wall_time_change_percent = -3.049
+correctness = "all common baseline coordinator tests passed for both variants"
+
+baseline_runs_seconds = [3.186142, 3.213924, 3.187140, 3.192262, 3.192956, 3.215744, 3.117393]
+candidate_runs_seconds = [3.117072, 3.091420, 3.163381, 3.151201, 3.094945, 3.058160, 3.084137]
+
+[policy]
+typed_canary = "fail-closed"
+production_cell_local_failure = "quarantine-and-continue"
+production_systemic_failure = "pause"
+terminal_drain = "exact-complete-plus-active-quarantine"

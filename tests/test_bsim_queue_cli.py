@@ -17,9 +17,11 @@ from unittest.mock import patch
 from fidb_poc import bsim_queue_cli, cli
 from fidb_poc.bsim_queue import BSimQueueError
 from fidb_poc.bsim_queue_cli import (
+    BSimCellFailure,
     BSimQueueCliError,
     WorkerAllocation,
     _arm,
+    _admitted_reconciliation,
     _bsim_disarm_for_recovery,
     _bsim_doctor,
     _capture_command,
@@ -120,6 +122,45 @@ class BSimQueueCliTests(unittest.TestCase):
             },
             admission_id="a" * 64,
         )
+
+    def test_reviewed_partial_reconciliation_is_publishable(self) -> None:
+        admission = {
+            "status": "admitted-partial",
+            "function_errors": 1,
+            "explicit_function_omissions": 1,
+            "omission_rate_ppm": 46,
+            "max_explicit_function_omissions_per_asset": 1,
+            "max_explicit_function_omission_rate_ppm": 100,
+        }
+        capture = {
+            "reconciliation": {
+                "status": "partial",
+                "admission": admission,
+            }
+        }
+        self.assertEqual(admission, _admitted_reconciliation(capture))
+
+    def test_reconciliation_admission_must_match_raw_status(self) -> None:
+        for reconciliation_status, admission_status in (
+            ("partial", "admitted-complete"),
+            ("pass", "admitted-partial"),
+            ("failed", "admitted-partial"),
+        ):
+            with self.subTest(
+                reconciliation_status=reconciliation_status,
+                admission_status=admission_status,
+            ):
+                with self.assertRaisesRegex(
+                    BSimCellFailure, "reviewed completeness policy"
+                ):
+                    _admitted_reconciliation(
+                        {
+                            "reconciliation": {
+                                "status": reconciliation_status,
+                                "admission": {"status": admission_status},
+                            }
+                        }
+                    )
 
     def test_per_claim_rehash_rejects_post_allocation_runtime_drift(self) -> None:
         source = self.root / "src/fidb_poc/bsim_runtime.py"
@@ -2932,7 +2973,14 @@ class BSimQueueCliTests(unittest.TestCase):
                 self.admission_id = expected_admission_id
                 return {"job_id": "job-" + "1" * 64}
 
-            def finish_active_block_if_drained(self, *, actor, expected_complete=None):
+            def finish_active_block_if_drained(
+                self,
+                *,
+                actor,
+                expected_complete=None,
+                expected_terminal=None,
+            ):
+                self.expected_terminal = expected_terminal
                 return False
 
         fake = FakeCoordinator()
@@ -2986,7 +3034,9 @@ class BSimQueueCliTests(unittest.TestCase):
                 "fidb_poc.bsim_queue_cli._worker_slot_lock",
                 return_value=nullcontext(),
             ),
-            patch("fidb_poc.bsim_queue_cli._execute_claim", return_value=True),
+            patch(
+                "fidb_poc.bsim_queue_cli._execute_claim", return_value=True
+            ) as execute,
         ):
             self.assertEqual(_run_worker(arguments), 0)
         self.assertEqual(fake.claims, 1)
@@ -2994,6 +3044,8 @@ class BSimQueueCliTests(unittest.TestCase):
         self.assertEqual(fake.workload, "bsim")
         self.assertEqual(fake.batch_id, "c10-openssl")
         self.assertEqual(fake.admission_id, "a" * 64)
+        self.assertEqual(fake.expected_terminal, 1)
+        self.assertTrue(execute.call_args.kwargs["quarantine_local_failures"])
 
     def test_worker_exits_cleanly_when_peer_closes_drained_admission(self) -> None:
         active = {

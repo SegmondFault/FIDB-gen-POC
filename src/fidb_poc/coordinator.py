@@ -2614,14 +2614,23 @@ class Coordinator:
         self,
         *,
         expected_complete: int | None = None,
+        expected_terminal: int | None = None,
         now: float | datetime | None = None,
         actor: str = "coordinator",
     ) -> bool:
-        """Close a drained admission, optionally requiring exact success only."""
+        """Close a drained admission after exact success or quarantined terminality."""
 
         if expected_complete is not None:
             expected_complete = _positive_integer(
                 expected_complete, "expected complete jobs"
+            )
+        if expected_terminal is not None:
+            expected_terminal = _positive_integer(
+                expected_terminal, "expected terminal jobs"
+            )
+        if expected_complete is not None and expected_terminal is not None:
+            raise ValueError(
+                "expected_complete and expected_terminal are mutually exclusive"
             )
 
         timestamp = self._now(now)
@@ -2641,7 +2650,7 @@ class Coordinator:
             ).fetchone()
             if int(remaining["count"]):
                 return False
-            if expected_complete is not None:
+            if expected_complete is not None or expected_terminal is not None:
                 rows = self._connection.execute(
                     """
                     SELECT jobs.state, COUNT(*) AS count FROM jobs
@@ -2654,11 +2663,40 @@ class Coordinator:
                 ).fetchall()
                 counts = {state: 0 for state in _JOB_STATES}
                 counts.update({str(row["state"]): int(row["count"]) for row in rows})
-                if counts["complete"] != expected_complete or any(
-                    counts[state]
-                    for state in ("failed", "blocked", "queued", "leased", "running")
-                ):
-                    return False
+                if expected_complete is not None:
+                    if counts["complete"] != expected_complete or any(
+                        counts[state]
+                        for state in (
+                            "failed",
+                            "blocked",
+                            "queued",
+                            "leased",
+                            "running",
+                        )
+                    ):
+                        return False
+                else:
+                    quarantined = self._connection.execute(
+                        """
+                        SELECT COUNT(*) AS count
+                        FROM pathological_cell_quarantines AS quarantine
+                        JOIN jobs ON jobs.job_id = quarantine.job_id
+                        WHERE quarantine.batch_id = ?
+                          AND quarantine.state = 'active'
+                          AND jobs.active = 1 AND jobs.state = 'failed'
+                        """,
+                        (batch_id,),
+                    ).fetchone()
+                    quarantined_count = int(quarantined["count"])
+                    if (
+                        counts["complete"] + quarantined_count != expected_terminal
+                        or counts["failed"] != quarantined_count
+                        or any(
+                            counts[state]
+                            for state in ("blocked", "queued", "leased", "running")
+                        )
+                    ):
+                        return False
             admission_id = str(state["active_admission_id"])
             batch = self._connection.execute(
                 "SELECT plan_digest FROM batches WHERE batch_id = ?", (batch_id,)
@@ -2727,7 +2765,18 @@ class Coordinator:
                 actor=actor,
                 batch_id=str(batch_id),
                 plan_digest=str(batch["plan_digest"]) if batch is not None else None,
-                payload={"admission_id": admission_id},
+                payload={
+                    "admission_id": admission_id,
+                    "terminal_policy": (
+                        "success-only"
+                        if expected_complete is not None
+                        else (
+                            "success-or-active-quarantine"
+                            if expected_terminal is not None
+                            else "drained"
+                        )
+                    ),
+                },
             )
             if next_batch_id is not None:
                 promoted = self._connection.execute(
@@ -3745,6 +3794,7 @@ class Coordinator:
         retryable: bool = True,
         failure_class: str | None = None,
         pathological: bool = False,
+        quarantine_on_terminal: bool = False,
         pause_reason: str | None = None,
         now: float | datetime | None = None,
     ) -> dict[str, object]:
@@ -3755,6 +3805,8 @@ class Coordinator:
             raise ValueError("retryable must be a boolean")
         if not isinstance(pathological, bool):
             raise ValueError("pathological must be a boolean")
+        if not isinstance(quarantine_on_terminal, bool):
+            raise ValueError("quarantine_on_terminal must be a boolean")
         classified = (
             _text(failure_class, "failure class") if failure_class is not None else None
         )
@@ -3775,6 +3827,9 @@ class Coordinator:
                 and int(row["attempt_count"]) < int(state["max_attempts"])
             )
             next_state = "queued" if should_retry else "failed"
+            quarantine_terminal = pathological or (
+                quarantine_on_terminal and next_state == "failed"
+            )
             retry_delay = (
                 self._retry_delay(state, int(row["attempt_count"]))
                 if should_retry
@@ -3836,6 +3891,8 @@ class Coordinator:
                         retryable and not pathological and not should_retry
                     ),
                     "pathological": pathological,
+                    "quarantine_on_terminal": quarantine_on_terminal,
+                    "terminal_quarantined": quarantine_terminal,
                     "retry_delay_seconds": retry_delay,
                     "eligible_at": eligible_at if should_retry else None,
                 },
@@ -3856,7 +3913,7 @@ class Coordinator:
                         "atomic_with_job_failure": True,
                     },
                 )
-            if pathological:
+            if quarantine_terminal:
                 pathology_class = classified or "pathological:analysis-timeout"
                 self._connection.execute(
                     """
@@ -3886,6 +3943,7 @@ class Coordinator:
                         "failure_class": pathology_class,
                         "attempt_count": int(row["attempt_count"]),
                         "attempt_evidence_preserved": True,
+                        "recovery_batch_id": f"{row['batch_id']}-failures",
                     },
                 )
             if (
@@ -4322,6 +4380,312 @@ class Coordinator:
             "batch_id": selected_batch,
             "job_id": selected_job,
             "quarantined": 1,
+            "resumed": True,
+            "reason": reason_text,
+            "attempt_evidence_preserved": True,
+            "recovery_authority_sha256": authority_sha256,
+        }
+
+    def recover_armed_failure_batch(
+        self,
+        batch_id: str,
+        failures: Iterable[Mapping[str, object]],
+        reason: str,
+        *,
+        expected_sync_generation: int,
+        expected_config_sha256: str,
+        expected_arm_authority_id: str,
+        expected_admission_id: str,
+        expected_plan_digest: str,
+        expected_counts: Mapping[str, int],
+        expected_active_quarantines: int,
+        recovery_authority_sha256: str,
+        actor: str = "reviewed-failure-batch-recovery",
+        now: float | datetime | None = None,
+    ) -> dict[str, object]:
+        """Quarantine one exact failed cohort and resume an armed admission.
+
+        Every currently unquarantined failure in the active batch must appear
+        in ``failures`` with its immutable job identity and failure evidence.
+        The transition preserves attempts, creates a named recovery cohort and
+        resumes only after proving there are no live leases or hidden failures.
+        """
+
+        selected_batch = _identifier(batch_id, "failure recovery batch id")
+        reason_text = _text(reason, "failure recovery reason")
+        sync_generation = _positive_integer(
+            expected_sync_generation, "expected sync generation"
+        )
+        config_sha256 = _sha256(expected_config_sha256, "expected config_sha256")
+        arm_authority_id = _sha256(
+            expected_arm_authority_id, "expected arm authority id"
+        )
+        admission_id = _sha256(expected_admission_id, "expected admission id")
+        plan_digest = _sha256(expected_plan_digest, "expected plan digest")
+        authority_sha256 = _sha256(
+            recovery_authority_sha256, "recovery authority sha256"
+        )
+        quarantine_count = _nonnegative_integer(
+            expected_active_quarantines, "expected active quarantines"
+        )
+        if not isinstance(expected_counts, Mapping):
+            raise ValueError("expected counts must be a mapping")
+        if set(expected_counts) != _JOB_STATES:
+            raise ValueError("expected counts must name every coordinator job state")
+        counts = {
+            state: _nonnegative_integer(
+                expected_counts[state], f"expected {state} count"
+            )
+            for state in sorted(_JOB_STATES)
+        }
+        selected: list[dict[str, object]] = []
+        for ordinal, failure in enumerate(failures, start=1):
+            if not isinstance(failure, Mapping):
+                raise ValueError(f"failure {ordinal} must be a mapping")
+            required = {
+                "job_id",
+                "base_cell_id",
+                "position",
+                "attempt_count",
+                "failure_class",
+                "error_sha256",
+            }
+            if set(failure) != required:
+                raise ValueError(f"failure {ordinal} keys differ from the schema")
+            selected.append(
+                {
+                    "job_id": _identifier(
+                        failure["job_id"], f"failure {ordinal} job id"
+                    ),
+                    "base_cell_id": _text(
+                        failure["base_cell_id"],
+                        f"failure {ordinal} base cell id",
+                    ),
+                    "position": _positive_integer(
+                        failure["position"], f"failure {ordinal} position"
+                    ),
+                    "attempt_count": _positive_integer(
+                        failure["attempt_count"],
+                        f"failure {ordinal} attempt count",
+                    ),
+                    "failure_class": _text(
+                        failure["failure_class"],
+                        f"failure {ordinal} failure class",
+                    ),
+                    "error_sha256": _sha256(
+                        failure["error_sha256"],
+                        f"failure {ordinal} error sha256",
+                    ),
+                }
+            )
+        selected.sort(key=lambda row: (int(row["position"]), str(row["job_id"])))
+        selected_ids = [str(row["job_id"]) for row in selected]
+        if not selected or len(set(selected_ids)) != len(selected_ids):
+            raise ValueError("failure recovery jobs must be non-empty and unique")
+        recovery_batch_id = f"{selected_batch}-failures"
+        timestamp = self._now(now)
+
+        with self._transaction():
+            state = self._state_locked()
+            if not bool(state["armed"]) or not bool(state["paused"]):
+                raise CoordinatorError(
+                    "failure batch recovery requires an armed, paused queue"
+                )
+            observed_state_identity = (
+                int(state["sync_generation"]),
+                state["config_sha256"],
+                state["arm_authority_id"],
+                state["active_batch_id"],
+                state["active_admission_id"],
+            )
+            expected_state_identity = (
+                sync_generation,
+                config_sha256,
+                arm_authority_id,
+                selected_batch,
+                admission_id,
+            )
+            if observed_state_identity != expected_state_identity:
+                raise CoordinatorError("failure recovery authority identity drifted")
+
+            observed_rows = self._connection.execute(
+                """
+                SELECT jobs.state, COUNT(*) AS count
+                FROM jobs JOIN batches ON batches.batch_id = jobs.batch_id
+                WHERE jobs.batch_id = ? AND jobs.active = 1 AND batches.active = 1
+                GROUP BY jobs.state
+                """,
+                (selected_batch,),
+            ).fetchall()
+            observed_counts = {state: 0 for state in sorted(_JOB_STATES)}
+            observed_counts.update(
+                {str(row["state"]): int(row["count"]) for row in observed_rows}
+            )
+            if observed_counts != counts:
+                raise CoordinatorError("failure recovery batch counts drifted")
+            if counts["leased"] or counts["running"]:
+                raise CoordinatorError("failure recovery requires no live leases")
+
+            observed_quarantines = self._connection.execute(
+                "SELECT COUNT(*) AS count FROM pathological_cell_quarantines "
+                "WHERE state = 'active'"
+            ).fetchone()
+            if int(observed_quarantines["count"]) != quarantine_count:
+                raise CoordinatorError(
+                    "failure recovery active quarantine count drifted"
+                )
+            unquarantined = self._connection.execute(
+                """
+                SELECT jobs.job_id FROM jobs
+                JOIN batches ON batches.batch_id = jobs.batch_id
+                LEFT JOIN pathological_cell_quarantines AS quarantine
+                  ON quarantine.job_id = jobs.job_id AND quarantine.state = 'active'
+                WHERE jobs.batch_id = ? AND jobs.active = 1
+                  AND batches.active = 1 AND jobs.state = 'failed'
+                  AND quarantine.quarantine_id IS NULL
+                ORDER BY jobs.position, jobs.job_id
+                """,
+                (selected_batch,),
+            ).fetchall()
+            if [str(row["job_id"]) for row in unquarantined] != selected_ids:
+                raise CoordinatorError(
+                    "failure recovery selection differs from unquarantined failures"
+                )
+
+            for expected in selected:
+                row = self._connection.execute(
+                    "SELECT * FROM jobs WHERE job_id = ? AND active = 1",
+                    (expected["job_id"],),
+                ).fetchone()
+                if row is None:
+                    raise CoordinatorError("failure recovery job is unavailable")
+                observed_job_identity = (
+                    str(row["batch_id"]),
+                    str(row["plan_digest"]),
+                    str(row["base_cell_id"]),
+                    int(row["position"]),
+                    str(row["state"]),
+                    int(row["attempt_count"]),
+                    row["failure_class"],
+                )
+                expected_job_identity = (
+                    selected_batch,
+                    plan_digest,
+                    expected["base_cell_id"],
+                    expected["position"],
+                    "failed",
+                    expected["attempt_count"],
+                    expected["failure_class"],
+                )
+                if observed_job_identity != expected_job_identity:
+                    raise CoordinatorError("failure recovery job identity drifted")
+                previous_error = str(row["error"] or "")
+                if (
+                    hashlib.sha256(previous_error.encode("utf-8")).hexdigest()
+                    != expected["error_sha256"]
+                ):
+                    raise CoordinatorError("failure recovery evidence drifted")
+                transition = self._connection.execute(
+                    "SELECT * FROM events WHERE job_id = ? "
+                    "AND event_type = 'job.failed' ORDER BY event_id DESC LIMIT 1",
+                    (expected["job_id"],),
+                ).fetchone()
+                if transition is None:
+                    raise CoordinatorError("failure recovery event is missing")
+                payload = json.loads(str(transition["payload_json"]))
+                if (
+                    transition["batch_id"] != selected_batch
+                    or transition["plan_digest"] != plan_digest
+                    or payload.get("attempt_count") != expected["attempt_count"]
+                    or payload.get("failure_class") != expected["failure_class"]
+                    or payload.get("reason") != previous_error
+                ):
+                    raise CoordinatorError("failure recovery event drifted")
+
+            pause_event = self._connection.execute(
+                "SELECT * FROM events WHERE event_type IN "
+                "('queue.paused', 'queue.resumed') ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+            if pause_event is None:
+                raise CoordinatorError("failure recovery pause evidence is missing")
+            pause_payload = json.loads(str(pause_event["payload_json"]))
+            if (
+                pause_event["event_type"] != "queue.paused"
+                or pause_event["batch_id"] != selected_batch
+                or pause_event["job_id"] not in selected_ids
+                or pause_event["plan_digest"] != plan_digest
+                or pause_payload.get("atomic_with_job_failure") is not True
+            ):
+                raise CoordinatorError("failure recovery pause evidence drifted")
+
+            for expected in selected:
+                self._connection.execute(
+                    """
+                    INSERT INTO pathological_cell_quarantines (
+                        job_id, batch_id, state, reason, failure_class,
+                        attempt_count, created_at
+                    ) VALUES (?, ?, 'active', ?, ?, ?, ?)
+                    """,
+                    (
+                        expected["job_id"],
+                        selected_batch,
+                        reason_text,
+                        expected["failure_class"],
+                        expected["attempt_count"],
+                        self._timestamp(timestamp),
+                    ),
+                )
+                self._event_locked(
+                    "job.pathological-quarantined",
+                    now=timestamp,
+                    actor=actor,
+                    batch_id=selected_batch,
+                    job_id=str(expected["job_id"]),
+                    plan_digest=plan_digest,
+                    payload={
+                        "reason": reason_text,
+                        "failure_class": expected["failure_class"],
+                        "attempt_count": expected["attempt_count"],
+                        "attempt_evidence_preserved": True,
+                        "recovery_batch_id": recovery_batch_id,
+                        "recovery_authority_sha256": authority_sha256,
+                    },
+                )
+            self._event_locked(
+                "batch.pathological-jobs-quarantined",
+                now=timestamp,
+                actor=actor,
+                batch_id=selected_batch,
+                plan_digest=plan_digest,
+                payload={
+                    "quarantined": len(selected),
+                    "reason": reason_text,
+                    "attempt_evidence_preserved": True,
+                    "recovery_batch_id": recovery_batch_id,
+                    "recovery_authority_sha256": authority_sha256,
+                },
+            )
+            self._connection.execute(
+                "UPDATE coordinator_state SET paused = 0 WHERE singleton = 1"
+            )
+            self._event_locked(
+                "queue.resumed",
+                now=timestamp,
+                actor=actor,
+                batch_id=selected_batch,
+                plan_digest=plan_digest,
+                payload={
+                    "atomic_with_failure_batch_quarantine": True,
+                    "recovery_batch_id": recovery_batch_id,
+                    "recovery_authority_sha256": authority_sha256,
+                },
+            )
+
+        return {
+            "batch_id": selected_batch,
+            "recovery_batch_id": recovery_batch_id,
+            "job_ids": selected_ids,
+            "quarantined": len(selected),
             "resumed": True,
             "reason": reason_text,
             "attempt_evidence_preserved": True,

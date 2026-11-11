@@ -2119,6 +2119,93 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertEqual(1, len(paused))
             self.assertTrue(paused[0]["payload"]["atomic_with_job_failure"])
 
+    def test_terminal_cell_failure_is_quarantined_without_pausing_batch(self):
+        path = self.write_queue(
+            max_attempts=2,
+            batch_extra="executions = 1",
+        )
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: self.bsim_plan(cells=1),
+            )
+            coordinator.start_next_block("a" * 64, scheduled=False, now=11)
+            first = coordinator.claim("worker-one", now=20)
+            coordinator.fail(
+                first["job_id"],
+                first["lease_token"],
+                first["lease_generation"],
+                "capture process failed",
+                retryable=True,
+                failure_class="bsim-cell:BSimCaptureProcessError",
+                quarantine_on_terminal=True,
+                now=21,
+            )
+            after_retry = coordinator.status()
+            self.assertFalse(after_retry["paused"])
+            self.assertEqual(0, after_retry["pathological_quarantines"])
+
+            second = coordinator.claim("worker-two", now=400)
+            self.assertEqual(first["job_id"], second["job_id"])
+            coordinator.fail(
+                second["job_id"],
+                second["lease_token"],
+                second["lease_generation"],
+                "capture process failed again",
+                retryable=True,
+                failure_class="bsim-cell:BSimCaptureProcessError",
+                quarantine_on_terminal=True,
+                now=401,
+            )
+            terminal = coordinator.status()
+            self.assertFalse(terminal["paused"])
+            self.assertEqual(1, terminal["counts"]["failed"])
+            self.assertEqual(1, terminal["pathological_quarantines"])
+            self.assertTrue(
+                coordinator.finish_active_block_if_drained(
+                    expected_terminal=1,
+                    now=402,
+                )
+            )
+            events = coordinator.events()
+
+        quarantine = next(
+            event
+            for event in events
+            if event["event_type"] == "job.pathological-quarantined"
+        )
+        self.assertEqual(
+            "batch-baseline-failures",
+            quarantine["payload"]["recovery_batch_id"],
+        )
+
+    def test_terminal_drain_rejects_unquarantined_failure(self):
+        path = self.write_queue(batch_extra="executions = 1")
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: self.bsim_plan(cells=1),
+            )
+            coordinator.start_next_block("a" * 64, scheduled=False, now=11)
+            lease = coordinator.claim("worker", now=20)
+            coordinator.fail(
+                lease["job_id"],
+                lease["lease_token"],
+                lease["lease_generation"],
+                "systemic integrity failure",
+                retryable=False,
+                failure_class="bsim-systemic:BSimQueueCliError",
+                now=21,
+            )
+            self.assertFalse(
+                coordinator.finish_active_block_if_drained(
+                    expected_terminal=1,
+                    now=22,
+                )
+            )
+
     def test_authority_failure_circuit_breaker_groups_normalized_classes(self):
         path = self.write_queue(
             queue_extra="authority_failure_threshold = 3",
@@ -2474,6 +2561,153 @@ matrices = ["tier0-uclibc-powerpc"]
         self.assertTrue(
             after["events"][-1]["payload"]["atomic_with_pathological_quarantine"]
         )
+
+    def test_failure_batch_recovery_quarantines_exact_set_and_resumes(self):
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 3"
+        )
+        plan = self.bsim_plan(cells=3)
+        config_sha256 = "a" * 64
+        arm_authority_id = "b" * 64
+        admission_id = "c" * 64
+        failures = (
+            "BSimCellFailure: first deterministic failure",
+            "BSimCellFailure: second deterministic failure",
+        )
+
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(armed_path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256=config_sha256,
+                arm_authority_id=arm_authority_id,
+                require_virgin_state=True,
+            )
+            coordinator.start_next_block(
+                admission_id,
+                scheduled=False,
+                expected_batch_id="batch-baseline",
+                now=11,
+            )
+            completed = coordinator.claim(
+                "worker-one", batch_id="batch-baseline", now=20
+            )
+            first = coordinator.claim("worker-two", batch_id="batch-baseline", now=20)
+            second = coordinator.claim(
+                "worker-three", batch_id="batch-baseline", now=20
+            )
+            coordinator.complete(
+                completed["job_id"],
+                completed["lease_token"],
+                completed["lease_generation"],
+                now=21,
+            )
+            coordinator.fail(
+                first["job_id"],
+                first["lease_token"],
+                first["lease_generation"],
+                failures[0],
+                retryable=False,
+                failure_class="bsim-cell:BSimCellFailure",
+                pause_reason="legacy stop on first failure",
+                now=22,
+            )
+            coordinator.fail(
+                second["job_id"],
+                second["lease_token"],
+                second["lease_generation"],
+                failures[1],
+                retryable=False,
+                failure_class="bsim-cell:BSimCellFailure",
+                now=23,
+            )
+            failure_rows = []
+            for lease, error in zip((first, second), failures, strict=True):
+                job = coordinator.get_job(lease["job_id"])
+                failure_rows.append(
+                    {
+                        "job_id": job["job_id"],
+                        "base_cell_id": job["base_cell"],
+                        "position": job["position"],
+                        "attempt_count": job["attempt_count"],
+                        "failure_class": job["failure_class"],
+                        "error_sha256": hashlib.sha256(
+                            error.encode("utf-8")
+                        ).hexdigest(),
+                    }
+                )
+            failure_rows.sort(key=lambda row: row["position"])
+            counts = {
+                "blocked": 0,
+                "complete": 1,
+                "failed": 2,
+                "leased": 0,
+                "queued": 0,
+                "running": 0,
+            }
+            before = coordinator.snapshot()
+            with self.assertRaisesRegex(
+                CoordinatorError, "selection differs from unquarantined failures"
+            ):
+                coordinator.recover_armed_failure_batch(
+                    "batch-baseline",
+                    tuple(failure_rows[:1]),
+                    "separate deterministic failures",
+                    expected_sync_generation=1,
+                    expected_config_sha256=config_sha256,
+                    expected_arm_authority_id=arm_authority_id,
+                    expected_admission_id=admission_id,
+                    expected_plan_digest=plan["plan_digest"],
+                    expected_counts=counts,
+                    expected_active_quarantines=0,
+                    recovery_authority_sha256="d" * 64,
+                    now=24,
+                )
+            self.assertEqual(before, coordinator.snapshot())
+
+            result = coordinator.recover_armed_failure_batch(
+                "batch-baseline",
+                tuple(failure_rows),
+                "separate deterministic failures",
+                expected_sync_generation=1,
+                expected_config_sha256=config_sha256,
+                expected_arm_authority_id=arm_authority_id,
+                expected_admission_id=admission_id,
+                expected_plan_digest=plan["plan_digest"],
+                expected_counts=counts,
+                expected_active_quarantines=0,
+                recovery_authority_sha256="d" * 64,
+                now=25,
+            )
+            status = coordinator.status()
+            self.assertTrue(
+                coordinator.finish_active_block_if_drained(
+                    expected_terminal=3,
+                    now=26,
+                )
+            )
+            events = coordinator.events()
+
+        self.assertTrue(result["resumed"])
+        self.assertEqual("batch-baseline-failures", result["recovery_batch_id"])
+        self.assertEqual(2, result["quarantined"])
+        self.assertFalse(status["paused"])
+        self.assertEqual(2, status["pathological_quarantines"])
+        self.assertEqual(
+            [
+                "job.pathological-quarantined",
+                "job.pathological-quarantined",
+                "batch.pathological-jobs-quarantined",
+                "queue.resumed",
+            ],
+            [event["event_type"] for event in events[-5:-1]],
+        )
+        self.assertTrue(events[-2]["payload"]["atomic_with_failure_batch_quarantine"])
 
     def test_guarded_arm_atomically_resumes_exact_pathological_quarantine_pause(self):
         disarmed_path = self.write_queue(
