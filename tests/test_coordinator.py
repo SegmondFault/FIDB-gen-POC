@@ -2343,6 +2343,138 @@ matrices = ["tier0-uclibc-powerpc"]
         self.assertEqual(1, len(paused))
         self.assertTrue(paused[0]["payload"]["atomic_with_pathological_quarantine"])
 
+    def test_reviewed_recovery_quarantines_exact_retry_and_resumes_atomically(self):
+        armed_path = self.write_queue(
+            filename="armed.toml", armed=True, batch_extra="executions = 2"
+        )
+        plan = self.bsim_plan(cells=2)
+        config_sha256 = "a" * 64
+        arm_authority_id = "b" * 64
+        admission_id = "c" * 64
+        failure = "BSimCaptureProcessError: deterministic reconciliation failure"
+        failure_sha256 = hashlib.sha256(failure.encode("utf-8")).hexdigest()
+        counts = {
+            "blocked": 0,
+            "complete": 1,
+            "failed": 0,
+            "leased": 0,
+            "queued": 1,
+            "running": 0,
+        }
+
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync_queue(
+                self.config(armed_path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: plan,
+                expected_current_sync_generation=0,
+                expected_current_armed=False,
+                expected_current_config_sha256=None,
+                expected_current_arm_authority_id=None,
+                new_config_sha256=config_sha256,
+                arm_authority_id=arm_authority_id,
+                require_virgin_state=True,
+            )
+            coordinator.start_next_block(
+                admission_id,
+                scheduled=False,
+                expected_batch_id="batch-baseline",
+                now=11,
+            )
+            completed = coordinator.claim(
+                "worker-one", batch_id="batch-baseline", now=20
+            )
+            coordinator.complete(
+                completed["job_id"],
+                completed["lease_token"],
+                completed["lease_generation"],
+                now=21,
+            )
+            failed = coordinator.claim("worker-two", batch_id="batch-baseline", now=22)
+            coordinator.fail(
+                failed["job_id"],
+                failed["lease_token"],
+                failed["lease_generation"],
+                failure,
+                retryable=True,
+                failure_class="bsim:BSimCaptureProcessError",
+                pause_reason="BSim dispatch stopped on first failure",
+                now=23,
+            )
+            failed_job = coordinator.get_job(failed["job_id"])
+
+            before = coordinator.snapshot()
+            wrong_counts = dict(counts)
+            wrong_counts["queued"] = 2
+            with self.assertRaisesRegex(CoordinatorError, "batch counts drifted"):
+                coordinator.recover_armed_pathological_retry(
+                    "batch-baseline",
+                    failed["job_id"],
+                    "reviewed deterministic Ghidra failure",
+                    expected_sync_generation=1,
+                    expected_config_sha256=config_sha256,
+                    expected_arm_authority_id=arm_authority_id,
+                    expected_admission_id=admission_id,
+                    expected_plan_digest=plan["plan_digest"],
+                    expected_base_cell_id=failed_job["base_cell"],
+                    expected_position=failed_job["position"],
+                    expected_attempt_count=1,
+                    expected_failure_class="bsim:BSimCaptureProcessError",
+                    expected_error_sha256=failure_sha256,
+                    expected_counts=wrong_counts,
+                    expected_active_quarantines=0,
+                    recovery_authority_sha256="d" * 64,
+                    now=24,
+                )
+            self.assertEqual(before, coordinator.snapshot())
+
+            result = coordinator.recover_armed_pathological_retry(
+                "batch-baseline",
+                failed["job_id"],
+                "reviewed deterministic Ghidra failure",
+                expected_sync_generation=1,
+                expected_config_sha256=config_sha256,
+                expected_arm_authority_id=arm_authority_id,
+                expected_admission_id=admission_id,
+                expected_plan_digest=plan["plan_digest"],
+                expected_base_cell_id=failed_job["base_cell"],
+                expected_position=failed_job["position"],
+                expected_attempt_count=1,
+                expected_failure_class="bsim:BSimCaptureProcessError",
+                expected_error_sha256=failure_sha256,
+                expected_counts=counts,
+                expected_active_quarantines=0,
+                recovery_authority_sha256="d" * 64,
+                now=25,
+            )
+            after = coordinator.snapshot()
+
+        recovered = next(
+            row for row in after["jobs"] if row["job_id"] == failed["job_id"]
+        )
+        self.assertTrue(result["resumed"])
+        self.assertFalse(after["paused"])
+        self.assertEqual("failed", recovered["state"])
+        self.assertEqual(failure, recovered["error"])
+        self.assertEqual(
+            "pathological:reviewed-reconciliation", recovered["failure_class"]
+        )
+        self.assertEqual(before["attempts"], after["attempts"])
+        self.assertEqual(1, after["counts"]["complete"])
+        self.assertEqual(1, after["counts"]["failed"])
+        self.assertEqual(1, after["pathological_quarantines"])
+        self.assertEqual(
+            [
+                "job.pathological-quarantined",
+                "batch.pathological-jobs-quarantined",
+                "queue.resumed",
+            ],
+            [event["event_type"] for event in after["events"][-3:]],
+        )
+        self.assertTrue(
+            after["events"][-1]["payload"]["atomic_with_pathological_quarantine"]
+        )
+
     def test_guarded_arm_atomically_resumes_exact_pathological_quarantine_pause(self):
         disarmed_path = self.write_queue(
             filename="disarmed.toml", armed=False, batch_extra="executions = 1"
