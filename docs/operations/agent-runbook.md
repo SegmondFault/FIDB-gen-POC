@@ -2753,16 +2753,24 @@ manifest under the v31 runtime binds its final `batch.drained` event, exact
 98/2 counts, ordered source cells, plan identity, failure class and error
 digest. Do not requeue or modify v31.
 
-V32 is the exact two-cell recovery successor. Its continuation selects only the
-two v31 `quarantined` rows; the other 98 remain external predecessor evidence.
-Its omission authority keeps the generic one-function/100 ppm limits and adds
-two exact exceptions, each bound to one source cell/seal, one `quic_port`
-object SHA-256/MD5 and its complete 15-function name/address set. It must pass
-the source/runtime seal, typed canary, OpenSSL successor qualification,
-backend/Black/control-panel gates, prearm and resolution preflight before the
-two production cells run. Both cells still require exact scratch-H2 omission
-round-trip, independent verification and atomic publication. Any mismatch is a
-new failure, not permission to expand the exception.
+V32 was the first exact two-cell recovery successor. Its create-only closed set
+selected only the two v31 `quarantined` rows; the other 98 remained external
+predecessor evidence. Before any typed canary, qualification, coordinator or
+production state existed, the mandatory Black release gate found formatting
+drift in `src/fidb_poc/coordinator.py` and `tests/test_coordinator.py`. Preserve
+the generated v32 closed set as an unexecuted release-gate failure. Do not
+initialize, arm, rewrite or reuse it.
+
+V33 is the formatting-only successor to v32. Its omission authority and v31
+continuation are otherwise unchanged: the generic one-function/100 ppm limits
+remain, plus two exact exceptions, each bound to one source cell/seal, one
+`quic_port` object SHA-256/MD5 and its complete 15-function name/address set.
+It must pass the source/runtime seal, typed canary, OpenSSL successor
+qualification, backend/Black/control-panel gates, prearm and resolution
+preflight before the two production cells run. Both cells still require exact
+scratch-H2 omission round-trip, independent verification and atomic
+publication. Any mismatch is a new failure, not permission to expand the
+exception.
 
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers

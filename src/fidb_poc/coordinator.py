@@ -4723,20 +4723,14 @@ class Coordinator:
         sync_generation = _positive_integer(
             expected_sync_generation, "expected sync generation"
         )
-        config_sha256 = _sha256(
-            expected_config_sha256, "expected config sha256"
-        )
+        config_sha256 = _sha256(expected_config_sha256, "expected config sha256")
         arm_authority_id = _sha256(
             expected_arm_authority_id, "expected arm authority id"
         )
-        admission_id = _sha256(
-            expected_admission_id, "expected admission id"
-        )
+        admission_id = _sha256(expected_admission_id, "expected admission id")
         plan_digest = _sha256(expected_plan_digest, "expected plan digest")
         batch_jobs = _positive_integer(expected_batch_jobs, "expected batch jobs")
-        complete_floor = _nonnegative_integer(
-            minimum_complete, "minimum complete jobs"
-        )
+        complete_floor = _nonnegative_integer(minimum_complete, "minimum complete jobs")
         quarantine_count = _nonnegative_integer(
             expected_active_quarantines, "expected active quarantines"
         )

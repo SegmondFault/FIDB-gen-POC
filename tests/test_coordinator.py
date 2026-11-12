@@ -2746,13 +2746,9 @@ matrices = ["tier0-uclibc-powerpc"]
                 completed["lease_generation"],
                 now=21,
             )
-            active = coordinator.claim(
-                "worker-two", batch_id="batch-baseline", now=22
-            )
+            active = coordinator.claim("worker-two", batch_id="batch-baseline", now=22)
             before = coordinator.snapshot()
-            with self.assertRaisesRegex(
-                CoordinatorError, "authority identity drifted"
-            ):
+            with self.assertRaisesRegex(CoordinatorError, "authority identity drifted"):
                 coordinator.pause_armed_successor_cutover(
                     "batch-baseline",
                     "campaign-v-next",
