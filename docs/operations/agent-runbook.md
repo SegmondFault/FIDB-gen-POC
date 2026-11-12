@@ -2783,14 +2783,26 @@ drift in `scripts/bsim_bulk_dumpsigs.py`,
 Preserve the generated v34 closed set as an unexecuted release-gate failure.
 Do not initialize, arm, rewrite or reuse it.
 
-V35 is the formatting-only successor to v34. It reuses the sealed Ghidra 12.2
-and JDK 25 runtime trees but has distinct intent, generated plan, manifest,
-queues, runtime/report roots, typed-canary and qualification units. Its
-continuation, six-cell production population and capture semantics are
-otherwise unchanged. It must pass the source/runtime seal, pre-seal host probe,
-typed canary, exact OpenSSL successor qualification, backend/Black/control-
-panel gates, prearm and resolution preflight before those six cells run. A
-v34 result, receipt or generated authority must never be copied into v35.
+V35 was the formatting-only successor to v34. Its source/runtime seal, pre-seal
+host probe, typed canary, complete backend/Black/control-panel gates and exact
+OpenSSL qualification passed; the qualification retained 9,075 vectors through
+the required H2 round trip. The virgin production coordinator then synchronized
+exactly six jobs into disarmed generation one. The mandatory prearm rejected
+the generated plan because `bsim_c10_preflight` still hard-coded the retired
+`/opt/ghidra` and Java 21 locations while the sealed authority used Ghidra 12.2
+and JDK 25. Preserve the complete v35 runtime/report roots, blocked prearm
+receipt and disarmed coordinator. Do not arm, rewrite, retry or reuse them.
+
+V36 is the prearm-contract successor to v35. It accepts an absolute Ghidra
+execution root and Java home only when the Java executable remains exactly
+`<java_home>/bin/java`; the existing validator still rehashes the complete
+Ghidra and Java trees, their content-addressed manifests, executable digests,
+versions, JVM options and every other sealed runtime identity. It reuses the
+sealed Ghidra 12.2 and JDK 25 bytes but has distinct intent, generated plan,
+manifest, queues, runtime/report roots, typed-canary and qualification units.
+Its continuation, six-cell production population and capture semantics are
+otherwise unchanged. It must pass every gate anew before those six cells run.
+No v35 result, receipt, ledger or generated authority may be copied into v36.
 
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers

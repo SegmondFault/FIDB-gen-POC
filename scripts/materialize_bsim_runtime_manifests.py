@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build content-addressed Ghidra, Java and Python runtime manifests.
 
-The default mode is read-only and prints the exact TOML fields for the v35
+The default mode is read-only and prints the exact TOML fields for the v36
 intent.  ``--write`` additionally installs immutable manifest bytes beneath
 ``artifacts/bsim/profiles/sha256``.  ``--update-intent`` performs the one
-supported deterministic update of the reviewed v35 intent; generated campaign
+supported deterministic update of the reviewed v36 intent; generated campaign
 authority remains outside this tool's scope.
 """
 
@@ -49,6 +49,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/record_bsim_typed_terminal_v33.py",
     "scripts/record_bsim_typed_terminal_v34.py",
     "scripts/record_bsim_typed_terminal_v35.py",
+    "scripts/record_bsim_typed_terminal_v36.py",
     "scripts/record_bsim_qualification_terminal.py",
     "scripts/record_bsim_qualification_terminal_v19.py",
     "scripts/record_bsim_qualification_terminal_v21.py",
@@ -63,6 +64,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/record_bsim_qualification_terminal_v33.py",
     "scripts/record_bsim_qualification_terminal_v34.py",
     "scripts/record_bsim_qualification_terminal_v35.py",
+    "scripts/record_bsim_qualification_terminal_v36.py",
     "scripts/capture_bsim_objects.py",
     "scripts/capture_bsim_project.py",
     "scripts/build_bsim_capture_catalogue.py",
@@ -88,6 +90,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/supervise_bsim_c10_v33.py",
     "scripts/supervise_bsim_c10_v34.py",
     "scripts/supervise_bsim_c10_v35.py",
+    "scripts/supervise_bsim_c10_v36.py",
     "scripts/bsim_c10_work.py",
     "scripts/bsim_c10_work_v14.py",
     "scripts/bsim_c10_work_v15.py",
@@ -107,6 +110,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/bsim_c10_work_v33.py",
     "scripts/bsim_c10_work_v34.py",
     "scripts/bsim_c10_work_v35.py",
+    "scripts/bsim_c10_work_v36.py",
     "scripts/probe_bsim_qualification_v18.py",
     "scripts/probe_bsim_qualification_v19.py",
     "scripts/probe_bsim_qualification_v21.py",
@@ -121,6 +125,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/probe_bsim_qualification_v33.py",
     "scripts/probe_bsim_qualification_v34.py",
     "scripts/probe_bsim_qualification_v35.py",
+    "scripts/probe_bsim_qualification_v36.py",
     "scripts/resolve_bsim_c10_workers.py",
     "scripts/preflight_bsim_c10.py",
     "operations/fidb-bsim-worker@.service",
@@ -142,6 +147,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "operations/fidb-bsim-typed-canary-v33.service",
     "operations/fidb-bsim-typed-canary-v34.service",
     "operations/fidb-bsim-typed-canary-v35.service",
+    "operations/fidb-bsim-typed-canary-v36.service",
     "operations/fidb-bsim-qualification-v18.service",
     "operations/fidb-bsim-qualification-v19.service",
     "operations/fidb-bsim-qualification-v21.service",
@@ -156,6 +162,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "operations/fidb-bsim-qualification-v33.service",
     "operations/fidb-bsim-qualification-v34.service",
     "operations/fidb-bsim-qualification-v35.service",
+    "operations/fidb-bsim-qualification-v36.service",
     "operations/bsim-worker.env.example",
     "bsim/work-ledger-v2.sql",
 )
@@ -681,7 +688,7 @@ def _native_runtime_libraries_line(
 def _update_intent(
     project_root: Path, groups: tuple[tuple[str, list[str]], ...]
 ) -> None:
-    intent = project_root / "bsim/backfill-c10-fresh-v35.intent.toml"
+    intent = project_root / "bsim/backfill-c10-fresh-v36.intent.toml"
     original = intent.read_text(encoding="utf-8")
     lines = original.splitlines()
     try:
@@ -690,7 +697,7 @@ def _update_intent(
             index for index in range(start, len(lines)) if lines[index].startswith("[")
         )
     except (ValueError, StopIteration) as error:
-        raise ValueError("v35 intent lacks a bounded [runtime] section") from error
+        raise ValueError("v36 intent lacks a bounded [runtime] section") from error
 
     generated_keys = {
         line.split("=", 1)[0].strip()
@@ -720,7 +727,7 @@ def _update_intent(
             rendered.extend(pending.pop(key))
     if pending:
         raise ValueError(
-            "v35 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
+            "v36 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
         )
     replacement = [*lines[:start], *rendered, *lines[end:]]
     updated = "\n".join(replacement) + "\n"
@@ -748,7 +755,7 @@ def _update_intent(
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         description=(
-            "Compute v35 Ghidra, Java, Python, package, and source-tree authority"
+            "Compute v36 Ghidra, Java, Python, package, and source-tree authority"
         )
     )
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
@@ -761,7 +768,7 @@ def parser() -> argparse.ArgumentParser:
         "--update-intent",
         action="store_true",
         help=(
-            "replace only generated runtime fields in the v35 intent; requires --write"
+            "replace only generated runtime fields in the v36 intent; requires --write"
         ),
     )
     return result
@@ -777,7 +784,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if arguments.update_intent and not arguments.write:
         raise ValueError("--update-intent requires --write")
-    intent_path = project_root / "bsim/backfill-c10-fresh-v35.intent.toml"
+    intent_path = project_root / "bsim/backfill-c10-fresh-v36.intent.toml"
     try:
         revision = require_clean_source_authority(
             project_root,
@@ -794,7 +801,7 @@ def main(argv: list[str] | None = None) -> int:
     intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
     runtime = intent.get("runtime")
     if not isinstance(runtime, dict):
-        raise ValueError("v35 intent lacks its runtime authority")
+        raise ValueError("v36 intent lacks its runtime authority")
     ghidra_execution_root = Path(str(runtime["ghidra_execution_root"]))
     ghidra_runtime_root = Path(str(runtime["ghidra_runtime_root"]))
     java_home = Path(str(runtime["java_home"]))
