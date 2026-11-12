@@ -1,10 +1,10 @@
 [Unit]
-Description=FIDB v31 sealed-object BSim worker %i
+Description=FIDB v32 sealed-object BSim worker %i
 Documentation=file://%h/Projects/circl/FIDB-POC-unified/docs/operations/agent-runbook.md
 ConditionFileIsExecutable=%h/Projects/circl/FIDB-POC-unified/.venv/bin/python
 ConditionFileNotEmpty=%h/Projects/circl/FIDB-POC-unified/scripts/bsim_isolated_cli.py
-ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v31.queue.toml
-ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v31.armed.queue.toml
+ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v32.queue.toml
+ConditionPathExists=%h/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v32.armed.queue.toml
 
 [Service]
 Type=exec
@@ -15,21 +15,21 @@ Environment=PATH=/usr/bin:/bin
 Environment=LANG=C
 Environment=LC_ALL=C
 Environment=TZ=UTC
-Environment=TMPDIR=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/tmp
-Environment=TMP=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/tmp
-Environment=TEMP=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/tmp
-Environment=HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/home
-Environment=XDG_CACHE_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-cache
-Environment=XDG_CONFIG_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-config
-Environment=XDG_DATA_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-data
+Environment=TMPDIR=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/tmp
+Environment=TMP=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/tmp
+Environment=TEMP=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/tmp
+Environment=HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/home
+Environment=XDG_CACHE_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-cache
+Environment=XDG_CONFIG_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-config
+Environment=XDG_DATA_HOME=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-data
 # Applied after every Environment=/EnvironmentFile= source, so the operator
 # file cannot restore loader, Python-startup, or JVM-option injection.
 UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONINSPECT PYTHONUSERBASE PYTHONWARNINGS PYTHONHASHSEED PYTHONDONTWRITEBYTECODE PYTHONUNBUFFERED PYTHONIOENCODING PYTHONUTF8 PYTHONSAFEPATH JDK_JAVA_OPTIONS _JAVA_OPTIONS JAVA_TOOL_OPTIONS CLASSPATH
-ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/tmp
-ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/home
-ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-cache
-ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-config
-ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-runtime/worker-%i/xdg-data
+ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/tmp
+ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/home
+ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-cache
+ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-config
+ExecStartPre=/usr/bin/install -d -m 0700 %h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-runtime/worker-%i/xdg-data
 ExecStart=%h/Projects/circl/FIDB-POC-unified/.venv/bin/python -I -S -B -X pycache_prefix=/proc/fidb-bsim-disabled-pycache %h/Projects/circl/FIDB-POC-unified/scripts/bsim_isolated_cli.py --project-root %h/Projects/circl/FIDB-POC-unified --source-root %h/Projects/circl/FIDB-POC-unified/src --site-packages %h/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages -- bsim-queue run --project-root %h/Projects/circl/FIDB-POC-unified --queue ${FIDB_BSIM_QUEUE} --state ${FIDB_BSIM_STATE} --worker-id fidb-bsim-${FIDB_BSIM_CHUNK_ID}-%i --worker-ordinal %i --worker-allocation ${FIDB_BSIM_WORKER_ALLOCATION} --chunk-id ${FIDB_BSIM_CHUNK_ID} --use-synced-queue
 SuccessExitStatus=130 143
 Restart=no
@@ -48,18 +48,18 @@ TasksMax=2048
 # and the explicitly named output directories writable.
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/materialized-plan.json
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/qualification-ledger.sqlite3
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/qualifications
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/canaries
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/receipts
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/worker-resolutions
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/qualification-worker-runtime
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/qualification-terminal-evidence.json
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/admissions
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/typed-canary
-ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/.c10-supervisor.lock
+ReadWritePaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/materialized-plan.json
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/qualification-ledger.sqlite3
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/qualifications
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/canaries
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/receipts
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/worker-resolutions
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/qualification-worker-runtime
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/qualification-terminal-evidence.json
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/admissions
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/typed-canary
+ReadOnlyPaths=%h/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/.c10-supervisor.lock
 ReadOnlyPaths=/tmp /var/tmp /dev/shm /sys/fs/cgroup
 PrivateTmp=no
 PrivateDevices=yes

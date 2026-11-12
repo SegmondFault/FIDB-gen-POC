@@ -695,7 +695,7 @@ def _typed_canary_descriptor(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v31.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v32.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1336,17 +1336,40 @@ def _apply_successor_continuation(
     chunks: dict[str, Any],
 ) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
     specification = _require_mapping(plan.get("continuation"), "continuation")
-    if (
-        specification.get("mode") != "unfinished-cells-after-reviewed-cutover"
-        or specification.get("predecessor_campaign")
-        != "c10-bsim-fresh-sealed-generation-v30"
-        or specification.get("predecessor_batch") != "c10-openssl"
-        or specification.get("expected_predecessor_jobs") != 222
-        or specification.get("included_predecessor_states") != ["unfinished"]
-        or specification.get("completed_and_quarantined_role")
-        != "external-predecessor-evidence"
-    ):
+    mode = specification.get("mode")
+    if mode == "unfinished-cells-after-reviewed-cutover":
+        expected_contract = {
+            "predecessor_campaign": "c10-bsim-fresh-sealed-generation-v30",
+            "predecessor_batch": "c10-openssl",
+            "expected_predecessor_jobs": 222,
+            "included_predecessor_states": ["unfinished"],
+            "completed_and_quarantined_role": "external-predecessor-evidence",
+        }
+        selected_state = "unfinished"
+        unselected_role = str(specification.get("completed_and_quarantined_role"))
+        expected_selected_cells = specification.get("expected_unfinished_cells")
+    elif mode == "quarantined-cells-after-reviewed-terminal":
+        expected_contract = {
+            "predecessor_campaign": "c10-bsim-fresh-sealed-generation-v31",
+            "predecessor_batch": "c10-openssl",
+            "expected_predecessor_jobs": 100,
+            "included_predecessor_states": ["quarantined"],
+            "selected_predecessor_state": "quarantined",
+            "unselected_predecessor_role": "external-predecessor-evidence",
+        }
+        selected_state = "quarantined"
+        unselected_role = str(specification.get("unselected_predecessor_role"))
+        expected_selected_cells = specification.get("expected_recovery_cells")
+    else:
         raise C10PlanError("successor continuation contract is not exact")
+    if any(specification.get(key) != value for key, value in expected_contract.items()):
+        raise C10PlanError("successor continuation contract is not exact")
+    if (
+        not isinstance(expected_selected_cells, int)
+        or isinstance(expected_selected_cells, bool)
+        or expected_selected_cells < 1
+    ):
+        raise C10PlanError("successor selected population count is invalid")
     population_path = _reviewed_path(
         project_root,
         specification.get("population_manifest"),
@@ -1378,7 +1401,6 @@ def _apply_successor_continuation(
         or predecessor.get("batch_id") != specification.get("predecessor_batch")
         or len(cells) != specification.get("expected_predecessor_jobs")
         or sum(counts.values()) != specification.get("expected_predecessor_jobs")
-        or counts.get("unfinished") != specification.get("expected_unfinished_cells")
     ):
         raise C10PlanError("successor population differs from the generated plan")
     if [row.get("position") for row in cells] != list(range(1, len(cells) + 1)):
@@ -1387,43 +1409,56 @@ def _apply_successor_continuation(
     openssl_items = [row for row in work_items if row["library_id"] == "openssl"]
     by_source_id = {row["source_cell_id"]: row for row in openssl_items}
     predecessor_ids = [str(row.get("source_cell_id")) for row in cells]
-    if len(set(predecessor_ids)) != 222 or set(predecessor_ids) != set(by_source_id):
+    expected_predecessor_jobs = int(specification["expected_predecessor_jobs"])
+    if (
+        len(set(predecessor_ids)) != expected_predecessor_jobs
+        or not set(predecessor_ids).issubset(by_source_id)
+        or (
+            expected_predecessor_jobs == len(by_source_id)
+            and set(predecessor_ids) != set(by_source_id)
+        )
+    ):
         raise C10PlanError("predecessor population differs from the OpenSSL census")
-    unfinished_ids = [
+    selected_ids = [
         str(row["source_cell_id"])
         for row in cells
-        if row.get("predecessor_state") == "unfinished"
+        if row.get("predecessor_state") == selected_state
     ]
-    if not unfinished_ids or len(unfinished_ids) != specification.get(
-        "expected_unfinished_cells"
-    ):
-        raise C10PlanError("successor unfinished population count differs")
+    if len(selected_ids) != expected_selected_cells:
+        raise C10PlanError("successor selected population count differs")
     if any(
         row.get("predecessor_state") not in {"complete", "quarantined", "unfinished"}
         for row in cells
     ):
         raise C10PlanError("predecessor population contains an unknown state")
-    observed_counts = Counter(str(row["predecessor_state"]) for row in cells)
-    if dict(observed_counts) != dict(counts):
+    classified = Counter(str(row["predecessor_state"]) for row in cells)
+    observed_counts = {key: classified.get(key, 0) for key in expected_count_keys}
+    if observed_counts != dict(counts):
         raise C10PlanError("predecessor population classifications differ from counts")
 
     openssl_source = next(row for row in sources if row["id"] == "openssl")
     production = _fresh_chunk_record(
-        [by_source_id[source_id] for source_id in unfinished_ids],
+        [by_source_id[source_id] for source_id in selected_ids],
         kind="production",
         library=openssl_source,
+    )
+    continuation_policy = (
+        {"completed_and_quarantined_role": unselected_role}
+        if mode == "unfinished-cells-after-reviewed-cutover"
+        else {
+            "selected_predecessor_state": selected_state,
+            "unselected_predecessor_role": unselected_role,
+        }
     )
     continued = {
         **chunks,
         "policy": {
             **_require_mapping(chunks.get("policy"), "chunk policy"),
             "mode": "successor-continuation",
-            "production_unit": "unfinished-predecessor-openSSL-cells",
+            "production_unit": f"{selected_state}-predecessor-openSSL-cells",
             "production_chunks": 1,
             "predecessor_campaign": specification["predecessor_campaign"],
-            "completed_and_quarantined_role": specification[
-                "completed_and_quarantined_role"
-            ],
+            **continuation_policy,
         },
         "production_chunks": [production],
     }
@@ -1443,9 +1478,9 @@ def _apply_successor_continuation(
         },
         "population_sha256": document["population_sha256"],
         "predecessor_counts": dict(counts),
-        "selected_state": "unfinished",
-        "selected_cells": len(unfinished_ids),
-        "source_cell_ids": unfinished_ids,
+        "selected_state": selected_state,
+        "selected_cells": len(selected_ids),
+        "source_cell_ids": selected_ids,
     }
     return continued, explicit_order, identity
 

@@ -2741,6 +2741,29 @@ approximately four hours represented by the retained v29 prefix. Reusable
 runtime, recovery or throughput changes must be committed with regression tests
 before the v30 source and runtime seals are materialized.
 
+V31 is the terminal 100-cell continuation after the reviewed v30 cutover. It
+sealed 98 OpenSSL cells and drained with two quarantined PowerPC big-endian
+frame-pointer-omitted cells: GCC 12 at predecessor position 18 and GCC 13 at
+position 24. Each failed twice after official Ghidra emitted the same 15
+vectorless primary descriptors in `1061-libssl-lib-quic_port.o`; both attempts
+had zero unexplained missing functions, and all 15 addresses are external-call
+relocation sites inside `port_default_packet_handler`. Preserve the v31 ledger,
+98 publications and four failed attempts. The create-only terminal population
+manifest under the v31 runtime binds its final `batch.drained` event, exact
+98/2 counts, ordered source cells, plan identity, failure class and error
+digest. Do not requeue or modify v31.
+
+V32 is the exact two-cell recovery successor. Its continuation selects only the
+two v31 `quarantined` rows; the other 98 remain external predecessor evidence.
+Its omission authority keeps the generic one-function/100 ppm limits and adds
+two exact exceptions, each bound to one source cell/seal, one `quic_port`
+object SHA-256/MD5 and its complete 15-function name/address set. It must pass
+the source/runtime seal, typed canary, OpenSSL successor qualification,
+backend/Black/control-panel gates, prearm and resolution preflight before the
+two production cells run. Both cells still require exact scratch-H2 omission
+round-trip, independent verification and atomic publication. Any mismatch is a
+new failure, not permission to expand the exception.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

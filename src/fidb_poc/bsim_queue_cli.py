@@ -124,12 +124,12 @@ def _bsim_quarantine_pathological(arguments: argparse.Namespace) -> int:
     return 0
 
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v31.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v32.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v31.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v31.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v32.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v32.armed.queue.toml")
 _V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
 _V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 _V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
@@ -214,6 +214,12 @@ _V27_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v27.typed-canary.queue.t
 _V27_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v27/coordinator.sqlite3"
 )
+_V31_QUEUE = Path("bsim/backfill-c10-fresh-v31.queue.toml")
+_V31_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v31.armed.queue.toml")
+_V31_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v31.typed-canary.queue.toml")
+_V31_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v31/coordinator.sqlite3"
+)
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -282,7 +288,7 @@ _V24_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V25_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V26_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V27_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
-_V31_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V32_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V16_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
@@ -297,7 +303,7 @@ _V24_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V25_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V26_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V27_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
-_V31_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V32_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
     "coordinator_config_module": "src/fidb_poc/coordinator_config.py",
@@ -312,8 +318,8 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v31.service"),
-    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v31.py",
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v32.service"),
+    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v32.py",
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
@@ -663,7 +669,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(root / "scripts/record_bsim_typed_terminal_v31.py"),
+        str(root / "scripts/record_bsim_typed_terminal_v32.py"),
         "--project-root",
         str(root),
         "--typed-root",
@@ -1754,7 +1760,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v31.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v32.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -1778,7 +1784,7 @@ def _typed_terminal_recorder_authority(
     root: Path, plan: Mapping[str, Any]
 ) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "scripts/record_bsim_typed_terminal_v31.py"
+    expected_relative = "scripts/record_bsim_typed_terminal_v32.py"
     source = _safe_project_path(
         root,
         execution.get("typed_terminal_recorder"),
@@ -4636,10 +4642,10 @@ def _validate_typed_terminal_evidence(
     if (
         plan_typed.get("require_terminal_evidence") is not True
         or descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v31.service"
+        or unit != "fidb-bsim-typed-canary-v32.service"
     ):
         raise BSimQueueCliError(
-            "typed-canary authority does not require the v31 terminal boundary"
+            "typed-canary authority does not require the v32 terminal boundary"
         )
     terminal_path = typed_root / "terminal-evidence.json"
     if not terminal_path.is_file() or terminal_path.is_symlink():
@@ -4742,7 +4748,7 @@ def _validate_typed_terminal_evidence(
     if (
         runtime.get("schema_version") != WORKER_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v31"
+        or runtime.get("worker_id") != "typed-canary-v32"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -4925,7 +4931,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v31",
+        "typed-canary-v32",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -5007,13 +5013,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v31",
+            worker_id="typed-canary-v32",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v31",
+                "typed-canary-v32",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -5289,7 +5295,18 @@ def _targets_v27_authority(arguments: argparse.Namespace, root: Path) -> bool:
 
 
 def _targets_v31_authority(arguments: argparse.Namespace, root: Path) -> bool:
-    """Recognize current v31 authority, including hardlink aliases."""
+    """Recognize preserved v31 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V31_QUEUE, _V31_ARMED_QUEUE, _V31_TYPED_CANARY_QUEUE),
+        state_path=_V31_STATE,
+    )
+
+
+def _targets_v32_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v32 authority, including hardlink aliases."""
 
     return _targets_generation_authority(
         arguments,
@@ -5331,6 +5348,7 @@ def _require_generation_sealed_entry(
             ("v26", _targets_v26_authority),
             ("v27", _targets_v27_authority),
             ("v31", _targets_v31_authority),
+            ("v32", _targets_v32_authority),
         )
         if generation in generations and predicate(arguments, root)
     )
@@ -5448,13 +5466,19 @@ def _require_v27_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_v31_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Apply the current v31 fail-closed entry boundary."""
+    """Preserve the historical v31 fail-closed entry boundary."""
 
     _require_generation_sealed_entry(arguments, generations=frozenset({"v31"}))
 
 
+def _require_v32_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v32 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v32"}))
+
+
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect preserved v14-v27 and current v31 authority routes."""
+    """Protect preserved v14-v27/v31 and current v32 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
@@ -5475,6 +5499,7 @@ def _require_sealed_entry(arguments: argparse.Namespace) -> None:
                 "v26",
                 "v27",
                 "v31",
+                "v32",
             }
         ),
     )

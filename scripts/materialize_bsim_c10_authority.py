@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v31"
+CURRENT_GENERATION = "v32"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -38,6 +38,85 @@ SCRIPT_NAMESPACE_REQUIRED_ABSENT_PATHS = (
     "scripts/__init__.py",
 )
 SUCCESSOR_POPULATION_DOMAIN = b"fidb-bsim-successor-population\x00v1\x00"
+
+
+def _omission_functions(addresses: tuple[int, ...]) -> list[dict[str, str]]:
+    return [
+        {
+            "name": f"FUN_{address:08x}",
+            "address": f"{address:016x}",
+        }
+        for address in addresses
+    ]
+
+
+def _expected_function_omission_exceptions() -> list[dict[str, Any]]:
+    shared = (
+        0x11498,
+        0x114F8,
+        0x11740,
+        0x11770,
+        0x117AC,
+    )
+    tail = (
+        0x1181C,
+        0x1182C,
+        0x11878,
+        0x11888,
+        0x118BC,
+        0x118F4,
+        0x11910,
+        0x1192C,
+    )
+    common = {
+        "domain_path": "/1061-libssl-lib-quic_port.o",
+        "name": "1061-libssl-lib-quic_port.o",
+        "language_id": "PowerPC:BE:32:default",
+        "compiler_spec_id": "default",
+        "functions_eligible": 239,
+    }
+    return [
+        {
+            "exception_id": ("openssl-3.5.8-powerpc32-be-gcc-12-fpo-quic-port-v1"),
+            "source_cell_id": (
+                "job-db7214af0c396d622bda50dcd0ec4bc24035c7e456bdb25b18f2eee1931c0da9/attempt-1"
+            ),
+            "exact_identity": (
+                "openssl@3.5.8:linux-powerpc32-be-gcc-12:frame_pointer_omitted"
+            ),
+            "cell_seal_sha256": (
+                "be8d895ca61601b6e623a2ebfc287d5135db7c4fd847c04d6cb81e423d73548d"
+            ),
+            "input_sha256": (
+                "cb705c9a3f08197076c5335c5514adca5a63bb1a7312db9342bd9e8b9017366c"
+            ),
+            "executable_md5": "773f89e7f8b9edf7c5ef4bb77f9f395e",
+            **common,
+            "explicit_function_omissions": _omission_functions(
+                (*shared, 0x11800, 0x11808, *tail)
+            ),
+        },
+        {
+            "exception_id": ("openssl-3.5.8-powerpc32-be-gcc-13-fpo-quic-port-v1"),
+            "source_cell_id": (
+                "job-05d8c3c8e862e9b36988f605101629c14631003edd1eed6ffde146df4e2b3118/attempt-1"
+            ),
+            "exact_identity": (
+                "openssl@3.5.8:linux-powerpc32-be-gcc-13:frame_pointer_omitted"
+            ),
+            "cell_seal_sha256": (
+                "4a187be8ac4f77b4a99a47e595a82fae8fc3e8ae4d3df6e08351e63f79008ece"
+            ),
+            "input_sha256": (
+                "959a1e2e645ea7fcadb4b83718c20f09816d300471a5d2d615af84d41eabf31f"
+            ),
+            "executable_md5": "926d02b0ad7d7520bf2a0cb9d4575f36",
+            **common,
+            "explicit_function_omissions": _omission_functions(
+                (*shared, 0x117FC, 0x11804, *tail)
+            ),
+        },
+    ]
 
 
 def _successor_population_sha256(document: Mapping[str, Any]) -> str:
@@ -273,9 +352,9 @@ def _seal_closed_set_import_path(profile: Mapping[str, Any]) -> None:
     source_root = PROJECT_ROOT / "src"
     site_packages = PROJECT_ROOT / ".venv/lib/python3.14/site-packages"
     if profile.get("python_project_source") != "src":
-        raise ValueError("closed-set planner python_project_source differs from v31")
+        raise ValueError("closed-set planner python_project_source differs from v32")
     if profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages":
-        raise ValueError("closed-set planner python_site_packages differs from v31")
+        raise ValueError("closed-set planner python_site_packages differs from v32")
     expected_observed = [
         "/usr/lib/python314.zip",
         "/usr/lib/python3.14",
@@ -347,14 +426,14 @@ def _require_cli_source_authority(intent_path: Path) -> dict[str, str]:
         intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
         runtime = intent.get("runtime")
         if not isinstance(runtime, dict):
-            raise ValueError("v31 intent lacks its runtime authority")
+            raise ValueError("v32 intent lacks its runtime authority")
         return helper.require_clean_source_authority(
             PROJECT_ROOT,
             intent_path=intent_path,
             runtime=runtime,
         )
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError) as error:
-        raise SystemExit(f"v31 source-authority gate failed: {error}") from error
+        raise SystemExit(f"v32 source-authority gate failed: {error}") from error
 
 
 def sha256_file(path: Path) -> str:
@@ -433,6 +512,9 @@ def build_authority(
         "max_explicit_function_omission_rate_ppm": 100,
         "require_zero_unexplained_function_errors": True,
         "require_h2_round_trip_omission_identity": True,
+        "explicit_function_omission_exceptions": (
+            _expected_function_omission_exceptions()
+        ),
     }
     if function_omissions != expected_function_omissions:
         raise ValueError("C10 function-omission policy is not the reviewed successor")
@@ -498,23 +580,26 @@ def build_authority(
         "population_manifest_sha256",
         "population_sha256",
         "expected_predecessor_jobs",
-        "expected_unfinished_cells",
+        "expected_recovery_cells",
         "included_predecessor_states",
-        "completed_and_quarantined_role",
+        "selected_predecessor_state",
+        "unselected_predecessor_role",
     }
     if set(continuation) != expected_continuation_keys:
         raise ValueError("C10 continuation contract keys are not exact")
     if (
-        continuation["mode"] != "unfinished-cells-after-reviewed-cutover"
+        continuation["mode"] != "quarantined-cells-after-reviewed-terminal"
         or continuation["predecessor_campaign"]
-        != "c10-bsim-fresh-sealed-generation-v30"
+        != "c10-bsim-fresh-sealed-generation-v31"
         or continuation["predecessor_batch"] != "c10-openssl"
-        or continuation["expected_predecessor_jobs"] != 222
-        or continuation["included_predecessor_states"] != ["unfinished"]
-        or continuation["completed_and_quarantined_role"]
+        or continuation["expected_predecessor_jobs"] != 100
+        or continuation["expected_recovery_cells"] != 2
+        or continuation["included_predecessor_states"] != ["quarantined"]
+        or continuation["selected_predecessor_state"] != "quarantined"
+        or continuation["unselected_predecessor_role"]
         != "external-predecessor-evidence"
     ):
-        raise ValueError("C10 continuation is not the reviewed v30-to-v31 boundary")
+        raise ValueError("C10 continuation is not the reviewed v31-to-v32 boundary")
     continuation_path = _verified_path(
         continuation["population_manifest"],
         continuation["population_manifest_sha256"],
@@ -541,9 +626,13 @@ def build_authority(
         != continuation["population_sha256"]
         or predecessor.get("campaign_id") != continuation["predecessor_campaign"]
         or predecessor.get("batch_id") != continuation["predecessor_batch"]
+        or predecessor.get("terminal_event_type") != "batch.drained"
+        or predecessor.get("terminal_policy") != "success-or-active-quarantine"
         or not valid_counts
         or sum(counts.values()) != continuation["expected_predecessor_jobs"]
-        or counts.get("unfinished") != continuation["expected_unfinished_cells"]
+        or counts.get("complete") != 98
+        or counts.get("quarantined") != continuation["expected_recovery_cells"]
+        or counts.get("unfinished") != 0
         or not isinstance(cells, list)
         or len(cells) != continuation["expected_predecessor_jobs"]
     ):
@@ -578,7 +667,7 @@ def build_authority(
         ),
         "work_materializer": "scripts/plan_bsim_c10.py",
         "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
-        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v31.py",
+        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v32.py",
         "capture_driver": "scripts/capture_bsim_objects.py",
         "capture_support_driver": "scripts/capture_bsim_project.py",
         "catalogue_builder": "scripts/build_bsim_capture_catalogue.py",
@@ -604,7 +693,7 @@ def build_authority(
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
         "worker_service_template": "operations/fidb-bsim-worker@.service",
         "typed_canary_service_template": (
-            "operations/fidb-bsim-typed-canary-v31.service"
+            "operations/fidb-bsim-typed-canary-v32.service"
         ),
         "worker_environment_template": "operations/bsim-worker.env.example",
         "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -621,9 +710,9 @@ def build_authority(
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
     qualification_code_paths = {
-        "campaign_supervisor": "scripts/supervise_bsim_c10_v31.py",
+        "campaign_supervisor": "scripts/supervise_bsim_c10_v32.py",
         "legacy_campaign_supervisor": "scripts/supervise_bsim_c10.py",
-        "work_runner": "scripts/bsim_c10_work_v31.py",
+        "work_runner": "scripts/bsim_c10_work_v32.py",
         "legacy_work_runner": "scripts/bsim_c10_work.py",
         "work_module": "src/fidb_poc/bsim_c10_work.py",
         "work_ledger_schema": "bsim/work-ledger-v2.sql",
@@ -637,10 +726,10 @@ def build_authority(
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
         "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
         "qualification_service_template": (
-            "operations/fidb-bsim-qualification-v31.service"
+            "operations/fidb-bsim-qualification-v32.service"
         ),
         "qualification_terminal_recorder": (
-            "scripts/record_bsim_qualification_terminal_v31.py"
+            "scripts/record_bsim_qualification_terminal_v32.py"
         ),
     }
     qualification_execution: dict[str, Any] = {
@@ -922,7 +1011,7 @@ def build_authority(
             "production C10 materialization requires sealed tool executables"
         )
     if runtime != expected_runtime:
-        raise ValueError("C10 runtime identity is not the reviewed v31 boundary")
+        raise ValueError("C10 runtime identity is not the reviewed v32 boundary")
     execution_root = Path(str(runtime["ghidra_execution_root"])).resolve()
     execution_manifest_object = _verified_path(
         runtime["ghidra_execution_manifest_object_key"],
@@ -1159,6 +1248,9 @@ def build_authority(
         "require_h2_round_trip_omission_identity": function_omissions[
             "require_h2_round_trip_omission_identity"
         ],
+        "explicit_function_omission_exceptions": function_omissions[
+            "explicit_function_omission_exceptions"
+        ],
         "require_function_timeouts_zero": True,
         "require_xml_parse": True,
         "require_semantic_normalizer_implemented_and_digest_bound": True,
@@ -1217,7 +1309,7 @@ def build_authority(
         "require_h2_round_trip": True,
         "require_exact_scheduled_path": True,
         "require_all_strata_before_arm": True,
-        "systemd_unit": "fidb-bsim-qualification-v31.service",
+        "systemd_unit": "fidb-bsim-qualification-v32.service",
     }
     if qualification != expected_qualification:
         raise ValueError("C10 qualification is not the reviewed systemd contract")
@@ -1236,14 +1328,14 @@ def build_authority(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v31.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v32.service",
     }
     if typed_canary != expected_typed_canary:
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")
 
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
-    if authorized_date != "2026-11-11":
-        raise ValueError("C10 intent does not carry the scheduled 2026-11-11 authority")
+    if authorized_date != "2026-11-12":
+        raise ValueError("C10 intent does not carry the scheduled 2026-11-12 authority")
 
     root = {
         "schema_version": PLAN_SCHEMA,
