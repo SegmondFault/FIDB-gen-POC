@@ -226,6 +226,12 @@ _V32_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v32.typed-canary.queue.t
 _V32_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v32/coordinator.sqlite3"
 )
+_V33_QUEUE = Path("bsim/backfill-c10-fresh-v33.queue.toml")
+_V33_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v33.armed.queue.toml")
+_V33_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v33.typed-canary.queue.toml")
+_V33_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v33/coordinator.sqlite3"
+)
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -294,6 +300,7 @@ _V24_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V25_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V26_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V27_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
+_V33_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V34_SEALED_ENTRY_COMMANDS = _SEALED_ENTRY_COMMANDS
 _V14_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V15_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
@@ -309,6 +316,7 @@ _V24_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V25_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V26_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V27_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
+_V33_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _V34_DISABLED_DB_RECOVERY_COMMANDS = _DISABLED_DB_RECOVERY_COMMANDS
 _WORKER_CODE_PATHS = {
     "coordinator_module": "src/fidb_poc/coordinator.py",
@@ -5322,6 +5330,17 @@ def _targets_v32_authority(arguments: argparse.Namespace, root: Path) -> bool:
     )
 
 
+def _targets_v33_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize preserved v33 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V33_QUEUE, _V33_ARMED_QUEUE, _V33_TYPED_CANARY_QUEUE),
+        state_path=_V33_STATE,
+    )
+
+
 def _targets_v34_authority(arguments: argparse.Namespace, root: Path) -> bool:
     """Recognize current v34 authority, including hardlink aliases."""
 
@@ -5366,6 +5385,7 @@ def _require_generation_sealed_entry(
             ("v27", _targets_v27_authority),
             ("v31", _targets_v31_authority),
             ("v32", _targets_v32_authority),
+            ("v33", _targets_v33_authority),
             ("v34", _targets_v34_authority),
         )
         if generation in generations and predicate(arguments, root)
@@ -5495,6 +5515,12 @@ def _require_v32_sealed_entry(arguments: argparse.Namespace) -> None:
     _require_generation_sealed_entry(arguments, generations=frozenset({"v32"}))
 
 
+def _require_v33_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Preserve the historical v33 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v33"}))
+
+
 def _require_v34_sealed_entry(arguments: argparse.Namespace) -> None:
     """Apply the current v34 fail-closed entry boundary."""
 
@@ -5502,7 +5528,7 @@ def _require_v34_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect preserved v14-v27/v31-v32 and current v34 authority routes."""
+    """Protect preserved v14-v27/v31-v33 and current v34 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
@@ -5524,6 +5550,7 @@ def _require_sealed_entry(arguments: argparse.Namespace) -> None:
                 "v27",
                 "v31",
                 "v32",
+                "v33",
                 "v34",
             }
         ),

@@ -959,12 +959,11 @@ def build_authority(
         "python_site_packages_manifest_symlink_policy": (
             "reject-all-symlinks-and-special-files"
         ),
-        "python_site_packages_manifest_sha256": (
-            "e01c691fab293c111580770e70127e60bc8d169a17e005f06f804e42195b2ddc"
+        "python_site_packages_manifest_sha256": runtime.get(
+            "python_site_packages_manifest_sha256"
         ),
-        "python_site_packages_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/e0/"
-            "e01c691fab293c111580770e70127e60bc8d169a17e005f06f804e42195b2ddc.manifest"
+        "python_site_packages_manifest_object_key": runtime.get(
+            "python_site_packages_manifest_object_key"
         ),
         "python_site_packages_manifest_state": "materialized-and-sha256-verified",
         # Pure rendering remains usable for deterministic fixtures while the

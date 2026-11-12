@@ -367,7 +367,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v33.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v34.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -720,7 +720,7 @@ require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v33.service"
+systemd_unit = "fidb-bsim-typed-canary-v34.service"
 
 """
         qualification = """[qualification]
@@ -729,7 +729,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v33.service"
+systemd_unit = "fidb-bsim-qualification-v34.service"
 
 """
         fresh_text = (
@@ -1337,7 +1337,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v33_intent_records_explicit_human_review_before_materialization(
+    def test_v34_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1348,7 +1348,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v33_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v34_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1365,7 +1365,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v33_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v34_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1373,9 +1373,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v33.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v34.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v33.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v34.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1488,23 +1488,23 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v33.py",
+            "scripts/supervise_bsim_c10_v34.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
-            "scripts/record_bsim_typed_terminal_v33.py",
+            "scripts/record_bsim_typed_terminal_v34.py",
             execution["typed_terminal_recorder"],
         )
         self.assertEqual(
-            "operations/fidb-bsim-qualification-v33.service",
+            "operations/fidb-bsim-qualification-v34.service",
             qualification_execution["qualification_service_template"],
         )
         self.assertEqual(
-            "fidb-bsim-qualification-v33.service",
+            "fidb-bsim-qualification-v34.service",
             qualification_execution["qualification_systemd_unit"],
         )
         self.assertEqual(
-            "scripts/record_bsim_qualification_terminal_v33.py",
+            "scripts/record_bsim_qualification_terminal_v34.py",
             qualification_execution["qualification_terminal_recorder"],
         )
         self.assertEqual(
@@ -1570,7 +1570,11 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertTrue(authority["admission"]["require_h2_round_trip_for_every_cell"])
         self.assertNotIn("require_h2_round_trip_for_canaries", authority["admission"])
         self.assertEqual(
-            "/opt/ghidra/support/bsim", authority["profile"]["bsim_launcher"]
+            str(
+                REPOSITORY_ROOT
+                / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC/support/bsim"
+            ),
+            authority["profile"]["bsim_launcher"],
         )
         self.assertEqual(64, len(authority["profile"]["bsim_launcher_sha256"]))
         self.assertEqual(
@@ -1591,7 +1595,13 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         for profile_key, execution_key in profile_aliases.items():
             with self.subTest(profile_key=profile_key):
                 self.assertEqual(profile[profile_key], execution[execution_key])
-        self.assertEqual("/opt/ghidra", profile["ghidra_execution_root"])
+        self.assertEqual(
+            str(
+                REPOSITORY_ROOT
+                / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC"
+            ),
+            profile["ghidra_execution_root"],
+        )
         self.assertEqual(
             "fidb-ghidra-regular-file-sha256sum-manifest/v1",
             profile["ghidra_execution_manifest_schema"],
@@ -1609,22 +1619,26 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             profile["ghidra_execution_manifest_symlink_policy"],
         )
         self.assertEqual(
-            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee",
+            "b581a28d54a37be54869d890fb0e30bf0c5b1596e565b468c0f366ef2965f0c6",
             profile["ghidra_execution_manifest_sha256"],
         )
         self.assertEqual(
-            "artifacts/bsim/profiles/sha256/e0/"
-            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee.manifest",
+            "artifacts/bsim/profiles/sha256/b5/"
+            "b581a28d54a37be54869d890fb0e30bf0c5b1596e565b468c0f366ef2965f0c6.manifest",
             profile["ghidra_execution_manifest_object_key"],
         )
         self.assertEqual(
-            "/usr/lib/jvm/java-21-openjdk/bin/java", profile["java_executable"]
+            str(
+                REPOSITORY_ROOT
+                / "var/runtime/bsim-v34/jdk-25.0.5+8/bin/java"
+            ),
+            profile["java_executable"],
         )
         self.assertEqual(
-            "5bf34272ca8acb9cd00c0e0702e2c3080526dea8bd044b01666414373e69b9a3",
+            "1bf1aaef01e4f8d7c85d913c60fb2ee4624cbe54d4053254c59657b7ea913b25",
             profile["java_executable_sha256"],
         )
-        self.assertEqual("21.0.12.1+1", profile["java_runtime_version"])
+        self.assertEqual("25.0.5+8-LTS", profile["java_runtime_version"])
         self.assertEqual(
             "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
             profile["java_tool_options"],
