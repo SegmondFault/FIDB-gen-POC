@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -8,6 +9,7 @@ import unittest
 from scripts.snapshot_bsim_successor_population import (
     _canonical_sha256,
     build_successor_population,
+    build_terminal_recovery_population,
 )
 
 
@@ -94,6 +96,106 @@ class SuccessorPopulationTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "outside its quarantine set"):
             self._build()
+
+    def test_builds_exact_terminal_recovery_population(self) -> None:
+        self.snapshot.update(
+            {
+                "paused": False,
+                "execution_block": {
+                    "active": False,
+                    "batch_id": None,
+                    "admission_id": None,
+                    "lookahead": {"active": False},
+                    "tails": [],
+                },
+                "last_event_id": 101,
+                "events": [
+                    {
+                        "event_id": 101,
+                        "event_type": "batch.drained",
+                        "batch_id": "c10-openssl",
+                        "payload": {
+                            "admission_id": "c" * 64,
+                            "terminal_policy": "success-or-active-quarantine",
+                        },
+                    }
+                ],
+            }
+        )
+        self.snapshot["jobs"] = [
+            {
+                **row,
+                "state": "failed" if row["position"] == 2 else "complete",
+                "error": (
+                    "BSimCaptureProcessError: deterministic"
+                    if row["position"] == 2
+                    else None
+                ),
+            }
+            for row in self.snapshot["jobs"]
+        ]
+
+        document = build_terminal_recovery_population(
+            project_root=self.root,
+            state=self.state,
+            snapshot=self.snapshot,
+            batch="c10-openssl",
+            expected_jobs=3,
+            implementation_commit="f" * 40,
+        )
+
+        self.assertEqual(
+            {"complete": 2, "quarantined": 1, "unfinished": 0},
+            document["counts"],
+        )
+        self.assertEqual(
+            ["complete", "quarantined", "complete"],
+            [row["predecessor_state"] for row in document["cells"]],
+        )
+        self.assertEqual(
+            hashlib.sha256(b"BSimCaptureProcessError: deterministic").hexdigest(),
+            document["cells"][1]["failure_error_sha256"],
+        )
+        core = dict(document)
+        population_sha256 = core.pop("population_sha256")
+        self.assertEqual(_canonical_sha256(core), population_sha256)
+
+    def test_terminal_recovery_rejects_nonterminal_or_post_drain_state(self) -> None:
+        self.snapshot.update(
+            {
+                "paused": False,
+                "execution_block": {
+                    "active": False,
+                    "batch_id": None,
+                    "admission_id": None,
+                    "lookahead": {"active": False},
+                    "tails": [],
+                },
+                "last_event_id": 102,
+                "events": [
+                    {
+                        "event_id": 101,
+                        "event_type": "batch.drained",
+                        "batch_id": "c10-openssl",
+                        "payload": {
+                            "admission_id": "c" * 64,
+                            "terminal_policy": "success-or-active-quarantine",
+                        },
+                    }
+                ],
+            }
+        )
+        self.snapshot["jobs"][2]["error"] = "deterministic"
+
+        with self.assertRaisesRegex(ValueError, "not completely terminal"):
+            build_terminal_recovery_population(
+                project_root=self.root,
+                state=self.state,
+                snapshot=self.snapshot,
+                batch="c10-openssl",
+                expected_jobs=3,
+                implementation_commit="f" * 40,
+            )
 
 
 if __name__ == "__main__":
