@@ -579,12 +579,23 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
             ("systemctl", "/usr/bin/systemctl"),
         )
     )
+    ghidra_execution_root = profile.get("ghidra_execution_root")
+    java_home = profile.get("java_home")
+    java_executable = profile.get("java_executable")
+    sealed_runtime_paths_valid = all(
+        isinstance(value, str)
+        and Path(value).is_absolute()
+        and ".." not in Path(value).parts
+        for value in (ghidra_execution_root, java_home, java_executable)
+    )
+    if sealed_runtime_paths_valid:
+        sealed_runtime_paths_valid = (
+            Path(java_executable) == Path(java_home) / "bin/java"
+        )
     if "ghidra_execution_root" in profile and (
-        profile.get("ghidra_execution_root") != "/opt/ghidra"
+        not sealed_runtime_paths_valid
         or profile.get("ghidra_execution_manifest_symlink_policy")
         != "reject-all-symlinks-and-special-files"
-        or profile.get("java_home") != "/usr/lib/jvm/java-21-openjdk"
-        or profile.get("java_executable") != "/usr/lib/jvm/java-21-openjdk/bin/java"
         or profile.get("java_tool_options")
         != "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
         or profile.get("java_vm_args") != []

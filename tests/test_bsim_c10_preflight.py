@@ -386,12 +386,12 @@ class C10PreflightTests(unittest.TestCase):
             "hardware_sensors_executable_sha256": "d" * 64,
             "systemctl_executable": "/usr/bin/systemctl",
             "systemctl_executable_sha256": "e" * 64,
-            "ghidra_execution_root": "/opt/ghidra",
+            "ghidra_execution_root": "/srv/fidb/ghidra-12.2",
             "ghidra_execution_manifest_symlink_policy": (
                 "reject-all-symlinks-and-special-files"
             ),
-            "java_home": "/usr/lib/jvm/java-21-openjdk",
-            "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",
+            "java_home": "/srv/fidb/jdk-25.0.5+8",
+            "java_executable": "/srv/fidb/jdk-25.0.5+8/bin/java",
             "java_tool_options": "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
             "java_vm_args": [],
             "java_active_processor_count": 4,
@@ -420,6 +420,13 @@ class C10PreflightTests(unittest.TestCase):
         _plan_contract(plan)
 
         plan["profile"]["java_tool_options"] = "-Xmx8g"
+        with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
+            _plan_contract(plan)
+
+        plan["profile"][
+            "java_tool_options"
+        ] = "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+        plan["profile"]["java_executable"] = "/srv/fidb/other-jdk/bin/java"
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
