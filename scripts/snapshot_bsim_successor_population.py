@@ -310,8 +310,15 @@ def main() -> int:
             raise SystemExit("cutover receipt does not bind the selected predecessor")
 
     implementation_commit = _git("rev-parse", "HEAD")
-    if _git("status", "--porcelain", "--untracked-files=no"):
-        raise SystemExit("successor snapshot implementation has tracked modifications")
+    if _git(
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        "scripts/snapshot_bsim_successor_population.py",
+        "src",
+    ):
+        raise SystemExit("successor snapshot implementation has source modifications")
 
     with Coordinator(
         state,
