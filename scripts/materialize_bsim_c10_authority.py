@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v33"
+CURRENT_GENERATION = "v34"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -352,9 +352,9 @@ def _seal_closed_set_import_path(profile: Mapping[str, Any]) -> None:
     source_root = PROJECT_ROOT / "src"
     site_packages = PROJECT_ROOT / ".venv/lib/python3.14/site-packages"
     if profile.get("python_project_source") != "src":
-        raise ValueError("closed-set planner python_project_source differs from v33")
+        raise ValueError("closed-set planner python_project_source differs from v34")
     if profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages":
-        raise ValueError("closed-set planner python_site_packages differs from v33")
+        raise ValueError("closed-set planner python_site_packages differs from v34")
     expected_observed = [
         "/usr/lib/python314.zip",
         "/usr/lib/python3.14",
@@ -426,14 +426,14 @@ def _require_cli_source_authority(intent_path: Path) -> dict[str, str]:
         intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
         runtime = intent.get("runtime")
         if not isinstance(runtime, dict):
-            raise ValueError("v33 intent lacks its runtime authority")
+            raise ValueError("v34 intent lacks its runtime authority")
         return helper.require_clean_source_authority(
             PROJECT_ROOT,
             intent_path=intent_path,
             runtime=runtime,
         )
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError) as error:
-        raise SystemExit(f"v33 source-authority gate failed: {error}") from error
+        raise SystemExit(f"v34 source-authority gate failed: {error}") from error
 
 
 def sha256_file(path: Path) -> str:
@@ -588,18 +588,18 @@ def build_authority(
     if set(continuation) != expected_continuation_keys:
         raise ValueError("C10 continuation contract keys are not exact")
     if (
-        continuation["mode"] != "quarantined-cells-after-reviewed-terminal"
+        continuation["mode"] != "quarantined-cells-after-reviewed-cutover"
         or continuation["predecessor_campaign"]
-        != "c10-bsim-fresh-sealed-generation-v31"
+        != "c10-bsim-fresh-sealed-generation-v30"
         or continuation["predecessor_batch"] != "c10-openssl"
-        or continuation["expected_predecessor_jobs"] != 100
-        or continuation["expected_recovery_cells"] != 2
+        or continuation["expected_predecessor_jobs"] != 222
+        or continuation["expected_recovery_cells"] != 6
         or continuation["included_predecessor_states"] != ["quarantined"]
         or continuation["selected_predecessor_state"] != "quarantined"
         or continuation["unselected_predecessor_role"]
-        != "external-predecessor-evidence"
+        != "external-successor-evidence"
     ):
-        raise ValueError("C10 continuation is not the reviewed v31-to-v33 boundary")
+        raise ValueError("C10 continuation is not the reviewed v30-to-v34 boundary")
     continuation_path = _verified_path(
         continuation["population_manifest"],
         continuation["population_manifest_sha256"],
@@ -626,17 +626,23 @@ def build_authority(
         != continuation["population_sha256"]
         or predecessor.get("campaign_id") != continuation["predecessor_campaign"]
         or predecessor.get("batch_id") != continuation["predecessor_batch"]
-        or predecessor.get("terminal_event_type") != "batch.drained"
-        or predecessor.get("terminal_policy") != "success-or-active-quarantine"
+        or predecessor.get("final_event_id") != 7181
+        or predecessor.get("cutover_authority_sha256")
+        != "4bd139b52610eb4a67a8b675770376c620788c36ba4826ed0ebc8f2635634472"
         or not valid_counts
         or sum(counts.values()) != continuation["expected_predecessor_jobs"]
-        or counts.get("complete") != 98
+        or counts.get("complete") != 116
         or counts.get("quarantined") != continuation["expected_recovery_cells"]
-        or counts.get("unfinished") != 0
+        or counts.get("unfinished") != 100
         or not isinstance(cells, list)
         or len(cells) != continuation["expected_predecessor_jobs"]
     ):
-        raise ValueError("predecessor terminal population differs from the intent")
+        raise ValueError("predecessor cutover population differs from the intent")
+    _verified_path(
+        str(predecessor["cutover_receipt"]),
+        str(predecessor["cutover_receipt_sha256"]),
+        "predecessor cutover receipt",
+    )
 
     bridge = dict(intent["analysis_policy_bridge"])
     _verified_path(bridge["path"], bridge["sha256"], "analysis-policy bridge")
@@ -667,7 +673,7 @@ def build_authority(
         ),
         "work_materializer": "scripts/plan_bsim_c10.py",
         "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
-        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v33.py",
+        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v34.py",
         "capture_driver": "scripts/capture_bsim_objects.py",
         "capture_support_driver": "scripts/capture_bsim_project.py",
         "catalogue_builder": "scripts/build_bsim_capture_catalogue.py",
@@ -693,7 +699,7 @@ def build_authority(
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
         "worker_service_template": "operations/fidb-bsim-worker@.service",
         "typed_canary_service_template": (
-            "operations/fidb-bsim-typed-canary-v33.service"
+            "operations/fidb-bsim-typed-canary-v34.service"
         ),
         "worker_environment_template": "operations/bsim-worker.env.example",
         "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -710,9 +716,9 @@ def build_authority(
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
     qualification_code_paths = {
-        "campaign_supervisor": "scripts/supervise_bsim_c10_v33.py",
+        "campaign_supervisor": "scripts/supervise_bsim_c10_v34.py",
         "legacy_campaign_supervisor": "scripts/supervise_bsim_c10.py",
-        "work_runner": "scripts/bsim_c10_work_v33.py",
+        "work_runner": "scripts/bsim_c10_work_v34.py",
         "legacy_work_runner": "scripts/bsim_c10_work.py",
         "work_module": "src/fidb_poc/bsim_c10_work.py",
         "work_ledger_schema": "bsim/work-ledger-v2.sql",
@@ -726,10 +732,10 @@ def build_authority(
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
         "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
         "qualification_service_template": (
-            "operations/fidb-bsim-qualification-v33.service"
+            "operations/fidb-bsim-qualification-v34.service"
         ),
         "qualification_terminal_recorder": (
-            "scripts/record_bsim_qualification_terminal_v33.py"
+            "scripts/record_bsim_qualification_terminal_v34.py"
         ),
     }
     qualification_execution: dict[str, Any] = {
@@ -765,8 +771,13 @@ def build_authority(
         qualification_execution[f"{key}_sha256"] = sha256_file(path)
 
     runtime = dict(intent["runtime"])
+    expected_runtime_root = (
+        PROJECT_ROOT / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC"
+    ).resolve()
+    expected_ghidra_root = expected_runtime_root / "Ghidra"
+    expected_java_home = (PROJECT_ROOT / "var/runtime/bsim-v34/jdk-25.0.5+8").resolve()
     expected_runtime = {
-        "ghidra_execution_root": "/opt/ghidra",
+        "ghidra_execution_root": str(expected_runtime_root),
         "ghidra_execution_manifest_schema": (
             "fidb-ghidra-regular-file-sha256sum-manifest/v1"
         ),
@@ -779,15 +790,76 @@ def build_authority(
         "ghidra_execution_manifest_symlink_policy": (
             "reject-all-symlinks-and-special-files"
         ),
-        "ghidra_execution_manifest_sha256": (
-            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee"
+        "ghidra_execution_manifest_sha256": runtime.get(
+            "ghidra_execution_manifest_sha256"
         ),
-        "ghidra_execution_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/e0/"
-            "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee.manifest"
+        "ghidra_execution_manifest_object_key": runtime.get(
+            "ghidra_execution_manifest_object_key"
         ),
         "ghidra_execution_manifest_state": "materialized-and-sha256-verified",
-        "java_home": "/usr/lib/jvm/java-21-openjdk",
+        "ghidra_profile_id": "ghidra-12.2-public-medium-nosize-callgraph-v1",
+        "ghidra_version": "12.2 PUBLIC",
+        "ghidra_build": "2026-Oct-16 1220 UTC",
+        "ghidra_application_properties": str(
+            expected_ghidra_root / "application.properties"
+        ),
+        "ghidra_application_properties_sha256": runtime.get(
+            "ghidra_application_properties_sha256"
+        ),
+        "ghidra_runtime_root": str(expected_ghidra_root),
+        "ghidra_runtime_manifest_schema": (
+            "fidb-ghidra-regular-file-sha256sum-manifest/v1"
+        ),
+        "ghidra_runtime_manifest_algorithm": (
+            "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+        ),
+        "ghidra_runtime_manifest_path_spelling": (
+            "dot-slash-prefixed-posix-relative-paths"
+        ),
+        "ghidra_runtime_manifest_symlink_policy": (
+            "reject-all-symlinks-and-special-files"
+        ),
+        "ghidra_runtime_manifest_sha256": runtime.get(
+            "ghidra_runtime_manifest_sha256"
+        ),
+        "ghidra_runtime_manifest_object_key": runtime.get(
+            "ghidra_runtime_manifest_object_key"
+        ),
+        "ghidra_runtime_manifest_state": "materialized-and-sha256-verified",
+        "bsim_jar": str(expected_ghidra_root / "Features/BSim/lib/BSim.jar"),
+        "bsim_jar_sha256": runtime.get("bsim_jar_sha256"),
+        "generic_jar": str(expected_ghidra_root / "Framework/Generic/lib/Generic.jar"),
+        "generic_jar_sha256": runtime.get("generic_jar_sha256"),
+        "decompiler_jar": str(
+            expected_ghidra_root / "Features/Decompiler/lib/Decompiler.jar"
+        ),
+        "decompiler_jar_sha256": runtime.get("decompiler_jar_sha256"),
+        "software_modeling_jar": str(
+            expected_ghidra_root
+            / "Framework/SoftwareModeling/lib/SoftwareModeling.jar"
+        ),
+        "software_modeling_jar_sha256": runtime.get(
+            "software_modeling_jar_sha256"
+        ),
+        "base_jar": str(expected_ghidra_root / "Features/Base/lib/Base.jar"),
+        "base_jar_sha256": runtime.get("base_jar_sha256"),
+        "native_decompiler": str(
+            expected_ghidra_root
+            / "Features/Decompiler/os/linux_x86_64/decompile"
+        ),
+        "native_decompiler_sha256": runtime.get("native_decompiler_sha256"),
+        "configuration_path": str(
+            expected_ghidra_root / "Features/BSim/data/medium_nosize.xml"
+        ),
+        "configuration_sha256": runtime.get("configuration_sha256"),
+        "weights_path": str(
+            expected_ghidra_root / "Features/BSim/data/lshweights_nosize.xml"
+        ),
+        "weights_sha256": runtime.get("weights_sha256"),
+        "decompiler_signature_minor": 2,
+        "exporter_id": "ghidra-bsim-generatesigs-12.2-public",
+        "exporter_sha256": runtime.get("exporter_sha256"),
+        "java_home": str(expected_java_home),
         "java_home_manifest_schema": (
             "fidb-java-home-regular-file-sha256sum-manifest/v1"
         ),
@@ -800,19 +872,14 @@ def build_authority(
             "reject-broken-special-and-cycles"
         ),
         "java_home_manifest_excluded_paths": ["./man"],
-        "java_home_manifest_sha256": (
-            "974095e4f588544db1bb6bc423ff88c4b5b4839a7185e7194aa01070c3e4451f"
-        ),
-        "java_home_manifest_object_key": (
-            "artifacts/bsim/profiles/sha256/97/"
-            "974095e4f588544db1bb6bc423ff88c4b5b4839a7185e7194aa01070c3e4451f.manifest"
+        "java_home_manifest_sha256": runtime.get("java_home_manifest_sha256"),
+        "java_home_manifest_object_key": runtime.get(
+            "java_home_manifest_object_key"
         ),
         "java_home_manifest_state": "materialized-and-sha256-verified",
-        "java_executable": "/usr/lib/jvm/java-21-openjdk/bin/java",
-        "java_executable_sha256": (
-            "5bf34272ca8acb9cd00c0e0702e2c3080526dea8bd044b01666414373e69b9a3"
-        ),
-        "java_runtime_version": "21.0.12.1+1",
+        "java_executable": str(expected_java_home / "bin/java"),
+        "java_executable_sha256": runtime.get("java_executable_sha256"),
+        "java_runtime_version": "25.0.5+8-LTS",
         "java_tool_options": "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4",
         "java_vm_args": [],
         "java_active_processor_count": 4,
@@ -1011,12 +1078,17 @@ def build_authority(
             "production C10 materialization requires sealed tool executables"
         )
     if runtime != expected_runtime:
-        raise ValueError("C10 runtime identity is not the reviewed v33 boundary")
+        raise ValueError("C10 runtime identity is not the reviewed v34 boundary")
     execution_root = Path(str(runtime["ghidra_execution_root"])).resolve()
     execution_manifest_object = _verified_path(
         runtime["ghidra_execution_manifest_object_key"],
         runtime["ghidra_execution_manifest_sha256"],
         "Ghidra execution-root manifest",
+    )
+    runtime_manifest_object = _verified_path(
+        runtime["ghidra_runtime_manifest_object_key"],
+        runtime["ghidra_runtime_manifest_sha256"],
+        "Ghidra runtime-root manifest",
     )
     source_root = str(PROJECT_ROOT / "src")
     if source_root not in sys.path:
@@ -1047,6 +1119,41 @@ def build_authority(
             or observed_manifest.read_bytes() != execution_manifest_object.read_bytes()
         ):
             raise ValueError("Ghidra execution root differs from its reviewed manifest")
+        observed_runtime_manifest = Path(temporary) / "ghidra-runtime.manifest"
+        observed_runtime = materialize_runtime_manifest(
+            Path(str(runtime["ghidra_runtime_root"])), observed_runtime_manifest
+        )
+        if (
+            observed_runtime["manifest"]["sha256"]
+            != runtime["ghidra_runtime_manifest_sha256"]
+            or observed_runtime_manifest.read_bytes()
+            != runtime_manifest_object.read_bytes()
+        ):
+            raise ValueError("Ghidra runtime root differs from its reviewed manifest")
+
+    for digest_key, path_key in (
+        ("ghidra_application_properties_sha256", "ghidra_application_properties"),
+        ("bsim_jar_sha256", "bsim_jar"),
+        ("generic_jar_sha256", "generic_jar"),
+        ("decompiler_jar_sha256", "decompiler_jar"),
+        ("software_modeling_jar_sha256", "software_modeling_jar"),
+        ("base_jar_sha256", "base_jar"),
+        ("native_decompiler_sha256", "native_decompiler"),
+        ("configuration_sha256", "configuration_path"),
+        ("weights_sha256", "weights_path"),
+    ):
+        path = Path(str(runtime[path_key]))
+        digest = runtime[digest_key]
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or not isinstance(digest, str)
+            or len(digest) != 64
+            or sha256_file(path) != digest
+        ):
+            raise ValueError(f"reviewed Ghidra runtime identity changed: {path_key}")
+    if runtime["exporter_sha256"] != runtime["bsim_jar_sha256"]:
+        raise ValueError("reviewed BSim exporter differs from its JAR")
 
     java = Path(str(runtime["java_executable"]))
     if (
@@ -1103,6 +1210,7 @@ def build_authority(
 
     profile = dict(parent["profile"])
     profile.update(runtime)
+    profile["id"] = str(profile.pop("ghidra_profile_id"))
     if source_revision is not None:
         profile.update(source_revision)
     bsim_launcher = execution_root / "support/bsim"
@@ -1309,7 +1417,7 @@ def build_authority(
         "require_h2_round_trip": True,
         "require_exact_scheduled_path": True,
         "require_all_strata_before_arm": True,
-        "systemd_unit": "fidb-bsim-qualification-v33.service",
+        "systemd_unit": "fidb-bsim-qualification-v34.service",
     }
     if qualification != expected_qualification:
         raise ValueError("C10 qualification is not the reviewed systemd contract")
@@ -1328,7 +1436,7 @@ def build_authority(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v33.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v34.service",
     }
     if typed_canary != expected_typed_canary:
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Build content-addressed Java and Python runtime manifests.
+"""Build content-addressed Ghidra, Java and Python runtime manifests.
 
-The default mode is read-only and prints the exact TOML fields for the v33
+The default mode is read-only and prints the exact TOML fields for the v34
 intent.  ``--write`` additionally installs immutable manifest bytes beneath
 ``artifacts/bsim/profiles/sha256``.  ``--update-intent`` performs the one
-supported deterministic update of the reviewed v33 intent; generated campaign
+supported deterministic update of the reviewed v34 intent; generated campaign
 authority remains outside this tool's scope.
 """
 
@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 import subprocess
 import sys
 import tempfile
+import tomllib
 import types
 from typing import Mapping
 
@@ -46,6 +47,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/record_bsim_typed_terminal_v28.py",
     "scripts/record_bsim_typed_terminal_v29.py",
     "scripts/record_bsim_typed_terminal_v33.py",
+    "scripts/record_bsim_typed_terminal_v34.py",
     "scripts/record_bsim_qualification_terminal.py",
     "scripts/record_bsim_qualification_terminal_v19.py",
     "scripts/record_bsim_qualification_terminal_v21.py",
@@ -58,6 +60,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/record_bsim_qualification_terminal_v28.py",
     "scripts/record_bsim_qualification_terminal_v29.py",
     "scripts/record_bsim_qualification_terminal_v33.py",
+    "scripts/record_bsim_qualification_terminal_v34.py",
     "scripts/capture_bsim_objects.py",
     "scripts/capture_bsim_project.py",
     "scripts/build_bsim_capture_catalogue.py",
@@ -81,6 +84,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/supervise_bsim_c10_v28.py",
     "scripts/supervise_bsim_c10_v29.py",
     "scripts/supervise_bsim_c10_v33.py",
+    "scripts/supervise_bsim_c10_v34.py",
     "scripts/bsim_c10_work.py",
     "scripts/bsim_c10_work_v14.py",
     "scripts/bsim_c10_work_v15.py",
@@ -98,6 +102,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/bsim_c10_work_v28.py",
     "scripts/bsim_c10_work_v29.py",
     "scripts/bsim_c10_work_v33.py",
+    "scripts/bsim_c10_work_v34.py",
     "scripts/probe_bsim_qualification_v18.py",
     "scripts/probe_bsim_qualification_v19.py",
     "scripts/probe_bsim_qualification_v21.py",
@@ -110,6 +115,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "scripts/probe_bsim_qualification_v28.py",
     "scripts/probe_bsim_qualification_v29.py",
     "scripts/probe_bsim_qualification_v33.py",
+    "scripts/probe_bsim_qualification_v34.py",
     "scripts/resolve_bsim_c10_workers.py",
     "scripts/preflight_bsim_c10.py",
     "operations/fidb-bsim-worker@.service",
@@ -129,6 +135,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "operations/fidb-bsim-typed-canary-v28.service",
     "operations/fidb-bsim-typed-canary-v29.service",
     "operations/fidb-bsim-typed-canary-v33.service",
+    "operations/fidb-bsim-typed-canary-v34.service",
     "operations/fidb-bsim-qualification-v18.service",
     "operations/fidb-bsim-qualification-v19.service",
     "operations/fidb-bsim-qualification-v21.service",
@@ -141,6 +148,7 @@ AUTHORITATIVE_GIT_PATHS = (
     "operations/fidb-bsim-qualification-v28.service",
     "operations/fidb-bsim-qualification-v29.service",
     "operations/fidb-bsim-qualification-v33.service",
+    "operations/fidb-bsim-qualification-v34.service",
     "operations/bsim-worker.env.example",
     "bsim/work-ledger-v2.sql",
 )
@@ -293,6 +301,7 @@ def _install_runtime_api(module: object) -> None:
         "JAVA_HOME_MANIFEST_EXCLUDED_PATHS",
         "JAVA_HOME_MANIFEST_SYMLINK_POLICY",
         "HOST_OS_TCB_RESIDUAL",
+        "GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY",
         "NATIVE_RUNTIME_LIBRARY_PATHS",
         "PYTHON_PROJECT_SOURCE_EXCLUDED_DIRECTORY_NAMES",
         "PYTHON_PROJECT_SOURCE_MANIFEST_SCHEMA",
@@ -306,6 +315,7 @@ def _install_runtime_api(module: object) -> None:
         "PYTHON_STDLIB_REQUIRED_ABSENT_PATHS",
         "RUNTIME_MANIFEST_ALGORITHM",
         "RUNTIME_MANIFEST_PATH_SPELLING",
+        "RUNTIME_MANIFEST_SCHEMA",
         "RUNTIME_MANIFEST_STATE",
         "SEALED_TOOL_EXECUTABLE_PATHS",
         "_java_runtime_version",
@@ -664,7 +674,7 @@ def _native_runtime_libraries_line(
 def _update_intent(
     project_root: Path, groups: tuple[tuple[str, list[str]], ...]
 ) -> None:
-    intent = project_root / "bsim/backfill-c10-fresh-v33.intent.toml"
+    intent = project_root / "bsim/backfill-c10-fresh-v34.intent.toml"
     original = intent.read_text(encoding="utf-8")
     lines = original.splitlines()
     try:
@@ -673,7 +683,7 @@ def _update_intent(
             index for index in range(start, len(lines)) if lines[index].startswith("[")
         )
     except (ValueError, StopIteration) as error:
-        raise ValueError("v33 intent lacks a bounded [runtime] section") from error
+        raise ValueError("v34 intent lacks a bounded [runtime] section") from error
 
     generated_keys = {
         line.split("=", 1)[0].strip()
@@ -703,7 +713,7 @@ def _update_intent(
             rendered.extend(pending.pop(key))
     if pending:
         raise ValueError(
-            "v33 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
+            "v34 intent lacks runtime insertion anchors: " + ", ".join(sorted(pending))
         )
     replacement = [*lines[:start], *rendered, *lines[end:]]
     updated = "\n".join(replacement) + "\n"
@@ -730,7 +740,9 @@ def _update_intent(
 
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
-        description=("Compute v33 Java, Python, package, and source-tree authority")
+        description=(
+            "Compute v34 Ghidra, Java, Python, package, and source-tree authority"
+        )
     )
     result.add_argument("--project-root", type=Path, default=PROJECT_ROOT)
     result.add_argument(
@@ -742,7 +754,7 @@ def parser() -> argparse.ArgumentParser:
         "--update-intent",
         action="store_true",
         help=(
-            "replace only generated runtime fields in the v33 intent; requires --write"
+            "replace only generated runtime fields in the v34 intent; requires --write"
         ),
     )
     return result
@@ -758,7 +770,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     if arguments.update_intent and not arguments.write:
         raise ValueError("--update-intent requires --write")
-    intent_path = project_root / "bsim/backfill-c10-fresh-v33.intent.toml"
+    intent_path = project_root / "bsim/backfill-c10-fresh-v34.intent.toml"
     try:
         revision = require_clean_source_authority(
             project_root,
@@ -772,7 +784,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
     _install_runtime_api(_load_verified_runtime_api(project_root))
-    java_home = Path("/usr/lib/jvm/java-21-openjdk")
+    intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
+    runtime = intent.get("runtime")
+    if not isinstance(runtime, dict):
+        raise ValueError("v34 intent lacks its runtime authority")
+    ghidra_execution_root = Path(str(runtime["ghidra_execution_root"]))
+    ghidra_runtime_root = Path(str(runtime["ghidra_runtime_root"]))
+    java_home = Path(str(runtime["java_home"]))
     java_executable = java_home / "bin/java"
     python_executable = project_root / ".venv/bin/python"
     python_resolved_executable = python_executable.resolve()
@@ -791,6 +809,41 @@ def main(argv: list[str] | None = None) -> int:
                 "path": spelling,
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             }
+        )
+    ghidra_execution_fields = _fields(
+        project_root=project_root,
+        root=ghidra_execution_root,
+        prefix="ghidra_execution_manifest",
+        schema=RUNTIME_MANIFEST_SCHEMA,
+        symlink_policy=GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+        write=arguments.write,
+    )
+    ghidra_runtime_fields = _fields(
+        project_root=project_root,
+        root=ghidra_runtime_root,
+        prefix="ghidra_runtime_manifest",
+        schema=RUNTIME_MANIFEST_SCHEMA,
+        symlink_policy=GHIDRA_EXECUTION_MANIFEST_SYMLINK_POLICY,
+        write=arguments.write,
+    )
+    ghidra_identity_fields = []
+    for digest_key, path_key in (
+        ("ghidra_application_properties_sha256", "ghidra_application_properties"),
+        ("bsim_jar_sha256", "bsim_jar"),
+        ("generic_jar_sha256", "generic_jar"),
+        ("decompiler_jar_sha256", "decompiler_jar"),
+        ("software_modeling_jar_sha256", "software_modeling_jar"),
+        ("base_jar_sha256", "base_jar"),
+        ("native_decompiler_sha256", "native_decompiler"),
+        ("configuration_sha256", "configuration_path"),
+        ("weights_sha256", "weights_path"),
+        ("exporter_sha256", "bsim_jar"),
+    ):
+        path = Path(str(runtime[path_key]))
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"Ghidra runtime file is unavailable: {path}")
+        ghidra_identity_fields.append(
+            f'{digest_key} = "{hashlib.sha256(path.read_bytes()).hexdigest()}"'
         )
     java_fields = _fields(
         project_root=project_root,
@@ -872,6 +925,11 @@ def main(argv: list[str] | None = None) -> int:
         + "]",
     ]
     groups = (
+        ("ghidra_execution_root", ghidra_execution_fields),
+        (
+            "ghidra_runtime_root",
+            [*ghidra_runtime_fields, *ghidra_identity_fields],
+        ),
         ("java_home", java_fields),
         ("java_executable", java_identity_fields),
         (

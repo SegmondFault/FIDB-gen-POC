@@ -695,7 +695,7 @@ def _typed_canary_descriptor(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v33.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v34.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1356,6 +1356,18 @@ def _apply_successor_continuation(
             "included_predecessor_states": ["quarantined"],
             "selected_predecessor_state": "quarantined",
             "unselected_predecessor_role": "external-predecessor-evidence",
+        }
+        selected_state = "quarantined"
+        unselected_role = str(specification.get("unselected_predecessor_role"))
+        expected_selected_cells = specification.get("expected_recovery_cells")
+    elif mode == "quarantined-cells-after-reviewed-cutover":
+        expected_contract = {
+            "predecessor_campaign": "c10-bsim-fresh-sealed-generation-v30",
+            "predecessor_batch": "c10-openssl",
+            "expected_predecessor_jobs": 222,
+            "included_predecessor_states": ["quarantined"],
+            "selected_predecessor_state": "quarantined",
+            "unselected_predecessor_role": "external-successor-evidence",
         }
         selected_state = "quarantined"
         unselected_role = str(specification.get("unselected_predecessor_role"))
