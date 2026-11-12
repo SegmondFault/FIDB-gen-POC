@@ -168,6 +168,14 @@ requires zero unexplained errors and zero vector-hash conflicts, and requires
 scratch-H2 dump/restore to preserve the exact omission identity.  The known
 OpenSSL MIPS O0 p95 canary has one reproducible omitted function among 21,712
 eligible functions; any broader loss remains quarantine evidence.
+An authority may additionally name a deterministic exception only by binding
+the exact source-cell identity and cell-seal SHA-256, exact input SHA-256 and
+Ghidra executable MD5, Program path/name/language/compiler identity, eligible
+function count, and the complete sorted `(name, address)` omission set. Those
+functions are subtracted before applying the ordinary one-function/100 ppm
+ceiling, so any additional omission still fails closed. The exception remains
+subject to zero unexplained errors and exact scratch-H2 omission round-trip;
+neither a route-wide nor a count-only exception is admissible.
 
 - `backfill-c53-v1.toml` fixes the initial C53 population, BSim profile,
   admission gates and storage boundary.

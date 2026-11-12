@@ -168,6 +168,104 @@ class BSimEvidenceTests(unittest.TestCase):
                 },
             )
 
+    def test_exact_omission_exception_is_cell_asset_and_function_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            xml = signature_xml().replace(
+                "</execlist>",
+                '<fdesc name="function_three" addr="0x3000"></fdesc>\n'
+                '<fdesc name="function_two" addr="0x2000"></fdesc>\n'
+                "</execlist>",
+            )
+            (root / f"sigs_{MD5}").write_text(xml, encoding="utf-8")
+            profile = profile_signature_directory(root)
+            expected = inventory()
+            expected["programs"][0]["functions"].extend(
+                [
+                    {
+                        "name": "function_two",
+                        "address": "0000000000002000",
+                        "eligibility": "eligible",
+                    },
+                    {
+                        "name": "function_three",
+                        "address": "0000000000003000",
+                        "eligibility": "eligible",
+                    },
+                ]
+            )
+            reconciliation = reconcile_profile(profile, expected)
+
+        source_cell = {
+            "source_cell_id": "job-source/attempt-1",
+            "exact_identity": "example@1:x86:gcc:o2",
+            "cell_seal": {"sha256": "b" * 64},
+        }
+        exception = {
+            "exception_id": "example-vectorless-v1",
+            "source_cell_id": source_cell["source_cell_id"],
+            "exact_identity": source_cell["exact_identity"],
+            "cell_seal_sha256": source_cell["cell_seal"]["sha256"],
+            "input_sha256": INPUT_SHA256,
+            "executable_md5": MD5,
+            "domain_path": "/0001-example.o",
+            "name": "0001-example.o",
+            "language_id": "x86:LE:64:default",
+            "compiler_spec_id": "gcc",
+            "functions_eligible": 3,
+            "explicit_function_omissions": [
+                {"name": "function_three", "address": "0000000000003000"},
+                {"name": "function_two", "address": "0000000000002000"},
+            ],
+        }
+        policy = {
+            "allow_explicit_function_omissions": True,
+            "max_explicit_function_omissions_per_asset": 0,
+            "max_explicit_function_omission_rate_ppm": 0,
+            "require_zero_unexplained_function_errors": True,
+            "require_h2_round_trip_omission_identity": True,
+            "explicit_function_omission_exceptions": [exception],
+        }
+
+        admitted = reconciliation_admission(
+            reconciliation,
+            policy,
+            source_cell=source_cell,
+        )
+        self.assertEqual(admitted["status"], "admitted-partial")
+        self.assertEqual(admitted["exact_exception_omissions"], 2)
+        self.assertEqual(admitted["bounded_function_omissions"], 0)
+        self.assertEqual(admitted["exact_exception_ids"], ["example-vectorless-v1"])
+
+        changed = json.loads(json.dumps(policy))
+        changed["explicit_function_omission_exceptions"][0][
+            "explicit_function_omissions"
+        ][0]["address"] = "0000000000003001"
+        with self.assertRaisesRegex(BSimEvidenceError, "function set differs"):
+            reconciliation_admission(
+                reconciliation,
+                changed,
+                source_cell=source_cell,
+            )
+
+        changed = json.loads(json.dumps(policy))
+        changed["explicit_function_omission_exceptions"][0]["input_sha256"] = "c" * 64
+        with self.assertRaisesRegex(BSimEvidenceError, "count exceeds"):
+            reconciliation_admission(
+                reconciliation,
+                changed,
+                source_cell=source_cell,
+            )
+
+        changed_source = json.loads(json.dumps(source_cell))
+        changed_source["cell_seal"]["sha256"] = "d" * 64
+        with self.assertRaisesRegex(BSimEvidenceError, "count exceeds"):
+            reconciliation_admission(
+                reconciliation,
+                policy,
+                source_cell=changed_source,
+            )
+
     def test_semantic_summary_does_not_duplicate_full_vectors(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

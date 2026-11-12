@@ -218,7 +218,11 @@ def _insert_capture(
 
     reconciliation_path = Path(str(capture["reconciliation"]["evidence"]["path"]))
     reconciliation = _load_json(reconciliation_path)
-    admitted = reconciliation_admission(reconciliation, plan["admission"])
+    admitted = reconciliation_admission(
+        reconciliation,
+        plan["admission"],
+        source_cell=source,
+    )
     if capture["reconciliation"].get("admission") != admitted:
         raise BSimEvidenceError("capture reconciliation admission no longer matches")
     totals = reconciliation["totals"]

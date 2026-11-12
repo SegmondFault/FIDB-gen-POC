@@ -506,10 +506,16 @@ def _admit_semantic_evidence(
     normalized: dict[str, Any],
     reconciliation: dict[str, Any],
     admission: dict[str, Any],
+    *,
+    source_cell: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Apply the reviewed capture policy and return the sealed summaries."""
 
-    admitted_reconciliation = reconciliation_admission(reconciliation, admission)
+    admitted_reconciliation = reconciliation_admission(
+        reconciliation,
+        admission,
+        source_cell=source_cell,
+    )
     if normalized["vector_hash_collision_count"] != 0:
         raise BSimEvidenceError("BSim vector hash64 maps to conflicting full vectors")
     return (
@@ -935,7 +941,10 @@ def main(argv: list[str] | None = None) -> int:
         vector_index = write_vector_index(vector_path, normalized)
         reconciliation = reconcile_profile(normalized, program_inventory)
         normalized_result, reconciliation_result = _admit_semantic_evidence(
-            normalized, reconciliation, plan["admission"]
+            normalized,
+            reconciliation,
+            plan["admission"],
+            source_cell=dict(result["source_cell"]),
         )
         reconciliation_path = output / "evidence/reconciliation.json"
         write_json_atomic(reconciliation_path, reconciliation)

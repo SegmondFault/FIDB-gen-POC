@@ -1002,6 +1002,8 @@ def reconcile_profile(
 def reconciliation_admission(
     reconciliation: Mapping[str, object],
     admission: Mapping[str, object],
+    *,
+    source_cell: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """Apply the reviewed completeness policy to an exact reconciliation.
 
@@ -1068,19 +1070,239 @@ def reconciliation_admission(
         raise BSimEvidenceError("explicit omission limits are invalid")
     if errors != omissions or unexplained:
         raise BSimEvidenceError("partial reconciliation contains unexplained errors")
-    if omissions > maximum:
+    exception_omissions, exception_ids = _exact_omission_exceptions(
+        reconciliation,
+        admission,
+        source_cell=source_cell,
+    )
+    bounded_omissions = omissions - exception_omissions
+    if bounded_omissions > maximum:
         raise BSimEvidenceError("explicit function omission count exceeds authority")
-    if eligible == 0 or omissions * 1_000_000 > eligible * maximum_rate:
+    if eligible == 0 or bounded_omissions * 1_000_000 > eligible * maximum_rate:
         raise BSimEvidenceError("explicit function omission rate exceeds authority")
     rate_ppm = (omissions * 1_000_000) // eligible
+    bounded_rate_ppm = (bounded_omissions * 1_000_000) // eligible
     return {
         "status": "admitted-partial",
         "function_errors": errors,
         "explicit_function_omissions": omissions,
         "omission_rate_ppm": rate_ppm,
+        "exact_exception_omissions": exception_omissions,
+        "exact_exception_ids": exception_ids,
+        "bounded_function_omissions": bounded_omissions,
+        "bounded_omission_rate_ppm": bounded_rate_ppm,
         "max_explicit_function_omissions_per_asset": maximum,
         "max_explicit_function_omission_rate_ppm": maximum_rate,
     }
+
+
+_OMISSION_EXCEPTION_KEYS = {
+    "exception_id",
+    "source_cell_id",
+    "exact_identity",
+    "cell_seal_sha256",
+    "input_sha256",
+    "executable_md5",
+    "domain_path",
+    "name",
+    "language_id",
+    "compiler_spec_id",
+    "functions_eligible",
+    "explicit_function_omissions",
+}
+_OMISSION_EXCEPTION_SOURCE_FIELDS = ("source_cell_id", "exact_identity")
+_OMISSION_EXCEPTION_PROGRAM_FIELDS = (
+    "input_sha256",
+    "executable_md5",
+    "domain_path",
+    "name",
+    "language_id",
+    "compiler_spec_id",
+    "functions_eligible",
+)
+
+
+def _exact_omission_exceptions(
+    reconciliation: Mapping[str, object],
+    admission: Mapping[str, object],
+    *,
+    source_cell: Mapping[str, object] | None,
+) -> tuple[int, list[str]]:
+    """Consume only byte- and function-exact omission exceptions.
+
+    Exceptions do not replace the generic omission ceiling.  Their exact
+    functions are removed first, then any residual omission must still fit the
+    ordinary count and rate limits.
+    """
+
+    raw_exceptions = admission.get("explicit_function_omission_exceptions", [])
+    if not isinstance(raw_exceptions, list):
+        raise BSimEvidenceError("explicit function omission exceptions are invalid")
+    if not raw_exceptions:
+        return 0, []
+    if not isinstance(source_cell, Mapping):
+        raise BSimEvidenceError(
+            "exact omission exceptions require source cell identity"
+        )
+    cell_seal = source_cell.get("cell_seal")
+    if not isinstance(cell_seal, Mapping):
+        raise BSimEvidenceError("exact omission exceptions require cell seal identity")
+    source_identity = {
+        "source_cell_id": source_cell.get("source_cell_id"),
+        "exact_identity": source_cell.get("exact_identity"),
+        "cell_seal_sha256": cell_seal.get("sha256"),
+    }
+    if any(
+        not isinstance(value, str) or not value for value in source_identity.values()
+    ):
+        raise BSimEvidenceError("exact omission source cell identity is invalid")
+
+    parsed: list[dict[str, object]] = []
+    seen_ids: set[str] = set()
+    seen_scopes: set[tuple[object, ...]] = set()
+    for raw in raw_exceptions:
+        if not isinstance(raw, Mapping) or set(raw) != _OMISSION_EXCEPTION_KEYS:
+            raise BSimEvidenceError("explicit function omission exception keys differ")
+        exception = dict(raw)
+        exception_id = exception["exception_id"]
+        if (
+            not isinstance(exception_id, str)
+            or not exception_id
+            or exception_id in seen_ids
+        ):
+            raise BSimEvidenceError(
+                "explicit function omission exception ID is invalid"
+            )
+        seen_ids.add(exception_id)
+        for field in (
+            *_OMISSION_EXCEPTION_SOURCE_FIELDS,
+            "cell_seal_sha256",
+            "input_sha256",
+            "executable_md5",
+            "domain_path",
+            "name",
+            "language_id",
+            "compiler_spec_id",
+        ):
+            if not isinstance(exception[field], str) or not exception[field]:
+                raise BSimEvidenceError(
+                    "explicit function omission exception identity is invalid"
+                )
+        for field, width in (
+            ("cell_seal_sha256", 64),
+            ("input_sha256", 64),
+            ("executable_md5", 32),
+        ):
+            _require_lower_hex(
+                str(exception[field]),
+                width,
+                f"omission exception {field}",
+            )
+        functions_eligible = exception["functions_eligible"]
+        if (
+            isinstance(functions_eligible, bool)
+            or not isinstance(functions_eligible, int)
+            or functions_eligible < 1
+        ):
+            raise BSimEvidenceError(
+                "explicit function omission exception eligibility is invalid"
+            )
+        omissions = exception["explicit_function_omissions"]
+        if not isinstance(omissions, list) or not omissions:
+            raise BSimEvidenceError(
+                "explicit function omission exception function set is invalid"
+            )
+        normalized_omissions: list[dict[str, str]] = []
+        for omission in omissions:
+            if not isinstance(omission, Mapping) or set(omission) != {
+                "name",
+                "address",
+            }:
+                raise BSimEvidenceError(
+                    "explicit function omission exception function is invalid"
+                )
+            name = omission.get("name")
+            address = omission.get("address")
+            if not isinstance(name, str) or not name or not isinstance(address, str):
+                raise BSimEvidenceError(
+                    "explicit function omission exception function is invalid"
+                )
+            _require_lower_hex(address, 16, "omission exception function address")
+            normalized_omissions.append({"name": name, "address": address})
+        if normalized_omissions != sorted(
+            normalized_omissions,
+            key=lambda row: (row["name"], row["address"]),
+        ) or len(
+            {(row["name"], row["address"]) for row in normalized_omissions}
+        ) != len(
+            normalized_omissions
+        ):
+            raise BSimEvidenceError(
+                "explicit function omission exception function set is not canonical"
+            )
+        exception["explicit_function_omissions"] = normalized_omissions
+        scope = tuple(
+            exception[field]
+            for field in (
+                *_OMISSION_EXCEPTION_SOURCE_FIELDS,
+                "cell_seal_sha256",
+                *_OMISSION_EXCEPTION_PROGRAM_FIELDS,
+            )
+        )
+        if scope in seen_scopes:
+            raise BSimEvidenceError(
+                "explicit function omission exception scope repeats"
+            )
+        seen_scopes.add(scope)
+        parsed.append(exception)
+
+    programs = reconciliation.get("programs")
+    if not isinstance(programs, list):
+        raise BSimEvidenceError("exact omission exceptions require program evidence")
+    exception_count = 0
+    used_ids: list[str] = []
+    observed_omissions = 0
+    for raw_program in programs:
+        if not isinstance(raw_program, Mapping):
+            raise BSimEvidenceError("exact omission program evidence is invalid")
+        program_omissions = raw_program.get("explicit_function_omissions")
+        if not isinstance(program_omissions, list):
+            raise BSimEvidenceError("exact omission program evidence is invalid")
+        observed_omissions += len(program_omissions)
+        if not program_omissions:
+            continue
+        matches = [
+            exception
+            for exception in parsed
+            if all(
+                exception[field] == source_identity[field]
+                for field in (
+                    *_OMISSION_EXCEPTION_SOURCE_FIELDS,
+                    "cell_seal_sha256",
+                )
+            )
+            and all(
+                exception[field] == raw_program.get(field)
+                for field in _OMISSION_EXCEPTION_PROGRAM_FIELDS
+            )
+        ]
+        if len(matches) > 1:
+            raise BSimEvidenceError(
+                "multiple exact omission exceptions match one asset"
+            )
+        if not matches:
+            continue
+        exception = matches[0]
+        if program_omissions != exception["explicit_function_omissions"]:
+            raise BSimEvidenceError("exact omission exception function set differs")
+        exception_count += len(program_omissions)
+        used_ids.append(str(exception["exception_id"]))
+    totals = reconciliation.get("totals")
+    if not isinstance(totals, Mapping) or observed_omissions != totals.get(
+        "explicit_function_omissions"
+    ):
+        raise BSimEvidenceError("exact omission program totals differ")
+    return exception_count, sorted(used_ids)
 
 
 def write_json_atomic(path: Path, value: object) -> None:

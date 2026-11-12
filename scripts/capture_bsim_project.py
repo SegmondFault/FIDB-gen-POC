@@ -820,9 +820,7 @@ def _h2_round_trip(
     )
     runs.append(run)
     if run["returncode"] != 0:
-        raise BSimEvidenceError(
-            f"H2 bulk dump failed with exit {run['returncode']}"
-        )
+        raise BSimEvidenceError(f"H2 bulk dump failed with exit {run['returncode']}")
     dumped = profile_signature_directory(
         dump_root,
         expected_layout=int(
@@ -1123,7 +1121,9 @@ def main() -> int:
         vector_index = write_vector_index(vector_index_path, normalized)
         reconciliation = reconcile_profile(normalized, inventory)
         admitted_reconciliation = reconciliation_admission(
-            reconciliation, plan["admission"]
+            reconciliation,
+            plan["admission"],
+            source_cell=dict(result["source_cell"]),
         )
         reconciliation_path = output / "evidence" / "reconciliation.json"
         write_json_atomic(reconciliation_path, reconciliation)

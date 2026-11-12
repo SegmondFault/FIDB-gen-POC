@@ -2755,6 +2755,15 @@ only when every failed active job has one active quarantine record and the
 exact complete-plus-quarantined count equals the admitted cell count; an
 unquarantined failure cannot close the admission.
 
+An exact function-omission exception is narrower than the ordinary bounded
+partial policy. It must bind the source cell, source seal, Program input
+SHA-256, Ghidra executable MD5, Program identity and eligible-function count,
+plus the complete canonical function name/address set. The verifier subtracts
+only that exact set before applying the ordinary count and rate ceilings to any
+residual omissions. A changed cell, object, Program, function set, unexplained
+error or failed H2 identity round-trip remains a failure. Never raise the
+global omission limits to admit a deterministic object-local edge.
+
 An already sealed runtime does not silently acquire a newer implementation of
 this policy.  To bring a legacy armed pause into the canonical model without
 discarding completed work, use a committed recovery implementation and a

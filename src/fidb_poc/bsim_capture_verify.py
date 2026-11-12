@@ -1606,7 +1606,9 @@ def _verify_reconciliation(
         )
     try:
         expected_admission = reconciliation_admission(
-            document, _mapping(plan.get("admission"), "capture plan admission")
+            document,
+            _mapping(plan.get("admission"), "capture plan admission"),
+            source_cell=_mapping(capture.get("source_cell"), "capture source cell"),
         )
     except BSimEvidenceError as error:
         raise BSimCaptureVerificationError(
