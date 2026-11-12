@@ -108,10 +108,7 @@ def load_expected_programs(summary_path: Path) -> list[dict[str, object]]:
 def load_expected_md5s(summary_path: Path) -> list[str]:
     """Load the exact executable set from fully validated semantic evidence."""
 
-    return [
-        str(row["executable_md5"])
-        for row in load_expected_programs(summary_path)
-    ]
+    return [str(row["executable_md5"]) for row in load_expected_programs(summary_path)]
 
 
 def prepare_output_directory(path: Path) -> Path:

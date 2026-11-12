@@ -1571,8 +1571,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertNotIn("require_h2_round_trip_for_canaries", authority["admission"])
         self.assertEqual(
             str(
-                REPOSITORY_ROOT
-                / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC/support/bsim"
+                REPOSITORY_ROOT / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC/support/bsim"
             ),
             authority["profile"]["bsim_launcher"],
         )
@@ -1596,10 +1595,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             with self.subTest(profile_key=profile_key):
                 self.assertEqual(profile[profile_key], execution[execution_key])
         self.assertEqual(
-            str(
-                REPOSITORY_ROOT
-                / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC"
-            ),
+            str(REPOSITORY_ROOT / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC"),
             profile["ghidra_execution_root"],
         )
         self.assertEqual(
@@ -1628,10 +1624,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             profile["ghidra_execution_manifest_object_key"],
         )
         self.assertEqual(
-            str(
-                REPOSITORY_ROOT
-                / "var/runtime/bsim-v34/jdk-25.0.5+8/bin/java"
-            ),
+            str(REPOSITORY_ROOT / "var/runtime/bsim-v34/jdk-25.0.5+8/bin/java"),
             profile["java_executable"],
         )
         self.assertEqual(

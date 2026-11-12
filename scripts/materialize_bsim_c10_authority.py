@@ -596,8 +596,7 @@ def build_authority(
         or continuation["expected_recovery_cells"] != 6
         or continuation["included_predecessor_states"] != ["quarantined"]
         or continuation["selected_predecessor_state"] != "quarantined"
-        or continuation["unselected_predecessor_role"]
-        != "external-successor-evidence"
+        or continuation["unselected_predecessor_role"] != "external-successor-evidence"
     ):
         raise ValueError("C10 continuation is not the reviewed v30-to-v34 boundary")
     continuation_path = _verified_path(
@@ -819,9 +818,7 @@ def build_authority(
         "ghidra_runtime_manifest_symlink_policy": (
             "reject-all-symlinks-and-special-files"
         ),
-        "ghidra_runtime_manifest_sha256": runtime.get(
-            "ghidra_runtime_manifest_sha256"
-        ),
+        "ghidra_runtime_manifest_sha256": runtime.get("ghidra_runtime_manifest_sha256"),
         "ghidra_runtime_manifest_object_key": runtime.get(
             "ghidra_runtime_manifest_object_key"
         ),
@@ -835,17 +832,13 @@ def build_authority(
         ),
         "decompiler_jar_sha256": runtime.get("decompiler_jar_sha256"),
         "software_modeling_jar": str(
-            expected_ghidra_root
-            / "Framework/SoftwareModeling/lib/SoftwareModeling.jar"
+            expected_ghidra_root / "Framework/SoftwareModeling/lib/SoftwareModeling.jar"
         ),
-        "software_modeling_jar_sha256": runtime.get(
-            "software_modeling_jar_sha256"
-        ),
+        "software_modeling_jar_sha256": runtime.get("software_modeling_jar_sha256"),
         "base_jar": str(expected_ghidra_root / "Features/Base/lib/Base.jar"),
         "base_jar_sha256": runtime.get("base_jar_sha256"),
         "native_decompiler": str(
-            expected_ghidra_root
-            / "Features/Decompiler/os/linux_x86_64/decompile"
+            expected_ghidra_root / "Features/Decompiler/os/linux_x86_64/decompile"
         ),
         "native_decompiler_sha256": runtime.get("native_decompiler_sha256"),
         "configuration_path": str(
@@ -873,9 +866,7 @@ def build_authority(
         ),
         "java_home_manifest_excluded_paths": ["./man"],
         "java_home_manifest_sha256": runtime.get("java_home_manifest_sha256"),
-        "java_home_manifest_object_key": runtime.get(
-            "java_home_manifest_object_key"
-        ),
+        "java_home_manifest_object_key": runtime.get("java_home_manifest_object_key"),
         "java_home_manifest_state": "materialized-and-sha256-verified",
         "java_executable": str(expected_java_home / "bin/java"),
         "java_executable_sha256": runtime.get("java_executable_sha256"),

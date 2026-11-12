@@ -119,9 +119,7 @@ def main() -> int:
             expected_plan_digest=str(authority["expected_plan_digest"]),
             expected_batch_jobs=authority["expected_batch_jobs"],
             minimum_complete=authority["minimum_complete"],
-            expected_active_quarantines=authority[
-                "expected_active_quarantines"
-            ],
+            expected_active_quarantines=authority["expected_active_quarantines"],
             recovery_authority_sha256=authority_sha256,
         )
         after = coordinator.status()
