@@ -2772,6 +2772,26 @@ scratch-H2 omission round-trip, independent verification and atomic
 publication. Any mismatch is a new failure, not permission to expand the
 exception.
 
+V34 was the first exact six-cell Ghidra 12.2 recovery successor for the
+remaining v30 OpenSSL quarantines. Its create-only closed set selected only the
+six quarantined v30 rows; the 116 complete and 100 later-recovered rows remain
+external evidence. Before any typed canary, qualification, coordinator or
+production state existed, the mandatory Black release gate found formatting
+drift in `scripts/bsim_bulk_dumpsigs.py`,
+`scripts/materialize_bsim_c10_authority.py`,
+`scripts/pause_bsim_successor_cutover.py` and `tests/test_bsim_c10_plan.py`.
+Preserve the generated v34 closed set as an unexecuted release-gate failure.
+Do not initialize, arm, rewrite or reuse it.
+
+V35 is the formatting-only successor to v34. It reuses the sealed Ghidra 12.2
+and JDK 25 runtime trees but has distinct intent, generated plan, manifest,
+queues, runtime/report roots, typed-canary and qualification units. Its
+continuation, six-cell production population and capture semantics are
+otherwise unchanged. It must pass the source/runtime seal, pre-seal host probe,
+typed canary, exact OpenSSL successor qualification, backend/Black/control-
+panel gates, prearm and resolution preflight before those six cells run. A
+v34 result, receipt or generated authority must never be copied into v35.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

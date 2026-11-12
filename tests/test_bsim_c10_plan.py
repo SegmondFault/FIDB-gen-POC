@@ -367,7 +367,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v34.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v35.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -720,7 +720,7 @@ require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v34.service"
+systemd_unit = "fidb-bsim-typed-canary-v35.service"
 
 """
         qualification = """[qualification]
@@ -729,7 +729,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v34.service"
+systemd_unit = "fidb-bsim-qualification-v35.service"
 
 """
         fresh_text = (
@@ -1337,7 +1337,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v34_intent_records_explicit_human_review_before_materialization(
+    def test_v35_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1348,7 +1348,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v34_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v35_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1365,7 +1365,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v34_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v35_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1373,9 +1373,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v34.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v35.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v34.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v35.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1488,23 +1488,23 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v34.py",
+            "scripts/supervise_bsim_c10_v35.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
-            "scripts/record_bsim_typed_terminal_v34.py",
+            "scripts/record_bsim_typed_terminal_v35.py",
             execution["typed_terminal_recorder"],
         )
         self.assertEqual(
-            "operations/fidb-bsim-qualification-v34.service",
+            "operations/fidb-bsim-qualification-v35.service",
             qualification_execution["qualification_service_template"],
         )
         self.assertEqual(
-            "fidb-bsim-qualification-v34.service",
+            "fidb-bsim-qualification-v35.service",
             qualification_execution["qualification_systemd_unit"],
         )
         self.assertEqual(
-            "scripts/record_bsim_qualification_terminal_v34.py",
+            "scripts/record_bsim_qualification_terminal_v35.py",
             qualification_execution["qualification_terminal_recorder"],
         )
         self.assertEqual(
