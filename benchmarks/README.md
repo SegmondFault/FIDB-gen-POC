@@ -67,6 +67,12 @@ study under `../studies/fid-production-repeatability/`. It separates signature
 population, native-query, truth-quality and storage layers; it does not promote
 count equality or packed-file hashes into semantic equivalence.
 
+The paired OpenSSL BSim v35/v36 observation is recorded in
+`bsim-openssl-repeatability-v35-v36-2026-11-13.toml`. It binds the same sealed
+1,110-object population to the two fresh project trees, semantic summaries and
+generation logs. It is explicitly a retrospective observation, not a controlled
+causal experiment or permission to widen the omission authority.
+
 The measured upper bound for merely bypassing PyGhidra is small. Across the
 ten-worker control, Ghidra startup consumed 31.77 aggregate seconds while
 import/analysis consumed 6,867.06 seconds. A direct-Java experiment remains

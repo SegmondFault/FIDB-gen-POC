@@ -24,6 +24,9 @@ stable contracts from operational procedures and historical research notes.
 
 ## Research
 
+- [`research/project-nondeterminism-report-2026-11-13.md`](research/project-nondeterminism-report-2026-11-13.md)
+  is the project-wide BLUF, worked BSim example, solved/open register and HPC
+  repeatability contract.
 - [`../studies/fid-production-repeatability/README.md`](../studies/fid-production-repeatability/README.md)
   is the publication-style fixed-input repeatability study and whole-project
   viability decision.
