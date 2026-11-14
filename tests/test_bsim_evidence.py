@@ -168,6 +168,41 @@ class BSimEvidenceTests(unittest.TestCase):
                 },
             )
 
+    def test_incomplete_vectorized_reports_only_exact_missing_functions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / f"sigs_{MD5}").write_text(signature_xml(), encoding="utf-8")
+            profile = profile_signature_directory(root)
+            expected = inventory()
+            expected["programs"][0]["functions"].append(
+                {
+                    "name": "function_two",
+                    "address": "0000000000002000",
+                    "eligibility": "eligible",
+                }
+            )
+            reconciliation = reconcile_profile(profile, expected)
+
+        row = reconciliation["programs"][0]
+        self.assertEqual(reconciliation["status"], "quarantine")
+        self.assertEqual(row["status"], "incomplete-vectorized")
+        self.assertEqual(row["signatures_emitted"], 1)
+        self.assertEqual(row["function_errors"], 1)
+        self.assertEqual(
+            row["missing_eligible_functions"],
+            [{"name": "function_two", "address": "0000000000002000"}],
+        )
+        self.assertEqual(
+            row["unexplained_missing_functions"],
+            [{"name": "function_two", "address": "0000000000002000"}],
+        )
+        self.assertEqual(reconciliation["totals"]["programs_vectorized"], 1)
+        self.assertEqual(reconciliation["totals"]["programs_zero_signature"], 0)
+        self.assertEqual(reconciliation["totals"]["function_errors"], 1)
+        self.assertEqual(
+            reconciliation["totals"]["unexplained_function_errors"], 1
+        )
+
     def test_exact_omission_exception_is_cell_asset_and_function_bound(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

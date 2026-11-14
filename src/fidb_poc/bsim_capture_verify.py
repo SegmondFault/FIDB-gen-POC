@@ -1527,7 +1527,8 @@ def _verify_reconciliation(
     expected_totals = {
         "programs_expected": len(programs),
         "programs_vectorized": sum(
-            row.get("status") in {"vectorized", "partial-vectorized"}
+            row.get("status")
+            in {"vectorized", "partial-vectorized", "incomplete-vectorized"}
             for row in programs
         ),
         "programs_zero_signature": sum(

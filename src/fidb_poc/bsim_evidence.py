@@ -883,6 +883,11 @@ def reconcile_profile(
             and not unexpected
         ):
             status = "partial-vectorized"
+        elif normalized is not None and emitted:
+            # The exporter produced useful signatures, but the Program did not
+            # reconcile exactly.  Keep the exact missing/unexpected function
+            # set instead of relabelling every eligible function as missing.
+            status = "incomplete-vectorized"
         else:
             status = "zero-signature"
         if status == "zero-signature" and expected:
@@ -948,7 +953,8 @@ def reconcile_profile(
     totals = {
         "programs_expected": len(program_rows),
         "programs_vectorized": sum(
-            row["status"] in {"vectorized", "partial-vectorized"}
+            row["status"]
+            in {"vectorized", "partial-vectorized", "incomplete-vectorized"}
             for row in program_rows
         ),
         "programs_zero_signature": sum(

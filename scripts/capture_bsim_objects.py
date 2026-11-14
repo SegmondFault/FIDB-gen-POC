@@ -958,23 +958,34 @@ def main(argv: list[str] | None = None) -> int:
         vector_path = output / "evidence/vector-index.bin"
         vector_index = write_vector_index(vector_path, normalized)
         reconciliation = reconcile_profile(normalized, program_inventory)
+        reconciliation_path = output / "evidence/reconciliation.json"
+        write_json_atomic(reconciliation_path, reconciliation)
+        result["normalized"] = {
+            "evidence": file_identity(semantic_path),
+            "semantic_sha256": normalized["semantic_sha256"],
+            "program_count": normalized["program_count"],
+            "signature_count": normalized["signature_count"],
+            "omitted_function_count": normalized["omitted_function_count"],
+            "unique_vector_count": normalized["unique_vector_count"],
+            "vector_hash_collision_count": normalized[
+                "vector_hash_collision_count"
+            ],
+        }
+        result["vector_index"] = vector_index
+        result["reconciliation"] = {
+            "evidence": file_identity(reconciliation_path),
+            "status": reconciliation["status"],
+            "sha256": reconciliation["reconciliation_sha256"],
+            "totals": reconciliation["totals"],
+        }
         normalized_result, reconciliation_result = _admit_semantic_evidence(
             normalized,
             reconciliation,
             plan["admission"],
             source_cell=dict(result["source_cell"]),
         )
-        reconciliation_path = output / "evidence/reconciliation.json"
-        write_json_atomic(reconciliation_path, reconciliation)
-        result["normalized"] = {
-            "evidence": file_identity(semantic_path),
-            **normalized_result,
-        }
-        result["vector_index"] = vector_index
-        result["reconciliation"] = {
-            "evidence": file_identity(reconciliation_path),
-            **reconciliation_result,
-        }
+        result["normalized"].update(normalized_result)
+        result["reconciliation"].update(reconciliation_result)
 
         if arguments.retained_capture_result is not None:
             result["retained_comparison"] = _comparison_from_capture(

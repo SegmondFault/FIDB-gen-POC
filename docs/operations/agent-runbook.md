@@ -2007,8 +2007,11 @@ an operator-requested pause preserved a partial GMP H2 attempt.  The v10
 authority then qualified all ten exact library strata while production remained
 disarmed.  The unexecuted v11 authority introduced a fresh create-only design
 whose contract derives the canonical denominator from the verified Program
-mapping and distinguishes `vectorized`, `partial-vectorized` and clean `zero-signature`
-Programs.  V12 retained that capture contract and added the complete runtime
+mapping and distinguishes `vectorized`, `partial-vectorized`, quarantined
+`incomplete-vectorized`, and clean `zero-signature` Programs. An incomplete
+Program retains its exact missing and unexpected function set; it must never be
+expanded to make every otherwise emitted eligible function look missing.
+V12 retained that capture contract and added the complete runtime
 seal described above, but was superseded before execution by its stale
 catalogue-builder alias.  V20 retains both boundaries and closes every direct
 file alias before admission.  It may admit a partial asset only when Ghidra wrote
