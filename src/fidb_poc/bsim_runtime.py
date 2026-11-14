@@ -73,6 +73,10 @@ HOST_OS_TCB_RESIDUAL = (
 CANONICAL_JAVA_TOOL_OPTIONS = "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
 EXPECTED_ACTIVE_PROCESSORS = 4
 EXPECTED_GHIDRA_THREAD_POOL_SIZE = 5
+CANONICAL_GENERATION_JAVA_TOOL_OPTIONS = (
+    "-Xms256m -Xmx4g -XX:ActiveProcessorCount=1"
+)
+EXPECTED_GENERATION_ACTIVE_PROCESSORS = 1
 JAVA_DISABLE_PERF_DATA_OPTION = "-XX:-UsePerfData"
 
 _LOWER_HEX = frozenset("0123456789abcdef")
@@ -777,6 +781,30 @@ def validate_sealed_runtime_profile(
         raise BSimRuntimeError("sealed BSim runtime forbids appended JVM arguments")
     if profile["java_active_processor_count"] != EXPECTED_ACTIVE_PROCESSORS:
         raise BSimRuntimeError("Java active-processor count differs from the profile")
+    generation_keys = {
+        "java_generation_tool_options",
+        "java_generation_active_processor_count",
+    }
+    present_generation_keys = generation_keys.intersection(profile)
+    if present_generation_keys and present_generation_keys != generation_keys:
+        raise BSimRuntimeError(
+            "sealed BSim generation Java profile is incomplete"
+        )
+    if present_generation_keys:
+        if (
+            profile["java_generation_tool_options"]
+            != CANONICAL_GENERATION_JAVA_TOOL_OPTIONS
+        ):
+            raise BSimRuntimeError(
+                "generation Java tool options differ from the reviewed profile"
+            )
+        if (
+            profile["java_generation_active_processor_count"]
+            != EXPECTED_GENERATION_ACTIVE_PROCESSORS
+        ):
+            raise BSimRuntimeError(
+                "generation Java active-processor count differs from the profile"
+            )
 
     python_executable = _safe_project_path(
         project_root, profile["python_executable"], "Python executable"
@@ -982,6 +1010,12 @@ def validate_sealed_runtime_profile(
             "tool_options": CANONICAL_JAVA_TOOL_OPTIONS,
             "vm_args": [],
             "active_processor_count": EXPECTED_ACTIVE_PROCESSORS,
+            "generation_tool_options": profile.get(
+                "java_generation_tool_options", CANONICAL_JAVA_TOOL_OPTIONS
+            ),
+            "generation_active_processor_count": profile.get(
+                "java_generation_active_processor_count", EXPECTED_ACTIVE_PROCESSORS
+            ),
         },
         "python": {
             "executable": str(python_executable),
@@ -1295,18 +1329,50 @@ def minimal_capture_environment(
     return result
 
 
+def minimal_generation_environment(
+    profile: Mapping[str, Any],
+    user_home: Path,
+    *,
+    temp_root: Path | None = None,
+) -> dict[str, str]:
+    """Build the sealed environment for the official signature exporter.
+
+    Profiles predating the stage-specific generation treatment retain their
+    capture-wide Java options.  A successor profile can explicitly bind the
+    reviewed single-processor exporter treatment without slowing fresh import
+    and Program-inventory analysis.
+    """
+
+    environment = minimal_capture_environment(
+        profile,
+        user_home,
+        temp_root=temp_root,
+    )
+    generation_options = str(
+        profile.get("java_generation_tool_options", profile["java_tool_options"])
+    )
+    environment["JAVA_TOOL_OPTIONS"] = sealed_java_tool_options(
+        profile,
+        user_home=user_home,
+        temp_root=temp_root,
+        base_options=generation_options,
+    )
+    return environment
+
+
 def sealed_java_tool_options(
     profile: Mapping[str, Any],
     *,
     user_home: Path,
     temp_root: Path | None = None,
+    base_options: str | None = None,
 ) -> str:
     """Compose the exact dynamic Java options for one sealed capture process."""
 
     scratch = (temp_root if temp_root is not None else user_home / ".tmp").resolve()
     return " ".join(
         (
-            str(profile["java_tool_options"]),
+            base_options if base_options is not None else str(profile["java_tool_options"]),
             f"-Duser.home={user_home.resolve()}",
             f"-Djava.io.tmpdir={scratch}",
             JAVA_DISABLE_PERF_DATA_OPTION,

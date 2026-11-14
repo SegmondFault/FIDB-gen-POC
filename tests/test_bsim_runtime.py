@@ -20,6 +20,7 @@ from fidb_poc.bsim_evidence import (
 )
 from fidb_poc.bsim_runtime import (
     BSimRuntimeError,
+    CANONICAL_GENERATION_JAVA_TOOL_OPTIONS,
     CANONICAL_JAVA_TOOL_OPTIONS,
     FORBIDDEN_SUBPROCESS_ENVIRONMENT,
     JAVA_DISABLE_PERF_DATA_OPTION,
@@ -27,6 +28,7 @@ from fidb_poc.bsim_runtime import (
     isolated_python_command,
     load_worker_runtime_evidence,
     minimal_capture_environment,
+    minimal_generation_environment,
     minimal_probe_environment,
     regular_tree_manifest_payload,
     validate_recorded_execution_environment,
@@ -405,6 +407,33 @@ class BSimRuntimeTests(unittest.TestCase):
                 f"-Duser.home={(root / 'user').resolve()} "
                 f"-Djava.io.tmpdir={expected_temp} "
                 f"{JAVA_DISABLE_PERF_DATA_OPTION}",
+            )
+
+            generation_profile = {
+                **profile,
+                "java_generation_tool_options": (
+                    CANONICAL_GENERATION_JAVA_TOOL_OPTIONS
+                ),
+                "java_generation_active_processor_count": 1,
+            }
+            generation = minimal_generation_environment(
+                generation_profile, root / "generation-user"
+            )
+            generation_temp = str((root / "generation-user/.tmp").resolve())
+            self.assertEqual(
+                generation["JAVA_TOOL_OPTIONS"],
+                f"{CANONICAL_GENERATION_JAVA_TOOL_OPTIONS} "
+                f"-Duser.home={(root / 'generation-user').resolve()} "
+                f"-Djava.io.tmpdir={generation_temp} "
+                f"{JAVA_DISABLE_PERF_DATA_OPTION}",
+            )
+            legacy_generation = minimal_generation_environment(
+                profile, root / "legacy-generation-user"
+            )
+            self.assertTrue(
+                legacy_generation["JAVA_TOOL_OPTIONS"].startswith(
+                    CANONICAL_JAVA_TOOL_OPTIONS + " "
+                )
             )
 
             typed_temp = root / "typed-attempt/tmp"

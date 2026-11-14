@@ -1010,6 +1010,26 @@ def build_authority(
         ],
         "require_worker_cgroup_evidence": True,
     }
+    generation_java_keys = {
+        "java_generation_tool_options",
+        "java_generation_active_processor_count",
+    }
+    present_generation_java_keys = generation_java_keys.intersection(runtime)
+    if present_generation_java_keys:
+        if present_generation_java_keys != generation_java_keys:
+            raise ValueError("C10 generation Java authority is incomplete")
+        if (
+            runtime["java_generation_tool_options"]
+            != "-Xms256m -Xmx4g -XX:ActiveProcessorCount=1"
+            or runtime["java_generation_active_processor_count"] != 1
+        ):
+            raise ValueError("C10 generation Java authority is not reviewed")
+        expected_runtime["java_generation_tool_options"] = runtime[
+            "java_generation_tool_options"
+        ]
+        expected_runtime["java_generation_active_processor_count"] = runtime[
+            "java_generation_active_processor_count"
+        ]
     if "source_git_commit" in runtime:
         raise ValueError("C10 intent must not pin self-referential source_git_commit")
     source_tree = runtime.get("source_git_tree")

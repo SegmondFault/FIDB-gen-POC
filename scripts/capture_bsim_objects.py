@@ -64,6 +64,7 @@ from fidb_poc.bsim_runtime import (  # noqa: E402
     isolated_python_command,
     load_worker_runtime_evidence,
     minimal_capture_environment,
+    minimal_generation_environment,
     sealed_runtime_requested,
     validate_recorded_execution_environment,
     validate_sealed_runtime_profile,
@@ -843,6 +844,20 @@ def main(argv: list[str] | None = None) -> int:
             _revalidate_nested_runtime_authority(
                 plan, profile, sealed_runtime, code_identity
             )
+            generation_environment = minimal_generation_environment(
+                profile, output / "work/ghidra-user"
+            )
+        else:
+            generation_environment = environment
+        result["generation_environment"] = {
+            "java_tool_options": generation_environment["JAVA_TOOL_OPTIONS"],
+            "java_active_processor_count": profile.get(
+                "java_generation_active_processor_count",
+                profile.get("java_active_processor_count"),
+            ),
+            "home": generation_environment["HOME"],
+            "temp_root": generation_environment["TMPDIR"],
+        }
         generation = _run_logged(
             [
                 str(launcher),
@@ -853,7 +868,7 @@ def main(argv: list[str] | None = None) -> int:
                 str(profile["configuration_name"]),
                 "--overwrite",
             ],
-            environment=environment,
+            environment=generation_environment,
             log_path=output / "logs/generatesigs.log",
             timeout_seconds=arguments.timeout_seconds,
         )
