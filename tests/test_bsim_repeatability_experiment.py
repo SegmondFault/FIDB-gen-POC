@@ -23,9 +23,7 @@ class BSimRepeatabilityExperimentTests(unittest.TestCase):
         for block in range(1, 6):
             rows = [row for row in first if row["block"] == block]
             self.assertEqual({row["arm_id"] for row in rows}, {"v35", "v36"})
-            self.assertEqual(
-                {row["position_within_block"] for row in rows}, {1, 2}
-            )
+            self.assertEqual({row["position_within_block"] for row in rows}, {1, 2})
 
     def test_summary_reports_stable_baseline_reproduction(self) -> None:
         schedule = build_schedule(["v35", "v36"], trials_per_arm=2, seed="fixed")
