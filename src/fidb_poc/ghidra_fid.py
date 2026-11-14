@@ -36,6 +36,52 @@ LSDA_LOGGER_NAME = (
     "LSDACallSiteTable"
 )
 
+ARM_RELOCATABLE_TAIL_CALL_POLICY = "fidb-bsim-arm-relocatable-external-tail-calls/v1"
+ARM_RELOCATABLE_TAIL_CALL_SCHEMA = (
+    "fidb-bsim-arm-relocatable-tail-call-normalization/v1"
+)
+_ARM_EXTERNAL_JUMP24_RELOCATION = 29
+_ARM_INDIRECT_TAIL_CALL_AUTHORITY: dict[str, tuple[dict[str, object], ...]] = {
+    # OpenSSL 3.5.8 ASN1_ITEM_get is a leaf dispatcher over a 147-entry table
+    # of undefined ASN.1 item accessors.  GCC emits a terminal ``bx r3`` rather
+    # than a typed call relocation, so Ghidra otherwise follows the table into
+    # its non-executable EXTERNAL block and synthesizes bad-data features.
+    "6351b49e62eba8f5fbd6746b6a6330997b390ba3646650bcffe7e04247edaeb1": (
+        {"function": "ASN1_ITEM_get", "entry_offset": 0x24, "instruction": "bx r3"},
+    ),
+    "cb9bd1a3807989ec831640fe89e762aeab232b895d8ae02bb1968cbf32f3ca15": (
+        {"function": "ASN1_ITEM_get", "entry_offset": 0x24, "instruction": "bx r3"},
+    ),
+    "90c9878cbfb0f05c9968b5e1bb5609ccd575334cbe52f4eb044a63c447334a3f": (
+        {"function": "ASN1_ITEM_get", "entry_offset": 0x24, "instruction": "bx r3"},
+    ),
+    # OpenSSL 3.5.8 EVP_PKEY_meth_get0 uses the same terminal dispatch shape
+    # for its built-in method table.  Each exact object identity was inspected
+    # independently because the compiler variants place the function at
+    # different addresses.
+    "227e1b79c14cd15507c02f9e73949b43967ad40d6f98b315b4a0dc4c16300753": (
+        {
+            "function": "EVP_PKEY_meth_get0",
+            "entry_offset": 0x60,
+            "instruction": "bx r3",
+        },
+    ),
+    "efdccda1915735fc10387ea23581afe129c51f46f5158e4e9e444311ee49fe0b": (
+        {
+            "function": "EVP_PKEY_meth_get0",
+            "entry_offset": 0x60,
+            "instruction": "bx r3",
+        },
+    ),
+    "0df73514ce1dc1197ef20a29cd27e5fda82ee086eddcea18898fa2853c436f44": (
+        {
+            "function": "EVP_PKEY_meth_get0",
+            "entry_offset": 0x60,
+            "instruction": "bx r3",
+        },
+    ),
+}
+
 _BASE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_GHIDRA_ERROR_LOGGER = None
 _ACTIVE_FID_BUILD_POLICY: tuple[str, str, dict[str, str], dict[str, int]] | None = None
@@ -453,6 +499,189 @@ def _configure_fid_build_analysis(program, analysis_policy: str) -> None:
     raise ValueError(f"unsupported FID build analysis policy: {analysis_policy}")
 
 
+def _arm_indirect_tail_call_authority(
+    input_sha256: str,
+) -> tuple[dict[str, object], ...]:
+    """Return reviewed indirect-tail-call facts for one exact object input."""
+
+    return _ARM_INDIRECT_TAIL_CALL_AUTHORITY.get(input_sha256, ())
+
+
+def normalize_bsim_arm_relocatable_tail_calls(program) -> dict[str, object]:
+    """Correct external ARM tail-call flow after analysis, with evidence.
+
+    Ghidra 12.2 applies ``R_ARM_JUMP24`` bytes in relocatable objects but does
+    not create function flow for undefined ``NOTYPE`` targets.  Switch cases
+    that end in those relocations may remain undisassembled; the decompiler
+    then follows ordinary branches into the non-executable EXTERNAL block and
+    aborts after its fourth bad-data address.  Relocation-backed external
+    branches are unambiguously sibling calls, so disassemble their exact sites
+    and use Ghidra's ``CALL_RETURN`` flow override.  Two OpenSSL table
+    dispatchers have no call relocation and are admitted only by exact object
+    SHA-256, function, offset, and instruction text.
+
+    This normalization is deliberately invoked only by the fresh BSim import
+    path.  FID construction and non-ARM programs retain their existing
+    analysis semantics.
+    """
+
+    language_id = str(program.getLanguageID())
+    input_sha256 = str(program.getExecutableSHA256()).lower()
+    base: dict[str, object] = {
+        "schema_version": ARM_RELOCATABLE_TAIL_CALL_SCHEMA,
+        "policy_id": ARM_RELOCATABLE_TAIL_CALL_POLICY,
+        "language_id": language_id,
+        "input_sha256": input_sha256,
+        "overrides": [],
+    }
+    if language_id != "ARM:LE:32:v7":
+        return {**base, "status": "not-applicable", "relocatable": None}
+
+    relocation_table = program.getRelocationTable()
+    relocatable = bool(relocation_table.isRelocatable())
+    if not relocatable:
+        return {**base, "status": "not-applicable", "relocatable": False}
+
+    from ghidra.app.cmd.disassemble import DisassembleCommand
+    from ghidra.program.model.listing import FlowOverride
+    from ghidra.util.task import TaskMonitor
+
+    relocations = []
+    iterator = relocation_table.getRelocations()
+    while iterator.hasNext():
+        relocation = iterator.next()
+        if int(relocation.getType()) == _ARM_EXTERNAL_JUMP24_RELOCATION:
+            relocations.append(relocation)
+    relocations.sort(key=lambda item: str(item.getAddress()))
+
+    overrides: list[dict[str, object]] = []
+    with pyghidra.transaction(
+        program, "Normalize relocatable ARM external tail calls for BSim"
+    ):
+        for relocation in relocations:
+            address = relocation.getAddress()
+            instruction = program.getListing().getInstructionAt(address)
+            disassembled = instruction is None
+            if instruction is None:
+                command = DisassembleCommand(address, None, True)
+                if not command.applyTo(program, TaskMonitor.DUMMY):
+                    raise RuntimeError(
+                        f"failed to disassemble R_ARM_JUMP24 at {address}: "
+                        f"{command.getStatusMsg()}"
+                    )
+                instruction = program.getListing().getInstructionAt(address)
+            if instruction is None:
+                raise RuntimeError(
+                    f"R_ARM_JUMP24 lacks an instruction after disassembly: {address}"
+                )
+
+            flows = list(instruction.getFlows())
+            external_targets = []
+            for target in flows:
+                block = program.getMemory().getBlock(target)
+                if (
+                    block is not None
+                    and str(block.getName()) == "EXTERNAL"
+                    and not bool(block.isExecute())
+                ):
+                    external_targets.append(target)
+            if not external_targets:
+                continue
+            if len(flows) != 1 or len(external_targets) != 1:
+                raise RuntimeError(
+                    f"external R_ARM_JUMP24 has ambiguous flow at {address}"
+                )
+            if str(instruction.getMnemonicString()).lower() != "b":
+                raise RuntimeError(
+                    f"external R_ARM_JUMP24 is not an ARM branch at {address}"
+                )
+            prior_override = str(instruction.getFlowOverride())
+            if prior_override not in {"NONE", "CALL_RETURN"}:
+                raise RuntimeError(
+                    f"external R_ARM_JUMP24 has a conflicting override at {address}"
+                )
+            instruction.setFlowOverride(FlowOverride.CALL_RETURN)
+            function = program.getFunctionManager().getFunctionContaining(address)
+            overrides.append(
+                {
+                    "kind": "R_ARM_JUMP24-external-tail-call",
+                    "address": str(address),
+                    "function": (
+                        None if function is None else str(function.getName(True))
+                    ),
+                    "instruction": str(instruction),
+                    "relocation_status": str(relocation.getStatus()),
+                    "relocation_symbol": str(relocation.getSymbolName()),
+                    "target": str(external_targets[0]),
+                    "disassembled": disassembled,
+                    "prior_flow_override": prior_override,
+                    "flow_override": str(instruction.getFlowOverride()),
+                }
+            )
+
+        for fact in _arm_indirect_tail_call_authority(input_sha256):
+            function_name = str(fact["function"])
+            matches = []
+            functions = program.getFunctionManager().getFunctions(True)
+            while functions.hasNext():
+                function = functions.next()
+                if str(function.getName()) == function_name:
+                    matches.append(function)
+            if len(matches) != 1:
+                raise RuntimeError(
+                    "reviewed ARM indirect tail-call function is missing or "
+                    f"ambiguous: {function_name}"
+                )
+            function = matches[0]
+            address = function.getEntryPoint().add(int(fact["entry_offset"]))
+            instruction = program.getListing().getInstructionAt(address)
+            if instruction is None or str(instruction) != fact["instruction"]:
+                raise RuntimeError(
+                    "reviewed ARM indirect tail-call instruction differs: "
+                    f"{function_name}+0x{int(fact['entry_offset']):x}"
+                )
+            prior_override = str(instruction.getFlowOverride())
+            flow_type = instruction.getFlowType()
+            if prior_override == "NONE":
+                if not bool(flow_type.isComputed()) or not bool(flow_type.isJump()):
+                    raise RuntimeError(
+                        "reviewed ARM indirect tail call lacks computed-jump flow: "
+                        f"{address}"
+                    )
+            elif prior_override != "CALL_RETURN":
+                raise RuntimeError(
+                    f"reviewed ARM indirect tail call has a conflicting override: {address}"
+                )
+            instruction.setFlowOverride(FlowOverride.CALL_RETURN)
+            overrides.append(
+                {
+                    "kind": "reviewed-indirect-external-tail-call",
+                    "address": str(address),
+                    "function": function_name,
+                    "function_entry": str(function.getEntryPoint()),
+                    "entry_offset": int(fact["entry_offset"]),
+                    "instruction": str(instruction),
+                    "authority_input_sha256": input_sha256,
+                    "prior_flow_override": prior_override,
+                    "flow_override": str(instruction.getFlowOverride()),
+                }
+            )
+
+    overrides.sort(key=lambda row: (str(row["address"]), str(row["kind"])))
+    return {
+        **base,
+        "status": "pass",
+        "relocatable": True,
+        "direct_relocation_count": sum(
+            row["kind"] == "R_ARM_JUMP24-external-tail-call" for row in overrides
+        ),
+        "reviewed_indirect_count": sum(
+            row["kind"] == "reviewed-indirect-external-tail-call" for row in overrides
+        ),
+        "overrides": overrides,
+    }
+
+
 def _file_digest(path: Path, algorithm: str) -> str:
     if algorithm == "md5":
         digest = hashlib.md5(usedforsecurity=False)
@@ -668,6 +897,9 @@ def import_analyzed_objects(
                             )
                     _configure_fid_build_analysis(program, analysis_policy)
                     pyghidra.analyze(program, monitor)
+                    observed["arm_relocatable_tail_call_normalization"] = (
+                        normalize_bsim_arm_relocatable_tail_calls(program)
+                    )
                     loaded_programs.append(observed)
 
                 loader = (

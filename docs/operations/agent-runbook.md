@@ -2828,6 +2828,34 @@ pre-seal host probe, typed canary, OpenSSL qualification, backend/Black/control
 panel gates, prearm and worker-resolution gates before the six production cells
 run. Never copy v35/v36/v37 execution state into v38.
 
+V38 production completed and published the three MIPS cells but quarantined
+all three ARM O3 cells after two exact attempts, leaving OpenSSL at 219/222.
+The ARM failures were not an instruction-volume limit. Ghidra's `Bad
+instruction count exceeded` message means that the decompiler crossed its
+four-address bad-data ceiling. In these relocatable objects it followed ARM
+tail branches into the non-executable `EXTERNAL` block because the ELF loader
+applies `R_ARM_JUMP24` bytes without attaching call flow to undefined `NOTYPE`
+symbols. Switch cases containing those branches may also remain undisassembled.
+The affected functions were `default_fixup_args`, `fix_ecdh_cofactor`,
+`ssl3_ctrl` and `ssl3_ctx_ctrl`; `ASN1_ITEM_get` and
+`EVP_PKEY_meth_get0` use terminal `bx r3` table dispatches with the same
+external-tail-call semantics but no call relocation.
+
+Do not raise the decompiler bad-data ceiling to admit those cells. That
+treatment produced hundreds of repeated artificial features with
+`has_bad_data=true`. The supported correction is the fresh-BSim-import
+normalization in `ghidra_fid`: disassemble exact external `R_ARM_JUMP24`
+sites, apply Ghidra's `CALL_RETURN` flow override, and record every site in the
+per-Program import receipt. The two indirect dispatchers are admitted only by
+exact object SHA-256, function name, entry-relative offset and instruction
+text. Unknown object identities receive no indirect exception. A four-object
+GCC-12 canary emitted all six functions with no error records under the
+original bad-data limit; two official `bsim generatesigs` runs were
+byte-identical across all four output files. Any successor for the three ARM
+cells must bind this implementation in a new source authority, repeat the
+normal gates and import only those three quarantined cells. Preserve v38 and
+its six failed ARM attempts unchanged.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

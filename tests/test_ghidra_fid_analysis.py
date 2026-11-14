@@ -14,6 +14,7 @@ from fidb_poc.ghidra_fid import (
     _configure_fid_build_analysis,
     _configure_target_analysis,
     _deduplicated_relation_rows,
+    _arm_indirect_tail_call_authority,
     _safe_project_name,
     _safe_project_location,
     _set_registered_analysis_boolean_option,
@@ -65,6 +66,23 @@ class _LogDelegate:
 
 
 class GhidraTargetAnalysisPolicyTests(unittest.TestCase):
+    def test_arm_indirect_tail_call_authority_is_bound_to_exact_object_sha(self):
+        known = _arm_indirect_tail_call_authority(
+            "6351b49e62eba8f5fbd6746b6a6330997b390ba3646650bcffe7e04247edaeb1"
+        )
+
+        self.assertEqual(
+            known,
+            (
+                {
+                    "function": "ASN1_ITEM_get",
+                    "entry_offset": 0x24,
+                    "instruction": "bx r3",
+                },
+            ),
+        )
+        self.assertEqual(_arm_indirect_tail_call_authority("0" * 64), ())
+
     def test_object_analysis_progress_is_atomic_and_replaced(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "progress.json"

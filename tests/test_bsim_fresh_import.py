@@ -200,6 +200,11 @@ class FreshAnalyzedProjectTests(unittest.TestCase):
             [row["program"]["domain_path"] for row in result["inputs"]],
             ["/0001-member.o", "/0002-member.o"],
         )
+        for row in result["inputs"]:
+            normalization = row["program"]["arm_relocatable_tail_call_normalization"]
+            self.assertEqual(normalization["status"], "not-applicable")
+            self.assertEqual(normalization["language_id"], "x86:LE:64:default")
+            self.assertEqual(normalization["overrides"], [])
 
     def test_digest_drift_fails_before_project_creation(self) -> None:
         with mock.patch.object(ghidra_fid.pyghidra, "open_project") as open_project:
