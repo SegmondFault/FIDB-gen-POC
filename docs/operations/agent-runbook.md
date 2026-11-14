@@ -2880,6 +2880,18 @@ resolution preflight before arming. Do not import the three completed v38
 publications, requeue v38, or broaden v39 beyond the three terminal
 quarantines.
 
+V39 preserved all six production attempts but quarantined the three ARM cells
+again before signature generation. Its fresh-import guard accepted only the
+literal ARM mnemonic `b`; OpenSSL's shared `bsaes-armv7.o` instead has a valid
+`R_ARM_JUMP24` at `.text+0xec4` on the conditional sibling-call instruction
+`blo AES_cbc_encrypt`. The ELF relocation, single non-executable EXTERNAL
+target and instruction bytes agree across all three compiler variants. A
+successor must accept only ARM `b` plus the enumerated two-letter condition
+codes (including assembler aliases such as `lo`/`cc` and `hs`/`cs`), while
+continuing to reject `bl`, `blx`, `bx`, width suffixes and unknown mnemonics.
+Preserve both failed v39 attempts per cell and bind the corrected policy as a
+new source authority; do not mutate or requeue v39.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

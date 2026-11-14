@@ -36,11 +36,32 @@ LSDA_LOGGER_NAME = (
     "LSDACallSiteTable"
 )
 
-ARM_RELOCATABLE_TAIL_CALL_POLICY = "fidb-bsim-arm-relocatable-external-tail-calls/v1"
+ARM_RELOCATABLE_TAIL_CALL_POLICY = "fidb-bsim-arm-relocatable-external-tail-calls/v2"
 ARM_RELOCATABLE_TAIL_CALL_SCHEMA = (
     "fidb-bsim-arm-relocatable-tail-call-normalization/v1"
 )
 _ARM_EXTERNAL_JUMP24_RELOCATION = 29
+_ARM_BRANCH_CONDITION_SUFFIXES = frozenset(
+    {
+        "al",
+        "cc",
+        "cs",
+        "eq",
+        "ge",
+        "gt",
+        "hi",
+        "hs",
+        "le",
+        "lo",
+        "ls",
+        "lt",
+        "mi",
+        "ne",
+        "pl",
+        "vc",
+        "vs",
+    }
+)
 _ARM_INDIRECT_TAIL_CALL_AUTHORITY: dict[str, tuple[dict[str, object], ...]] = {
     # OpenSSL 3.5.8 ASN1_ITEM_get is a leaf dispatcher over a 147-entry table
     # of undefined ASN.1 item accessors.  GCC emits a terminal ``bx r3`` rather
@@ -507,6 +528,22 @@ def _arm_indirect_tail_call_authority(
     return _ARM_INDIRECT_TAIL_CALL_AUTHORITY.get(input_sha256, ())
 
 
+def _is_arm_direct_branch_mnemonic(mnemonic: str) -> bool:
+    """Return whether *mnemonic* is ARM ``b`` with an optional condition.
+
+    ``R_ARM_JUMP24`` also represents conditional sibling calls. Ghidra keeps
+    the condition in the mnemonic (for example ``blo``), so requiring the
+    literal ``b`` rejects valid external tail branches. Calls (``bl``),
+    exchanges (``bx``/``blx``), and unknown suffixes remain excluded.
+    """
+
+    normalized = mnemonic.strip().lower()
+    return normalized == "b" or (
+        normalized.startswith("b")
+        and normalized[1:] in _ARM_BRANCH_CONDITION_SUFFIXES
+    )
+
+
 def normalize_bsim_arm_relocatable_tail_calls(program) -> dict[str, object]:
     """Correct external ARM tail-call flow after analysis, with evidence.
 
@@ -591,7 +628,9 @@ def normalize_bsim_arm_relocatable_tail_calls(program) -> dict[str, object]:
                 raise RuntimeError(
                     f"external R_ARM_JUMP24 has ambiguous flow at {address}"
                 )
-            if str(instruction.getMnemonicString()).lower() != "b":
+            if not _is_arm_direct_branch_mnemonic(
+                str(instruction.getMnemonicString())
+            ):
                 raise RuntimeError(
                     f"external R_ARM_JUMP24 is not an ARM branch at {address}"
                 )

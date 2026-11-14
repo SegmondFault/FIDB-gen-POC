@@ -143,6 +143,15 @@ class FreshAnalyzedProjectTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    def test_arm_jump24_branch_mnemonics_include_conditions_only(self) -> None:
+        for mnemonic in ("b", "blo", "bcc", "bne", "bhs", "bge", "ble", "bal"):
+            with self.subTest(mnemonic=mnemonic):
+                self.assertTrue(ghidra_fid._is_arm_direct_branch_mnemonic(mnemonic))
+
+        for mnemonic in ("bl", "blx", "bx", "br", "b.w", "bunknown"):
+            with self.subTest(mnemonic=mnemonic):
+                self.assertFalse(ghidra_fid._is_arm_direct_branch_mnemonic(mnemonic))
+
     @contextmanager
     def _project(self):
         self.project_parent.mkdir(parents=True, exist_ok=True)
