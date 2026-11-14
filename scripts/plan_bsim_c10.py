@@ -1350,9 +1350,9 @@ def _apply_successor_continuation(
         expected_selected_cells = specification.get("expected_unfinished_cells")
     elif mode == "quarantined-cells-after-reviewed-terminal":
         expected_contract = {
-            "predecessor_campaign": "c10-bsim-fresh-sealed-generation-v31",
+            "predecessor_campaign": "c10-bsim-fresh-sealed-generation-v38",
             "predecessor_batch": "c10-openssl",
-            "expected_predecessor_jobs": 100,
+            "expected_predecessor_jobs": 6,
             "included_predecessor_states": ["quarantined"],
             "selected_predecessor_state": "quarantined",
             "unselected_predecessor_role": "external-predecessor-evidence",

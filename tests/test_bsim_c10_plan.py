@@ -1117,40 +1117,38 @@ completed_and_quarantined_role = "external-predecessor-evidence"
     ) -> None:
         predecessor = build_manifest(self.root, self.fresh_plan_path)
         openssl_ids = predecessor["chunks"]["production_chunks"][0]["source_cell_ids"][
-            :100
+            :6
         ]
-        population_path = self.root / "bsim/continuations/v31-openssl-v33.json"
+        population_path = self.root / "bsim/continuations/v38-openssl-v39.json"
         cells = [
             {
                 "position": position,
                 "job_id": f"predecessor-{position:03d}",
                 "source_cell_id": source_cell_id,
-                "predecessor_state": (
-                    "quarantined" if position in {18, 24} else "complete"
-                ),
+                "predecessor_state": "quarantined" if position <= 3 else "complete",
             }
             for position, source_cell_id in enumerate(openssl_ids, start=1)
         ]
         population = {
             "schema_version": "fidb-bsim-successor-population/v1",
             "predecessor": {
-                "campaign_id": "c10-bsim-fresh-sealed-generation-v31",
+                "campaign_id": "c10-bsim-fresh-sealed-generation-v38",
                 "batch_id": "c10-openssl",
             },
-            "counts": {"complete": 98, "quarantined": 2, "unfinished": 0},
+            "counts": {"complete": 3, "quarantined": 3, "unfinished": 0},
             "cells": cells,
         }
         population["population_sha256"] = _successor_population_sha256(population)
         _write_json(population_path, population)
         continuation = f"""[continuation]
 mode = "quarantined-cells-after-reviewed-terminal"
-predecessor_campaign = "c10-bsim-fresh-sealed-generation-v31"
+predecessor_campaign = "c10-bsim-fresh-sealed-generation-v38"
 predecessor_batch = "c10-openssl"
-population_manifest = "bsim/continuations/v31-openssl-v33.json"
+population_manifest = "bsim/continuations/v38-openssl-v39.json"
 population_manifest_sha256 = "{sha256_file(population_path)}"
 population_sha256 = "{population['population_sha256']}"
-expected_predecessor_jobs = 100
-expected_recovery_cells = 2
+expected_predecessor_jobs = 6
+expected_recovery_cells = 3
 included_predecessor_states = ["quarantined"]
 selected_predecessor_state = "quarantined"
 unselected_predecessor_role = "external-predecessor-evidence"
@@ -1167,14 +1165,14 @@ unselected_predecessor_role = "external-predecessor-evidence"
         manifest = build_manifest(self.root, plan_path)
         production = manifest["chunks"]["production_chunks"]
         self.assertEqual(1, len(production))
-        self.assertEqual(2, production[0]["cell_count"])
+        self.assertEqual(3, production[0]["cell_count"])
         self.assertEqual(
-            [openssl_ids[17], openssl_ids[23]],
+            openssl_ids[:3],
             production[0]["source_cell_ids"],
         )
-        self.assertEqual(2, manifest["counts"]["production_cells"])
+        self.assertEqual(3, manifest["counts"]["production_cells"])
         self.assertEqual("quarantined", manifest["continuation"]["selected_state"])
-        self.assertEqual(2, manifest["continuation"]["selected_cells"])
+        self.assertEqual(3, manifest["continuation"]["selected_cells"])
 
     def test_fresh_mode_rejects_runtime_root_campaign_drift(self) -> None:
         original = self.fresh_plan_path.read_text(encoding="utf-8")
