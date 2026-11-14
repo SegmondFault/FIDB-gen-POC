@@ -1595,7 +1595,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             with self.subTest(profile_key=profile_key):
                 self.assertEqual(profile[profile_key], execution[execution_key])
         self.assertEqual(
-            str(REPOSITORY_ROOT / "var/runtime/bsim-v34/ghidra_12.2_PUBLIC"),
+            str(REPOSITORY_ROOT / "var/runtime/bsim-v37/ghidra_12.2_PUBLIC"),
             profile["ghidra_execution_root"],
         )
         self.assertEqual(
