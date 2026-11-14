@@ -2856,6 +2856,17 @@ cells must bind this implementation in a new source authority, repeat the
 normal gates and import only those three quarantined cells. Preserve v38 and
 its six failed ARM attempts unchanged.
 
+Do not run ad-hoc PyGhidra diagnostics against a writable sealed execution
+root. Ghidra language initialization can leave zero-byte `*.sla.lock` files in
+processor language directories; those unreviewed files correctly invalidate
+the complete execution-root manifest even though every manifest-listed byte is
+unchanged. Use a reflinked diagnostic runtime or a read-only mount, keep user
+and cache state outside it, and byte-compare a freshly materialized manifest
+after every diagnostic. Never add transient lock files to successor runtime
+authority. The v38 investigation removed 133 verified zero-byte locks and
+restored the exact 5,325-file `b1cda806…18a85` reviewed manifest before its
+failed authority tests were repeated.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
