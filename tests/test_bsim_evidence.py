@@ -199,9 +199,7 @@ class BSimEvidenceTests(unittest.TestCase):
         self.assertEqual(reconciliation["totals"]["programs_vectorized"], 1)
         self.assertEqual(reconciliation["totals"]["programs_zero_signature"], 0)
         self.assertEqual(reconciliation["totals"]["function_errors"], 1)
-        self.assertEqual(
-            reconciliation["totals"]["unexplained_function_errors"], 1
-        )
+        self.assertEqual(reconciliation["totals"]["unexplained_function_errors"], 1)
 
     def test_exact_omission_exception_is_cell_asset_and_function_bound(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
