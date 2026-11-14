@@ -2892,6 +2892,19 @@ continuing to reject `bl`, `blx`, `bx`, width suffixes and unknown mnemonics.
 Preserve both failed v39 attempts per cell and bind the corrected policy as a
 new source authority; do not mutate or requeue v39.
 
+V40 is the exact three-cell terminal-recovery successor to v39. Its
+create-only terminal population records all three v39 cells as quarantined and
+selects those same three source-cell IDs; it imports no completion state. V40
+binds the enumerated conditional-branch correction as policy
+`fidb-bsim-arm-relocatable-external-tail-calls/v2` and uses a separate clean
+reflink of the patched Ghidra 12.2 runtime. The shared OpenSSL
+`bsaes-armv7.o` object has passed both fresh import and official
+`bsim generatesigs` under that correction. V40 must still pass its source and
+runtime seal, pre-seal host probe, typed canary, exact OpenSSL qualification,
+complete backend/Black/control-panel gates, prearm and full three-cell worker
+resolution before production. Preserve v39's terminal ledger and six failed
+attempts; never requeue them or copy their mutable coordinator state into v40.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
