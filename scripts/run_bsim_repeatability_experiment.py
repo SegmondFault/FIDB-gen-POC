@@ -350,6 +350,7 @@ def prepare_experiment(arguments: argparse.Namespace) -> int:
             "trials_per_arm": arguments.trials_per_arm,
             "total_trials": len(schedule),
             "active_processor_count": arguments.active_processor_count,
+            "ghidra_thread_pool_size": arguments.ghidra_thread_pool_size,
             "decision_rule": (
                 "Compare exact per-function observations within each frozen-project "
                 "arm and against its retained baseline; do not select a passing repeat "
@@ -429,15 +430,23 @@ def run_trial(arguments: argparse.Namespace) -> int:
         signature_directory.mkdir(parents=True)
         treatment_profile = dict(profile)
         active_processor_count = int(plan["design"]["active_processor_count"])
+        ghidra_thread_pool_size = plan["design"].get("ghidra_thread_pool_size")
+        pool_option = (
+            f" -Dcpu.core.override={int(ghidra_thread_pool_size)}"
+            if ghidra_thread_pool_size is not None
+            else ""
+        )
         treatment_profile["java_active_processor_count"] = active_processor_count
         treatment_profile["java_tool_options"] = (
             f"-Xms256m -Xmx4g -XX:ActiveProcessorCount={active_processor_count}"
+            f"{pool_option}"
         )
         environment = minimal_capture_environment(
             treatment_profile, output_root / "work/ghidra-user"
         )
         result["treatment"] = {
             "active_processor_count": active_processor_count,
+            "ghidra_thread_pool_size": ghidra_thread_pool_size,
             "java_tool_options": treatment_profile["java_tool_options"],
             "ghidra_execution_root": profile["ghidra_execution_root"],
             "runtime_mount_read_only": True,
@@ -608,6 +617,7 @@ def main() -> int:
     prepare.add_argument("--output", required=True, type=Path)
     prepare.add_argument("--ghidra-root-override", type=Path)
     prepare.add_argument("--active-processor-count", type=int, default=4)
+    prepare.add_argument("--ghidra-thread-pool-size", type=int)
     prepare.add_argument(
         "--trials-per-arm", type=int, default=DEFAULT_TRIALS_PER_ARM
     )
@@ -629,6 +639,9 @@ def main() -> int:
         raise BSimEvidenceError("--trials-per-arm must be positive")
     if not 1 <= getattr(arguments, "active_processor_count", 1) <= 32:
         raise BSimEvidenceError("--active-processor-count must be in 1..32")
+    thread_pool_size = getattr(arguments, "ghidra_thread_pool_size", None)
+    if thread_pool_size is not None and not 1 <= thread_pool_size <= 32:
+        raise BSimEvidenceError("--ghidra-thread-pool-size must be in 1..32")
     if getattr(arguments, "timeout_seconds", 1) < 1:
         raise BSimEvidenceError("--timeout-seconds must be positive")
     return int(arguments.function(arguments))

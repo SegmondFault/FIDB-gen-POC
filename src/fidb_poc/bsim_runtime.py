@@ -74,9 +74,10 @@ CANONICAL_JAVA_TOOL_OPTIONS = "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
 EXPECTED_ACTIVE_PROCESSORS = 4
 EXPECTED_GHIDRA_THREAD_POOL_SIZE = 5
 CANONICAL_GENERATION_JAVA_TOOL_OPTIONS = (
-    "-Xms256m -Xmx4g -XX:ActiveProcessorCount=1"
+    "-Xms256m -Xmx4g -XX:ActiveProcessorCount=1 -Dcpu.core.override=1"
 )
 EXPECTED_GENERATION_ACTIVE_PROCESSORS = 1
+EXPECTED_GENERATION_THREAD_POOL_SIZE = 1
 JAVA_DISABLE_PERF_DATA_OPTION = "-XX:-UsePerfData"
 
 _LOWER_HEX = frozenset("0123456789abcdef")
@@ -784,6 +785,7 @@ def validate_sealed_runtime_profile(
     generation_keys = {
         "java_generation_tool_options",
         "java_generation_active_processor_count",
+        "java_generation_thread_pool_size",
     }
     present_generation_keys = generation_keys.intersection(profile)
     if present_generation_keys and present_generation_keys != generation_keys:
@@ -804,6 +806,13 @@ def validate_sealed_runtime_profile(
         ):
             raise BSimRuntimeError(
                 "generation Java active-processor count differs from the profile"
+            )
+        if (
+            profile["java_generation_thread_pool_size"]
+            != EXPECTED_GENERATION_THREAD_POOL_SIZE
+        ):
+            raise BSimRuntimeError(
+                "generation Ghidra thread-pool size differs from the profile"
             )
 
     python_executable = _safe_project_path(
@@ -1015,6 +1024,9 @@ def validate_sealed_runtime_profile(
             ),
             "generation_active_processor_count": profile.get(
                 "java_generation_active_processor_count", EXPECTED_ACTIVE_PROCESSORS
+            ),
+            "generation_thread_pool_size": profile.get(
+                "java_generation_thread_pool_size", EXPECTED_GHIDRA_THREAD_POOL_SIZE
             ),
         },
         "python": {

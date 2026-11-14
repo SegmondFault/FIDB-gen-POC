@@ -415,6 +415,7 @@ class BSimRuntimeTests(unittest.TestCase):
                     CANONICAL_GENERATION_JAVA_TOOL_OPTIONS
                 ),
                 "java_generation_active_processor_count": 1,
+                "java_generation_thread_pool_size": 1,
             }
             generation = minimal_generation_environment(
                 generation_profile, root / "generation-user"
