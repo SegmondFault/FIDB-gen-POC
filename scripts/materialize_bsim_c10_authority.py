@@ -19,7 +19,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 INTENT_SCHEMA = "fidb-bsim-c10-generation-intent/v1"
 PLAN_SCHEMA = "fidb-bsim-backfill-plan/v2"
 REVIEWED_INTENT_STATE = "user-approved-awaiting-gates"
-CURRENT_GENERATION = "v38"
+CURRENT_GENERATION = "v39"
 CURRENT_CAMPAIGN_ID = f"c10-bsim-fresh-sealed-generation-{CURRENT_GENERATION}"
 DEFAULT_INTENT = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.intent.toml")
 DEFAULT_PLAN = Path(f"bsim/backfill-c10-fresh-{CURRENT_GENERATION}.toml")
@@ -352,9 +352,9 @@ def _seal_closed_set_import_path(profile: Mapping[str, Any]) -> None:
     source_root = PROJECT_ROOT / "src"
     site_packages = PROJECT_ROOT / ".venv/lib/python3.14/site-packages"
     if profile.get("python_project_source") != "src":
-        raise ValueError("closed-set planner python_project_source differs from v38")
+        raise ValueError("closed-set planner python_project_source differs from v39")
     if profile.get("python_site_packages") != ".venv/lib/python3.14/site-packages":
-        raise ValueError("closed-set planner python_site_packages differs from v38")
+        raise ValueError("closed-set planner python_site_packages differs from v39")
     expected_observed = [
         "/usr/lib/python314.zip",
         "/usr/lib/python3.14",
@@ -426,14 +426,14 @@ def _require_cli_source_authority(intent_path: Path) -> dict[str, str]:
         intent = tomllib.loads(intent_path.read_text(encoding="utf-8"))
         runtime = intent.get("runtime")
         if not isinstance(runtime, dict):
-            raise ValueError("v38 intent lacks its runtime authority")
+            raise ValueError("v39 intent lacks its runtime authority")
         return helper.require_clean_source_authority(
             PROJECT_ROOT,
             intent_path=intent_path,
             runtime=runtime,
         )
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValueError) as error:
-        raise SystemExit(f"v38 source-authority gate failed: {error}") from error
+        raise SystemExit(f"v39 source-authority gate failed: {error}") from error
 
 
 def sha256_file(path: Path) -> str:
@@ -588,17 +588,18 @@ def build_authority(
     if set(continuation) != expected_continuation_keys:
         raise ValueError("C10 continuation contract keys are not exact")
     if (
-        continuation["mode"] != "quarantined-cells-after-reviewed-cutover"
+        continuation["mode"] != "quarantined-cells-after-reviewed-terminal"
         or continuation["predecessor_campaign"]
-        != "c10-bsim-fresh-sealed-generation-v30"
+        != "c10-bsim-fresh-sealed-generation-v38"
         or continuation["predecessor_batch"] != "c10-openssl"
-        or continuation["expected_predecessor_jobs"] != 222
-        or continuation["expected_recovery_cells"] != 6
+        or continuation["expected_predecessor_jobs"] != 6
+        or continuation["expected_recovery_cells"] != 3
         or continuation["included_predecessor_states"] != ["quarantined"]
         or continuation["selected_predecessor_state"] != "quarantined"
-        or continuation["unselected_predecessor_role"] != "external-successor-evidence"
+        or continuation["unselected_predecessor_role"]
+        != "external-predecessor-evidence"
     ):
-        raise ValueError("C10 continuation is not the reviewed v30-to-v38 boundary")
+        raise ValueError("C10 continuation is not the reviewed v38-to-v39 boundary")
     continuation_path = _verified_path(
         continuation["population_manifest"],
         continuation["population_manifest_sha256"],
@@ -625,23 +626,17 @@ def build_authority(
         != continuation["population_sha256"]
         or predecessor.get("campaign_id") != continuation["predecessor_campaign"]
         or predecessor.get("batch_id") != continuation["predecessor_batch"]
-        or predecessor.get("final_event_id") != 7181
-        or predecessor.get("cutover_authority_sha256")
-        != "4bd139b52610eb4a67a8b675770376c620788c36ba4826ed0ebc8f2635634472"
+        or predecessor.get("terminal_event_type") != "batch.drained"
+        or predecessor.get("terminal_policy") != "success-or-active-quarantine"
         or not valid_counts
         or sum(counts.values()) != continuation["expected_predecessor_jobs"]
-        or counts.get("complete") != 116
+        or counts.get("complete") != 3
         or counts.get("quarantined") != continuation["expected_recovery_cells"]
-        or counts.get("unfinished") != 100
+        or counts.get("unfinished") != 0
         or not isinstance(cells, list)
         or len(cells) != continuation["expected_predecessor_jobs"]
     ):
-        raise ValueError("predecessor cutover population differs from the intent")
-    _verified_path(
-        str(predecessor["cutover_receipt"]),
-        str(predecessor["cutover_receipt_sha256"]),
-        "predecessor cutover receipt",
-    )
+        raise ValueError("predecessor terminal population differs from the intent")
 
     bridge = dict(intent["analysis_policy_bridge"])
     _verified_path(bridge["path"], bridge["sha256"], "analysis-policy bridge")
@@ -672,7 +667,7 @@ def build_authority(
         ),
         "work_materializer": "scripts/plan_bsim_c10.py",
         "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
-        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v38.py",
+        "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v39.py",
         "capture_driver": "scripts/capture_bsim_objects.py",
         "capture_support_driver": "scripts/capture_bsim_project.py",
         "catalogue_builder": "scripts/build_bsim_capture_catalogue.py",
@@ -698,7 +693,7 @@ def build_authority(
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
         "worker_service_template": "operations/fidb-bsim-worker@.service",
         "typed_canary_service_template": (
-            "operations/fidb-bsim-typed-canary-v38.service"
+            "operations/fidb-bsim-typed-canary-v39.service"
         ),
         "worker_environment_template": "operations/bsim-worker.env.example",
         "pipeline_module": "src/fidb_poc/pipeline.py",
@@ -715,9 +710,9 @@ def build_authority(
         code_identity[f"{key}_sha256"] = sha256_file(path)
 
     qualification_code_paths = {
-        "campaign_supervisor": "scripts/supervise_bsim_c10_v38.py",
+        "campaign_supervisor": "scripts/supervise_bsim_c10_v39.py",
         "legacy_campaign_supervisor": "scripts/supervise_bsim_c10.py",
-        "work_runner": "scripts/bsim_c10_work_v38.py",
+        "work_runner": "scripts/bsim_c10_work_v39.py",
         "legacy_work_runner": "scripts/bsim_c10_work.py",
         "work_module": "src/fidb_poc/bsim_c10_work.py",
         "work_ledger_schema": "bsim/work-ledger-v2.sql",
@@ -731,10 +726,10 @@ def build_authority(
         "program_inventory_exporter": "scripts/bsim_program_inventory.py",
         "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
         "qualification_service_template": (
-            "operations/fidb-bsim-qualification-v38.service"
+            "operations/fidb-bsim-qualification-v39.service"
         ),
         "qualification_terminal_recorder": (
-            "scripts/record_bsim_qualification_terminal_v38.py"
+            "scripts/record_bsim_qualification_terminal_v39.py"
         ),
     }
     qualification_execution: dict[str, Any] = {
@@ -771,7 +766,7 @@ def build_authority(
 
     runtime = dict(intent["runtime"])
     expected_runtime_root = (
-        PROJECT_ROOT / "var/runtime/bsim-v38/ghidra_12.2_PUBLIC"
+        PROJECT_ROOT / "var/runtime/bsim-v39/ghidra_12.2_PUBLIC"
     ).resolve()
     expected_ghidra_root = expected_runtime_root / "Ghidra"
     expected_java_home = (PROJECT_ROOT / "var/runtime/bsim-v34/jdk-25.0.5+8").resolve()
@@ -1107,7 +1102,7 @@ def build_authority(
             "production C10 materialization requires sealed tool executables"
         )
     if runtime != expected_runtime:
-        raise ValueError("C10 runtime identity is not the reviewed v38 boundary")
+        raise ValueError("C10 runtime identity is not the reviewed v39 boundary")
     execution_root = Path(str(runtime["ghidra_execution_root"])).resolve()
     execution_manifest_object = _verified_path(
         runtime["ghidra_execution_manifest_object_key"],
@@ -1446,7 +1441,7 @@ def build_authority(
         "require_h2_round_trip": True,
         "require_exact_scheduled_path": True,
         "require_all_strata_before_arm": True,
-        "systemd_unit": "fidb-bsim-qualification-v38.service",
+        "systemd_unit": "fidb-bsim-qualification-v39.service",
     }
     if qualification != expected_qualification:
         raise ValueError("C10 qualification is not the reviewed systemd contract")
@@ -1465,14 +1460,14 @@ def build_authority(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v38.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v39.service",
     }
     if typed_canary != expected_typed_canary:
         raise ValueError("C10 typed canary is not the reviewed one-cell contract")
 
     authorized_date = str(intent["authorized_local_start"]).partition("T")[0]
-    if authorized_date != "2026-11-12":
-        raise ValueError("C10 intent does not carry the scheduled 2026-11-12 authority")
+    if authorized_date != "2026-11-14":
+        raise ValueError("C10 intent does not carry the scheduled 2026-11-14 authority")
 
     root = {
         "schema_version": PLAN_SCHEMA,

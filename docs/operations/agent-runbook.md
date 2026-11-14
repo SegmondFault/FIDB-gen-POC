@@ -2867,6 +2867,19 @@ authority. The v38 investigation removed 133 verified zero-byte locks and
 restored the exact 5,325-file `b1cda806…18a85` reviewed manifest before its
 failed authority tests were repeated.
 
+V39 is the exact three-cell terminal-recovery successor to v38. Its
+content-addressed terminal population records all six v38 cells, classifies
+three MIPS cells as complete and three ARM O3 cells as quarantined, and selects
+only the quarantined source-cell IDs. V39 carries the fresh-import ARM
+external-tail normalization in its source authority and reuses the byte-exact
+patched Ghidra 12.2 runtime through a separate reflinked execution root so
+language lock files cannot contaminate v38 evidence. It must repeat the
+source/runtime seal, pre-seal host probe, typed canary, exact OpenSSL
+qualification, backend/Black/control-panel gates, prearm and full three-cell
+resolution preflight before arming. Do not import the three completed v38
+publications, requeue v38, or broaden v39 beyond the three terminal
+quarantines.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
