@@ -539,8 +539,7 @@ def _is_arm_direct_branch_mnemonic(mnemonic: str) -> bool:
 
     normalized = mnemonic.strip().lower()
     return normalized == "b" or (
-        normalized.startswith("b")
-        and normalized[1:] in _ARM_BRANCH_CONDITION_SUFFIXES
+        normalized.startswith("b") and normalized[1:] in _ARM_BRANCH_CONDITION_SUFFIXES
     )
 
 
@@ -628,9 +627,7 @@ def normalize_bsim_arm_relocatable_tail_calls(program) -> dict[str, object]:
                 raise RuntimeError(
                     f"external R_ARM_JUMP24 has ambiguous flow at {address}"
                 )
-            if not _is_arm_direct_branch_mnemonic(
-                str(instruction.getMnemonicString())
-            ):
+            if not _is_arm_direct_branch_mnemonic(str(instruction.getMnemonicString())):
                 raise RuntimeError(
                     f"external R_ARM_JUMP24 is not an ARM branch at {address}"
                 )
