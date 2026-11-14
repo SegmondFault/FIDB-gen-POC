@@ -717,6 +717,21 @@ def verify_plan_pins(project_root: Path, plan: Mapping[str, Any]) -> dict[str, A
     ):
         add("profile", path_key, digest_key)
     profile = _mapping(plan.get("profile"), "plan profile")
+    if "ghidra_patch_file_sha256" in profile:
+        add("profile", "ghidra_patch_file", "ghidra_patch_file_sha256")
+        for key in (
+            "ghidra_original_software_modeling_jar_sha256",
+            "ghidra_patched_software_modeling_jar_sha256",
+            "ghidra_patched_software_modeling_source_zip_sha256",
+        ):
+            _digest(profile.get(key), f"profile.{key}")
+            consumed.add(("profile", key))
+        if profile["ghidra_patched_software_modeling_jar_sha256"] != profile.get(
+            "software_modeling_jar_sha256"
+        ):
+            raise C10PreflightError(
+                "patched SoftwareModeling identity differs from the sealed JAR"
+            )
     if "ghidra_execution_manifest_sha256" in profile:
         for path_key, digest_key in (
             (
