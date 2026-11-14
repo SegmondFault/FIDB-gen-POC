@@ -1,7 +1,8 @@
 # Project nondeterminism report
 
 Status: repository-wide retrospective audit and HPC-readiness decision,
-updated 14 November 2026 with the controlled OpenSSL BSim cache-race result.
+updated 14 November 2026 with the controlled OpenSSL BSim cache-race result and
+six-cell production follow-through.
 
 ## Bottom line up front
 
@@ -16,7 +17,11 @@ and still valuable:
   identical objects in both OpenSSL/SH4 and Expat/x86-64;
 - OpenSSL/MIPS BSim generation was traced to two unsynchronized Ghidra 12.2
   lazy-cache initializers; a two-line synchronization patch made all six
-  normal-parallel frozen-project trials converge exactly; and
+  normal-parallel frozen-project trials converge exactly;
+- the subsequent six-cell OpenSSL production run published all three MIPS
+  cells, but quarantined all three ARM cells after two attempts; two ARM lanes
+  repeated exactly while the third changed one function vector by one feature
+  despite repeating the same missing-function set; and
 - raw FIDB/FIDBF container bytes are not a semantic identity and have repeatedly
   differed even when the canonical signature population was stable.
 
@@ -42,7 +47,7 @@ per-function evidence retained for every repeat.
 | Fresh Ghidra analysis | unresolved | Fixed objects have produced different recovered/signature populations in named FID fixtures. |
 | FID population from one frozen analyzed project | stable in one experiment | Ten fresh JVMs emitted the same 307-row ledger; this is not proof for all projects or native relationships. |
 | FIDB/FIDBF container bytes | non-repeatable in tested fixtures | Compare canonical semantics and retain exact artifacts; do not use container hashes as semantic equivalence. |
-| Fresh BSim signature generation | bounded producer defect solved | Untreated and core-restricted trials varied; six patched normal-parallel trials converged exactly across both frozen-project arms. This is evidence for the named Ghidra 12.2 defect, not every library or Ghidra analysis path. |
+| Fresh BSim signature generation | one bounded defect solved; wider repeatability unresolved | Untreated and core-restricted MIPS trials varied; six patched normal-parallel frozen-project trials converged exactly. In production, three MIPS cells passed, three ARM cells repeated deterministic missing-function failures, and one ARM cell also changed one vector between its two attempts. |
 | Backend decision/recall equivalence | insufficiently tested | Equal counts or vectors do not prove equal query outcomes, attribution, precision or recall. |
 
 ## Worked example: OpenSSL BSim v35 versus v36
@@ -201,6 +206,91 @@ The normal retention collector does not classify these BSim qualification roots,
 and fresh BSim capture forbids pruning its work tree before the wider retention
 gates are integrated. They must not be manually cleaned as scratch.
 
+## Production follow-through: OpenSSL BSim v38
+
+### Problem
+
+The controlled six-trial experiment established a causal treatment for one
+Ghidra 12.2 MIPS cache race. It did not answer whether the sealed runtime would
+produce admissible results across the six remaining OpenSSL production cells:
+three MIPS big-endian O0 routes and three ARM little-endian O3 routes.
+
+### Experimental methodology
+
+V38 admitted exactly those six cells under one plan, one runtime manifest, one
+arm receipt and one batch admission. Six workers started together. A
+cell-local capture failure could retry once and then quarantine; a successful
+cell was sealed and could not be selected again. Authority, runtime,
+publication or unknown failures would still pause the campaign.
+
+Every attempt retained the exact source-cell seal, staged and imported Program
+inventories, full official signature XML, compact vector index, semantic
+summary, Ghidra logs and worker identity. Successful cells additionally passed
+independent normalization, H2 round trip, vector admission, bundle reopen and
+atomic publication. The complete observation is pinned in
+[`bsim-openssl-production-v38-2026-11-14.toml`](../../benchmarks/bsim-openssl-production-v38-2026-11-14.toml).
+
+### Solution
+
+The production failure policy worked as designed: the three passing MIPS cells
+were published once, while only the three ARM failures retried. After the second
+failure each ARM cell acquired its own quarantine and the queue ended idle,
+unpaused and lease-free. No omission threshold was raised, no failed output was
+relabeled, and no successful work was discarded.
+
+The run also exposed a reporting bug. A Program that emitted nearly all of its
+functions but missed one was labelled `zero-signature`, so five real errors
+could be reported as 151 unexplained errors. This did not affect the quarantine
+decision. The post-campaign implementation now records such a Program as
+`incomplete-vectorized`, retains only its exact missing/unexpected functions and
+writes reconciliation evidence before admission rejects the cell.
+
+### Overall results
+
+| Result | Observation |
+| --- | --- |
+| Published | 3/6 v38 cells, all MIPS; 21,711 signatures each. |
+| Quarantined | 3/6 v38 cells, all ARM; the exact missing set repeated in both attempts. |
+| Residual nondeterminism | The generic ARM lane kept 15,093 signatures and 7,410 unique vectors but changed the vector for `d2i_PKCS8_PRIV_KEY_INFO` by one feature. |
+| Corpus coverage | 219/222 reviewed OpenSSL cells are now published (98.65%); three ARM O3 cells remain absent. |
+| Wall time | The first six-way wave took about 28.5 minutes; the three-cell retry took another 28.5 minutes; total execution was about 58 minutes. |
+| Worker resources | Service peaks were 4.1–6.0 GiB RAM and up to 1.1 GiB swap; six workers consumed only about two CPU cores on average during the first wave. |
+| Safe HPC envelope | Plan 6–8 GiB per active cell worker until memory is reduced; scale by independent cells, not by giving one Ghidra process hundreds of cores. |
+| Retained storage | V38 occupies about 17 GiB: 15 GiB of production-attempt evidence, 1.8 GiB of qualification evidence and only 44 MiB of sealed publications. |
+
+The repeated ARM omissions are not the repaired cache race. Ghidra logged
+`Bad instruction count exceeded` and inability to generate p-code for the same
+named functions in both attempts. They are a separate architecture/tool-path
+problem. The one-feature vector change further demonstrates that equal counts
+and equal missing sets are not semantic equivalence.
+
+### Operational takeaways
+
+The expensive part was making each result defensible, not writing the final
+BSim bundle. Each sealed publication is about 15 MiB and its signature bundle
+about 1.6 MiB, but the retained analyzed project and attempt evidence consume
+roughly 1.6–1.8 GiB per attempt. Wide HPC production therefore needs a reviewed
+retention tier that preserves compact semantic/provenance evidence while moving
+or expiring bulky analyzed projects only after repeatability and recovery gates
+allow it. At the current retention boundary, 1,000 cells imply roughly 1.5–1.8
+TiB before retries; 10,000 is not operationally credible.
+
+Canaries are valuable when they answer a predeclared question. Here they found
+a real Ghidra race and proved its narrow patch. Repeating generic canaries after
+an unchanged authority did not add equivalent information. Future campaigns
+should budget one typed path canary, one representative semantic qualification
+per changed runtime/route stratum, and a separately declared repeatability
+experiment only when testing a nondeterminism hypothesis. A restart or worker
+replacement under unchanged sealed authority should not trigger the full suite.
+
+The worker model scaled by independent cells, but not by cores inside one cell.
+The initial six-way wave completed six attempts in 28.5 minutes, equivalent to
+12.6 cell-attempts/hour, while using about two CPU cores on average and reaching
+6 GiB RAM plus swap in one worker. The next optimization target is therefore
+Ghidra stage parallelism, memory and worker lifecycle—not simply allocating
+more cores. The successful-cell preservation and failure-only retry behavior is
+now the correct canonical campaign behavior.
+
 ## Complete project register
 
 The register uses four status words:
@@ -222,11 +312,14 @@ The register uses four status words:
 | ND-04 | PyGhidra core-limit settings were believed active but were shadowed by later empty launch properties. | The final JVM arguments and effective Ghidra pool were instrumented. An exact override produced a one-thread pool. Two-thread analysis was slower and still non-repeatable; one-thread analysis timed out. | launch observability solved; semantic cause open | [pilot “Runtime-control finding”](fid-production-repeatability-pilot-2026-10-03.md#runtime-control-finding); commit `0ff50da135edb1a5cd47557ae68f451b0c869541`. |
 | ND-05 | The LLVM-MinGW Windows build route changed object bytes across rebuilds. | 1,100 of 1,139 object hashes changed across observations, but all three canonical FID signature ledgers were identical. Artifact identity and semantic identity are now reported separately. | detected and semantically contained; binary-byte cause open | [`pipeline-reproducibility-reference-host-2026-09-03.toml`](../../benchmarks/pipeline-reproducibility-reference-host-2026-09-03.toml), section `windows_llvm_mingw_current`. |
 | ND-06 | OpenSSL MIPS BSim v35/v36 changed by one emitted function. | Untreated and core-restricted frozen-project trials produced random omissions at two partially initialized Ghidra maps. Synchronizing the two lazy initializers yielded one exact semantic result in 6/6 normal-parallel trials across both arms. | solved for the named Ghidra 12.2 cache race; wider producer scope remains unproven | [worked example](#worked-example-openssl-bsim-v35-versus-v36); [`bsim-openssl-repeatability-v35-v36-2026-11-13.toml`](../../benchmarks/bsim-openssl-repeatability-v35-v36-2026-11-13.toml); [`bsim-openssl-cache-race-patch-v38-2026-11-14.toml`](../../benchmarks/bsim-openssl-cache-race-patch-v38-2026-11-14.toml). |
+| ND-07 | OpenSSL ARM O3 production BSim failed repeatable function reconciliation, and one lane changed a vector despite equal counts. | All three lanes repeated the same 5–6 missing functions across two attempts. GCC 12 and GCC 13 repeated exact semantics; the generic GCC lane changed one feature in `d2i_PKCS8_PRIV_KEY_INFO` while retaining 15,093 signatures and 7,410 unique vectors. Every attempt remained quarantined. | deterministic ARM generator failures detected; residual vector nondeterminism open | [production follow-through](#production-follow-through-openssl-bsim-v38); [`bsim-openssl-production-v38-2026-11-14.toml`](../../benchmarks/bsim-openssl-production-v38-2026-11-14.toml). |
 
 These are the recorded producer-level cases. None has a proven universal
 fresh-analysis cure. ND-06 now has a causal treatment for its exact Ghidra 12.2
-cache race; ND-03 has a reliable semantic comparison and exact-artifact reuse
-strategy; ND-04 has a solved observability defect, but its tested core
+cache race, while ND-07 demonstrates that ARM producer failures and wider vector
+repeatability remain separate open problems; ND-03 has a reliable semantic
+comparison and exact-artifact reuse strategy; ND-04 has a solved observability
+defect, but its tested core
 restrictions did not cure FID semantic drift.
 
 ### Determinism defects and comparison errors that were solved in project code
