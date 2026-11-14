@@ -1,7 +1,7 @@
 # Project nondeterminism report
 
 Status: repository-wide retrospective audit and HPC-readiness decision,
-13 November 2026.
+updated 14 November 2026 with the controlled OpenSSL BSim cache-race result.
 
 ## Bottom line up front
 
@@ -14,9 +14,9 @@ and still valuable:
 - a frozen analyzed Ghidra project reproduced one FID signature ledger 10/10;
 - fresh Ghidra analysis has produced different FID signature populations from
   identical objects in both OpenSSL/SH4 and Expat/x86-64;
-- the newest OpenSSL/MIPS BSim pair produced a one-function semantic difference
-  from the same 1,110 sealed objects and the same relevant capture/runtime
-  implementation; and
+- OpenSSL/MIPS BSim generation was traced to two unsynchronized Ghidra 12.2
+  lazy-cache initializers; a two-line synchronization patch made all six
+  normal-parallel frozen-project trials converge exactly; and
 - raw FIDB/FIDBF container bytes are not a semantic identity and have repeatedly
   differed even when the canonical signature population was stable.
 
@@ -42,7 +42,7 @@ per-function evidence retained for every repeat.
 | Fresh Ghidra analysis | unresolved | Fixed objects have produced different recovered/signature populations in named FID fixtures. |
 | FID population from one frozen analyzed project | stable in one experiment | Ten fresh JVMs emitted the same 307-row ledger; this is not proof for all projects or native relationships. |
 | FIDB/FIDBF container bytes | non-repeatable in tested fixtures | Compare canonical semantics and retain exact artifacts; do not use container hashes as semantic equivalence. |
-| Fresh BSim signature generation | newly observed non-repeatable | OpenSSL v35/v36 differed by one eligible function; the causal factor is not yet isolated. |
+| Fresh BSim signature generation | bounded producer defect solved | Untreated and core-restricted trials varied; six patched normal-parallel trials converged exactly across both frozen-project arms. This is evidence for the named Ghidra 12.2 defect, not every library or Ghidra analysis path. |
 | Backend decision/recall equivalence | insufficiently tested | Equal counts or vectors do not prove equal query outcomes, attribution, precision or recall. |
 
 ## Worked example: OpenSSL BSim v35 versus v36
@@ -93,9 +93,9 @@ changed from 11 signatures, 144 feature entries and 12 call-graph edges to 10,
 
 ### Experimental methodology
 
-The current evidence is a **retrospective paired observation**, not yet a
-controlled experiment. The comparison is still useful because it fixes and
-checks several layers separately:
+The v35/v36 comparison began as a retrospective paired observation. It was
+followed by a controlled frozen-project experiment that fixed and checked the
+following layers separately:
 
 1. **Declared identity:** exact library, version, route, treatment, language,
    compiler specification, analysis policy and source cell.
@@ -125,19 +125,22 @@ authority difference mean the pair does not prove intrinsic randomness. The
 concurrent null-state exception is a strong causal lead, not a completed causal
 demonstration.
 
-A proper prospective follow-up should use the same sealed object inventory and
-one sealed execution implementation for every trial:
+A prospective follow-up used the same sealed object inventory and one sealed
+execution implementation for every trial. It deep-copied the v35 and v36
+frozen projects, alternated arms, retained each trial and compared exact
+per-function observations. The untreated four-core screen and both attempted
+core restrictions continued to produce random extra omissions. The logs
+localized those omissions to partially initialized maps in
+`SettingsDBAdapterV1.initNameMaps` and, once,
+`CallingConventionDBAdapterV0.populateCache`.
 
-1. run unfactored fresh-project baselines in independent processes;
-2. deep-copy one frozen analyzed project and repeat only `generatesigs` to
-   separate analysis from signature export;
-3. randomize and block declared factor arms such as effective processor count,
-   analysis pool, import order and host load;
-4. retain every trial, including timeouts and omissions;
-5. compare exact per-function eligibility, omission, vector, feature and
-   call-graph records—not only totals; and
-6. test H2/backend query equivalence and truth-based attribution after semantic
-   comparison.
+The final causal treatment was deliberately narrow:
+
+1. add Java method synchronization to those two lazy cache initializers;
+2. rebuild only `SoftwareModeling.jar` and its matching embedded source ZIP;
+3. retain the normal four-active-processor, five-thread Ghidra pool rather than
+   serializing the workload; and
+4. run three trials from each frozen-project arm in alternating order.
 
 The number of repeats must be chosen from a predeclared event rate, not folklore.
 Ten repeats are a useful screen, not a stability proof. Even 30 clean repeats
@@ -158,12 +161,17 @@ The **detection and containment solution is working**:
   [`benchmarks/bsim-openssl-repeatability-v35-v36-2026-11-13.toml`](../../benchmarks/bsim-openssl-repeatability-v35-v36-2026-11-13.toml)
   pins the decisive identities, paths and hashes.
 
-The **causal producer solution is not yet established**. It would be premature
-to raise the omission threshold, select whichever repeat passes, or declare
-single-threaded generation to be the fix. The earlier FID experiment showed
-that a verified two-thread setting remained non-repeatable and that a one-thread
-analysis did not finish inside six minutes. BSim needs its own controlled factor
-experiment.
+The **causal producer solution is established for this named defect**. All six
+patched trials emitted 21,711 signatures, 9,075 unique vectors and exactly the
+one pre-existing `ctr_update` omission. Every trial had semantic SHA-256
+`51270f1a3e69141df10d9e03d74715657332567f6b0350997b459b7e2ee4210b`.
+The three v36-arm trials converged to the admitted v35 baseline rather than the
+failed v36 observation. No omission threshold was raised and no passing repeat
+was selected from a variable population.
+
+The exact patch, original and patched JAR/source digests and six-trial receipt
+are pinned in
+[`bsim-openssl-cache-race-patch-v38-2026-11-14.toml`](../../benchmarks/bsim-openssl-cache-race-patch-v38-2026-11-14.toml).
 
 The immediate operational rule is therefore: quarantine the divergent cell,
 preserve both attempts, and reuse only an exact independently admitted artifact.
@@ -176,10 +184,12 @@ This example proves four useful things:
    and unique-vector count would miss.
 2. The evidence is localized to one named eligible function and one Program,
    rather than a vague “canary failed.”
-3. A concurrent Ghidra exception is a testable mechanism for the next
-   experiment.
-4. The project does not yet have a measured BSim nondeterminism rate or a proven
-   mitigation, so HPC scaling must preserve repeats rather than overwrite them.
+3. The exception was caused by readers observing one lazily initialized map
+   before its paired map was published; synchronizing both initializers removed
+   the observed variation without reducing parallelism.
+4. The mitigation is proven for this OpenSSL frozen-project screen, but HPC
+   scaling must still preserve repeat evidence for other libraries, analysis
+   routes and Ghidra versions.
 
 The complete raw roots remain intact at:
 
@@ -211,12 +221,13 @@ The register uses four status words:
 | ND-03 | FIDB and FIDBF bytes varied when canonical FID semantics were stable. | Ten populations from one frozen Expat project had one exact ledger but ten distinct FIDB and ten distinct FIDBF hashes. A MIPS negative control also had one ledger and ten FIDB hashes. | semantically contained; byte reproducibility open | [pilot “Frozen-project population”](fid-production-repeatability-pilot-2026-10-03.md#frozen-project-population) and [stable negative control](fid-production-repeatability-pilot-2026-10-03.md#stable-negative-control). |
 | ND-04 | PyGhidra core-limit settings were believed active but were shadowed by later empty launch properties. | The final JVM arguments and effective Ghidra pool were instrumented. An exact override produced a one-thread pool. Two-thread analysis was slower and still non-repeatable; one-thread analysis timed out. | launch observability solved; semantic cause open | [pilot “Runtime-control finding”](fid-production-repeatability-pilot-2026-10-03.md#runtime-control-finding); commit `0ff50da135edb1a5cd47557ae68f451b0c869541`. |
 | ND-05 | The LLVM-MinGW Windows build route changed object bytes across rebuilds. | 1,100 of 1,139 object hashes changed across observations, but all three canonical FID signature ledgers were identical. Artifact identity and semantic identity are now reported separately. | detected and semantically contained; binary-byte cause open | [`pipeline-reproducibility-reference-host-2026-09-03.toml`](../../benchmarks/pipeline-reproducibility-reference-host-2026-09-03.toml), section `windows_llvm_mingw_current`. |
-| ND-06 | OpenSSL MIPS BSim v35/v36 changed by one emitted function. | Same sealed 1,110-object population, relevant capture code, runtime and logical Program inventory; one Program lost one signature in v36 after a concurrent Ghidra null-state exception. | detected, open | [worked example](#worked-example-openssl-bsim-v35-versus-v36); [`bsim-openssl-repeatability-v35-v36-2026-11-13.toml`](../../benchmarks/bsim-openssl-repeatability-v35-v36-2026-11-13.toml). |
+| ND-06 | OpenSSL MIPS BSim v35/v36 changed by one emitted function. | Untreated and core-restricted frozen-project trials produced random omissions at two partially initialized Ghidra maps. Synchronizing the two lazy initializers yielded one exact semantic result in 6/6 normal-parallel trials across both arms. | solved for the named Ghidra 12.2 cache race; wider producer scope remains unproven | [worked example](#worked-example-openssl-bsim-v35-versus-v36); [`bsim-openssl-repeatability-v35-v36-2026-11-13.toml`](../../benchmarks/bsim-openssl-repeatability-v35-v36-2026-11-13.toml); [`bsim-openssl-cache-race-patch-v38-2026-11-14.toml`](../../benchmarks/bsim-openssl-cache-race-patch-v38-2026-11-14.toml). |
 
 These are the recorded producer-level cases. None has a proven universal
-fresh-analysis cure. ND-03 has a reliable semantic comparison and exact-artifact
-reuse strategy; ND-04 has a solved observability defect, but its tested core
-restrictions did not cure semantic drift.
+fresh-analysis cure. ND-06 now has a causal treatment for its exact Ghidra 12.2
+cache race; ND-03 has a reliable semantic comparison and exact-artifact reuse
+strategy; ND-04 has a solved observability defect, but its tested core
+restrictions did not cure FID semantic drift.
 
 ### Determinism defects and comparison errors that were solved in project code
 

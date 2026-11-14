@@ -79,6 +79,27 @@ CANONICAL_GENERATION_JAVA_TOOL_OPTIONS = (
 EXPECTED_GENERATION_ACTIVE_PROCESSORS = 1
 EXPECTED_GENERATION_THREAD_POOL_SIZE = 1
 JAVA_DISABLE_PERF_DATA_OPTION = "-XX:-UsePerfData"
+GHIDRA_PATCH_ID = "ghidra-12.2-software-modeling-cache-init-sync-v1"
+GHIDRA_PATCH_FILE_SHA256 = (
+    "f771f91ac09f879aa7e706c7904511ce86788faff4ffb5a856b2e247495e6ebd"
+)
+GHIDRA_ORIGINAL_SOFTWARE_MODELING_JAR_SHA256 = (
+    "9bf753732d1bee51d0be655cbbfb55095a21b4d4ff9ddc965ee5c4c57faf50df"
+)
+GHIDRA_PATCHED_SOFTWARE_MODELING_JAR_SHA256 = (
+    "537f4e462b524083bba237989ded7a3574aa25184bfc6c0442f7e774161aa132"
+)
+GHIDRA_PATCHED_SOFTWARE_MODELING_SOURCE_ZIP_SHA256 = (
+    "4c678f475978278b0621850693b0503ffc5c0cc226ef2ad44568b0c439149ad0"
+)
+_GHIDRA_PATCH_KEYS = {
+    "ghidra_patch_id",
+    "ghidra_patch_file",
+    "ghidra_patch_file_sha256",
+    "ghidra_original_software_modeling_jar_sha256",
+    "ghidra_patched_software_modeling_jar_sha256",
+    "ghidra_patched_software_modeling_source_zip_sha256",
+}
 
 _LOWER_HEX = frozenset("0123456789abcdef")
 _SEALED_PROFILE_KEYS = {
@@ -745,6 +766,60 @@ def validate_sealed_runtime_profile(
         raise BSimRuntimeError(
             "Ghidra execution tree or manifest authority object changed"
         )
+    present_patch_keys = _GHIDRA_PATCH_KEYS.intersection(profile)
+    ghidra_patch: dict[str, object] | None = None
+    if present_patch_keys:
+        if present_patch_keys != _GHIDRA_PATCH_KEYS:
+            raise BSimRuntimeError("sealed Ghidra patch authority is incomplete")
+        if profile["ghidra_patch_id"] != GHIDRA_PATCH_ID:
+            raise BSimRuntimeError("sealed Ghidra patch identity is unsupported")
+        patch_file = _safe_project_path(
+            project_root, profile["ghidra_patch_file"], "Ghidra patch file"
+        )
+        _reject_project_symlink_traversal(project_root, patch_file, "Ghidra patch file")
+        _regular_file(patch_file, "Ghidra patch file")
+        expected_patch_values = {
+            "ghidra_patch_file_sha256": GHIDRA_PATCH_FILE_SHA256,
+            "ghidra_original_software_modeling_jar_sha256": (
+                GHIDRA_ORIGINAL_SOFTWARE_MODELING_JAR_SHA256
+            ),
+            "ghidra_patched_software_modeling_jar_sha256": (
+                GHIDRA_PATCHED_SOFTWARE_MODELING_JAR_SHA256
+            ),
+            "ghidra_patched_software_modeling_source_zip_sha256": (
+                GHIDRA_PATCHED_SOFTWARE_MODELING_SOURCE_ZIP_SHA256
+            ),
+        }
+        for key, expected in expected_patch_values.items():
+            if _lower_sha256(profile[key], key.replace("_", " ")) != expected:
+                raise BSimRuntimeError(f"sealed {key.replace('_', ' ')} changed")
+        if _sha256_file(patch_file) != GHIDRA_PATCH_FILE_SHA256:
+            raise BSimRuntimeError("sealed Ghidra patch file changed")
+        patched_jar = (
+            execution_root
+            / "Ghidra/Framework/SoftwareModeling/lib/SoftwareModeling.jar"
+        )
+        patched_sources = (
+            execution_root
+            / "Ghidra/Framework/SoftwareModeling/lib/SoftwareModeling-src.zip"
+        )
+        _regular_file(patched_jar, "patched Ghidra SoftwareModeling JAR")
+        _regular_file(patched_sources, "patched Ghidra SoftwareModeling sources")
+        if (
+            _sha256_file(patched_jar) != GHIDRA_PATCHED_SOFTWARE_MODELING_JAR_SHA256
+            or _sha256_file(patched_sources)
+            != GHIDRA_PATCHED_SOFTWARE_MODELING_SOURCE_ZIP_SHA256
+        ):
+            raise BSimRuntimeError("patched Ghidra SoftwareModeling identity changed")
+        ghidra_patch = {
+            "id": GHIDRA_PATCH_ID,
+            "patch_file": _file_identity(patch_file),
+            "original_software_modeling_jar_sha256": (
+                GHIDRA_ORIGINAL_SOFTWARE_MODELING_JAR_SHA256
+            ),
+            "patched_software_modeling_jar": _file_identity(patched_jar),
+            "patched_software_modeling_sources": _file_identity(patched_sources),
+        }
 
     java_home = _absolute_path(profile["java_home"], "Java home")
     if java_home.is_symlink() or not java_home.is_dir():
@@ -789,9 +864,7 @@ def validate_sealed_runtime_profile(
     }
     present_generation_keys = generation_keys.intersection(profile)
     if present_generation_keys and present_generation_keys != generation_keys:
-        raise BSimRuntimeError(
-            "sealed BSim generation Java profile is incomplete"
-        )
+        raise BSimRuntimeError("sealed BSim generation Java profile is incomplete")
     if present_generation_keys:
         if (
             profile["java_generation_tool_options"]
@@ -1057,6 +1130,8 @@ def validate_sealed_runtime_profile(
     }
     if tools:
         result["tools"] = tools
+    if ghidra_patch is not None:
+        result["ghidra_patch"] = ghidra_patch
     if revision_values["source_git_tree"] is not None:
         result["source_git"] = {
             "commit": revision_values["source_git_commit"],
@@ -1384,7 +1459,11 @@ def sealed_java_tool_options(
     scratch = (temp_root if temp_root is not None else user_home / ".tmp").resolve()
     return " ".join(
         (
-            base_options if base_options is not None else str(profile["java_tool_options"]),
+            (
+                base_options
+                if base_options is not None
+                else str(profile["java_tool_options"])
+            ),
             f"-Duser.home={user_home.resolve()}",
             f"-Djava.io.tmpdir={scratch}",
             JAVA_DISABLE_PERF_DATA_OPTION,

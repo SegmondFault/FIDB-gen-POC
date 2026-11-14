@@ -22,6 +22,14 @@ usage from these Apache-2.0 projects:
   process and database connection.  Ghidra source files carry the marker
   "IP: GHIDRA" and are distributed under Apache-2.0.
 
+  The sealed v38 BSim runtime applies the repository patch
+  `patches/ghidra-12.2-bsim-cache-race.patch` to two Ghidra 12.2
+  SoftwareModeling lazy-cache initializers.  Each change adds Java method
+  synchronization; the corresponding patched source remains embedded in the
+  runtime's `SoftwareModeling-src.zip`.  The original and patched JAR/source
+  digests and the controlled repeatability result are retained in the v38
+  runtime and campaign authorities.
+
 The production baseline against which this adapter is qualified remains the
 separately sealed Ghidra 12.1.2 DEV runtime until a successor authority admits
 a newer release.  Version references in this notice identify the reused design

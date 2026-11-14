@@ -106,7 +106,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             hashlib.sha256(Path("/usr/bin/git").read_bytes()).hexdigest(),
         )
 
-    def test_source_authority_retains_historical_generations_and_adds_v37(
+    def test_source_authority_retains_historical_generations_and_adds_v38(
         self,
     ) -> None:
         paths = set(runtime_materializer.AUTHORITATIVE_GIT_PATHS)
@@ -126,6 +126,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             "v29",
             "v33",
             "v37",
+            "v38",
         ):
             with self.subTest(generation=generation):
                 self.assertIn(f"scripts/supervise_bsim_c10_{generation}.py", paths)
@@ -143,7 +144,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
         self.assertIn("scripts/record_bsim_typed_terminal_v28.py", paths)
         self.assertIn("scripts/record_bsim_typed_terminal_v29.py", paths)
         self.assertIn("scripts/record_bsim_typed_terminal_v33.py", paths)
-        self.assertIn("scripts/record_bsim_typed_terminal_v37.py", paths)
+        self.assertIn("scripts/record_bsim_typed_terminal_v38.py", paths)
         self.assertIn("scripts/record_bsim_qualification_terminal.py", paths)
         self.assertIn("scripts/record_bsim_qualification_terminal_v21.py", paths)
         self.assertIn("scripts/record_bsim_qualification_terminal_v22.py", paths)
@@ -153,7 +154,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
         self.assertIn("scripts/record_bsim_qualification_terminal_v28.py", paths)
         self.assertIn("scripts/record_bsim_qualification_terminal_v29.py", paths)
         self.assertIn("scripts/record_bsim_qualification_terminal_v33.py", paths)
-        self.assertIn("scripts/record_bsim_qualification_terminal_v37.py", paths)
+        self.assertIn("scripts/record_bsim_qualification_terminal_v38.py", paths)
         self.assertIn("scripts/probe_bsim_qualification_v21.py", paths)
         self.assertIn("scripts/probe_bsim_qualification_v22.py", paths)
         self.assertIn("scripts/probe_bsim_qualification_v23.py", paths)
@@ -162,7 +163,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
         self.assertIn("scripts/probe_bsim_qualification_v28.py", paths)
         self.assertIn("scripts/probe_bsim_qualification_v29.py", paths)
         self.assertIn("scripts/probe_bsim_qualification_v33.py", paths)
-        self.assertIn("scripts/probe_bsim_qualification_v37.py", paths)
+        self.assertIn("scripts/probe_bsim_qualification_v38.py", paths)
         self.assertIn("operations/fidb-bsim-qualification-v21.service", paths)
         self.assertIn("operations/fidb-bsim-qualification-v22.service", paths)
         self.assertIn("operations/fidb-bsim-qualification-v23.service", paths)
@@ -171,7 +172,10 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
         self.assertIn("operations/fidb-bsim-qualification-v28.service", paths)
         self.assertIn("operations/fidb-bsim-qualification-v29.service", paths)
         self.assertIn("operations/fidb-bsim-qualification-v33.service", paths)
-        self.assertIn("operations/fidb-bsim-qualification-v37.service", paths)
+        self.assertIn("operations/fidb-bsim-qualification-v38.service", paths)
+        self.assertIn("NOTICE", paths)
+        self.assertIn("patches/ghidra-12.2-bsim-cache-race.patch", paths)
+        self.assertIn("scripts/build_ghidra_bsim_patched_runtime.py", paths)
 
     def test_clean_git_revision_is_bound_and_authoritative_drift_is_rejected(
         self,
@@ -181,7 +185,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             source = project / "src/fidb_poc/runtime.py"
             source.parent.mkdir(parents=True)
             source.write_text("sealed = True\n", encoding="utf-8")
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             intent.write_text('[runtime]\npython_project_source = "src"\n')
 
@@ -195,7 +199,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            git("add", "src", "bsim/backfill-c10-fresh-v37.intent.toml")
+            git("add", "src", "bsim/backfill-c10-fresh-v38.intent.toml")
             git(
                 "-c",
                 "user.name=BSim test",
@@ -250,17 +254,17 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 require_clean_source_authority(project, intent_path=intent)
 
             source.write_text("sealed = True\n", encoding="utf-8")
-            runner = project / "scripts/bsim_c10_work_v37.py"
+            runner = project / "scripts/bsim_c10_work_v38.py"
             runner.parent.mkdir(parents=True)
             runner.write_text("# unreviewed runner\n", encoding="utf-8")
             dirt = authoritative_path_dirt(project, intent_path=intent)
-            self.assertTrue(any("scripts/bsim_c10_work_v37.py" in row for row in dirt))
+            self.assertTrue(any("scripts/bsim_c10_work_v38.py" in row for row in dirt))
 
-            host_probe = project / "scripts/probe_bsim_qualification_v37.py"
+            host_probe = project / "scripts/probe_bsim_qualification_v38.py"
             host_probe.write_text("# unreviewed host probe\n", encoding="utf-8")
             dirt = authoritative_path_dirt(project, intent_path=intent)
             self.assertTrue(
-                any("scripts/probe_bsim_qualification_v37.py" in row for row in dirt)
+                any("scripts/probe_bsim_qualification_v38.py" in row for row in dirt)
             )
 
             catalogue_builder = project / "scripts/build_bsim_capture_catalogue.py"
@@ -280,7 +284,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             first.parent.mkdir(parents=True)
             first.write_text("value = 1\n", encoding="utf-8")
             second.write_text("value = 2\n", encoding="utf-8")
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             intent.write_text("[runtime]\n", encoding="utf-8")
 
@@ -294,7 +298,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            git("add", "src", "bsim/backfill-c10-fresh-v37.intent.toml")
+            git("add", "src", "bsim/backfill-c10-fresh-v38.intent.toml")
             git(
                 "-c",
                 "user.name=BSim test",
@@ -336,7 +340,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             source = project / "src/fidb_poc/runtime.py"
             source.parent.mkdir(parents=True)
             source.write_text("sealed = True\n", encoding="utf-8")
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             intent.write_text("[runtime]\n", encoding="utf-8")
             anchor = project / "scripts.py"
@@ -352,7 +356,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            git("add", "src", "scripts.py", "bsim/backfill-c10-fresh-v37.intent.toml")
+            git("add", "src", "scripts.py", "bsim/backfill-c10-fresh-v38.intent.toml")
             git(
                 "-c",
                 "user.name=BSim test",
@@ -393,7 +397,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
             source = project / "src/fidb_poc/runtime.py"
             source.parent.mkdir(parents=True)
             source.write_text("sealed = True\n", encoding="utf-8")
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             intent.write_text("[runtime]\n", encoding="utf-8")
             (project / ".gitignore").write_text(
@@ -410,7 +414,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            git("add", "src", "bsim/backfill-c10-fresh-v37.intent.toml")
+            git("add", "src", "bsim/backfill-c10-fresh-v38.intent.toml")
             git(
                 "-c",
                 "user.name=BSim test",
@@ -454,7 +458,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
     def test_intent_update_changes_only_generated_runtime_fields(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             intent.write_text(
                 'schema_version = "test"\n\n'
@@ -492,7 +496,7 @@ class BSimRuntimeManifestMaterializerTests(unittest.TestCase):
     def test_intent_update_rejects_missing_anchor_without_writing(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary)
-            intent = project / "bsim/backfill-c10-fresh-v37.intent.toml"
+            intent = project / "bsim/backfill-c10-fresh-v38.intent.toml"
             intent.parent.mkdir(parents=True)
             original = '[runtime]\njava_home = "/java"\n\n[next]\npreserved = true\n'
             intent.write_text(original, encoding="utf-8")

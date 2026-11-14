@@ -2804,6 +2804,27 @@ Its continuation, six-cell production population and capture semantics are
 otherwise unchanged. It must pass every gate anew before those six cells run.
 No v35 result, receipt, ledger or generated authority may be copied into v36.
 
+V37 attempted to contain the v35/v36 signature-generation difference by
+serializing the generation stage. Controlled repeats disproved that treatment:
+untreated four-core runs, `ActiveProcessorCount=1`, and an exact one-thread
+Ghidra pool all produced random extra omissions from the same frozen projects.
+Preserve v37 and every repeat root as rejected experimental evidence. Do not
+qualify or run its production authority.
+
+V38 is the exact six-cell successor with the causal Ghidra 12.2 treatment. The
+repository patch synchronizes only
+`SettingsDBAdapterV1.initNameMaps` and
+`CallingConventionDBAdapterV0.populateCache`, the two lazy cache initializers
+named by the retained null-state exceptions. Its builder verifies the original
+runtime, exact patch, JDK tools, patched JAR/source ZIP and complete resulting
+runtime manifest. Three alternating trials from each v35/v36 frozen-project arm
+converged 6/6 at the normal four-active-processor/five-thread pool boundary:
+21,711 signatures, 9,075 unique vectors, exactly one admitted `ctr_update`
+omission and semantic SHA-256 `51270f1a…4210b`. V38 must still pass its own
+pre-seal host probe, typed canary, OpenSSL qualification, backend/Black/control
+panel gates, prearm and worker-resolution gates before the six production cells
+run. Never copy v35/v36/v37 execution state into v38.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

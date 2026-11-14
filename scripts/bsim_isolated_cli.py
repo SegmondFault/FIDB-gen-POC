@@ -234,7 +234,7 @@ def _validate_service_environment(project_root: Path, command: Sequence[str]) ->
             raise IsolatedLauncherError(
                 f"sealed service environment overrides fixed {name}"
             )
-    runtime_root = project_root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v37"
+    runtime_root = project_root / "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38"
     if subcommand == "run":
         ordinal = _service_option(command, "--worker-ordinal")
         if not ordinal.isdecimal() or int(ordinal) < 1:
@@ -656,9 +656,9 @@ def _bootstrap_profile(
             "queue-free BSim commands require --authority-queue before '--'"
         )
     allowed_queues = {
-        "disarmed": project_root / "bsim/backfill-c10-fresh-v37.queue.toml",
-        "armed": project_root / "bsim/backfill-c10-fresh-v37.armed.queue.toml",
-        "typed": project_root / "bsim/backfill-c10-fresh-v37.typed-canary.queue.toml",
+        "disarmed": project_root / "bsim/backfill-c10-fresh-v38.queue.toml",
+        "armed": project_root / "bsim/backfill-c10-fresh-v38.armed.queue.toml",
+        "typed": project_root / "bsim/backfill-c10-fresh-v38.typed-canary.queue.toml",
     }
     matches = [name for name, path in allowed_queues.items() if queue_path == path]
     if len(matches) != 1 or queue_path.is_symlink():
@@ -666,7 +666,7 @@ def _bootstrap_profile(
     queue_kind = matches[0]
     if command[1] == "run" and queue_kind != "armed":
         raise IsolatedLauncherError(
-            "worker execution requires the exact armed v37 queue"
+            "worker execution requires the exact armed v38 queue"
         )
     if command[1] == "typed-canary" and queue_kind != "typed":
         raise IsolatedLauncherError("typed canary requires its exact isolated queue")
@@ -674,67 +674,67 @@ def _bootstrap_profile(
         raise IsolatedLauncherError(
             "typed-canary authority cannot control another command"
         )
-    queue_path = _project_file(project_root, str(queue_path), "v37 queue")
-    queue_payload = _read_regular_file_once(queue_path, "v37 queue")
+    queue_path = _project_file(project_root, str(queue_path), "v38 queue")
+    queue_payload = _read_regular_file_once(queue_path, "v38 queue")
     try:
         queue = tomllib.loads(queue_payload.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise IsolatedLauncherError("v37 queue is unreadable") from error
+        raise IsolatedLauncherError("v38 queue is unreadable") from error
     batches = queue.get("batch")
     if (
         queue.get("schema_version") != "fidb-queue/v1"
         or not isinstance(batches, list)
         or not batches
     ):
-        raise IsolatedLauncherError("v37 queue has an unsupported structure")
+        raise IsolatedLauncherError("v38 queue has an unsupported structure")
     plan_pins: set[tuple[str, str]] = set()
     for batch in batches:
         if not isinstance(batch, dict):
-            raise IsolatedLauncherError("v37 queue batch is malformed")
+            raise IsolatedLauncherError("v38 queue batch is malformed")
         plan_value = batch.get("plan")
         plan_sha256 = batch.get("plan_sha256")
         if not isinstance(plan_value, str) or not isinstance(plan_sha256, str):
-            raise IsolatedLauncherError("v37 queue plan pin is malformed")
+            raise IsolatedLauncherError("v38 queue plan pin is malformed")
         plan_pins.add((plan_value, plan_sha256))
     if len(plan_pins) != 1:
-        raise IsolatedLauncherError("v37 queue does not pin one generated plan")
+        raise IsolatedLauncherError("v38 queue does not pin one generated plan")
     plan_manifest_value, plan_manifest_sha256 = plan_pins.pop()
     if not isinstance(plan_manifest_sha256, str):
-        raise IsolatedLauncherError("v37 queue plan digest is malformed")
+        raise IsolatedLauncherError("v38 queue plan digest is malformed")
     plan_manifest_path = _project_file(
-        project_root, plan_manifest_value, "materialized v37 plan"
+        project_root, plan_manifest_value, "materialized v38 plan"
     )
     plan_manifest_payload = _read_regular_file_once(
-        plan_manifest_path, "materialized v37 plan"
+        plan_manifest_path, "materialized v38 plan"
     )
     if hashlib.sha256(plan_manifest_payload).hexdigest() != plan_manifest_sha256:
-        raise IsolatedLauncherError("materialized v37 plan differs from the queue")
+        raise IsolatedLauncherError("materialized v38 plan differs from the queue")
     try:
         plan_manifest = json.loads(plan_manifest_payload.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise IsolatedLauncherError("materialized v37 plan is unreadable") from error
+        raise IsolatedLauncherError("materialized v38 plan is unreadable") from error
     if (
         not isinstance(plan_manifest, dict)
         or plan_manifest.get("schema_version")
         != "fidb-bsim-c10-materialized-work-plan/v1"
         or not isinstance(plan_manifest.get("plan"), dict)
     ):
-        raise IsolatedLauncherError("materialized v37 plan has an unsupported schema")
+        raise IsolatedLauncherError("materialized v38 plan has an unsupported schema")
     generated_reference = plan_manifest["plan"]
     generated_plan = _project_file(
-        project_root, generated_reference.get("path"), "generated v37 plan"
+        project_root, generated_reference.get("path"), "generated v38 plan"
     )
     generated_plan_payload = _read_regular_file_once(
-        generated_plan, "generated v37 plan"
+        generated_plan, "generated v38 plan"
     )
     if hashlib.sha256(generated_plan_payload).hexdigest() != generated_reference.get(
         "sha256"
     ):
-        raise IsolatedLauncherError("generated v37 plan differs from its manifest")
+        raise IsolatedLauncherError("generated v38 plan differs from its manifest")
     try:
         plan = tomllib.loads(generated_plan_payload.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise IsolatedLauncherError("generated v37 plan is unreadable") from error
+        raise IsolatedLauncherError("generated v38 plan is unreadable") from error
     profile = plan.get("profile")
     execution = plan.get("execution")
     if (
@@ -742,7 +742,7 @@ def _bootstrap_profile(
         or not isinstance(profile, dict)
         or not isinstance(execution, dict)
     ):
-        raise IsolatedLauncherError("generated v37 plan has an unsupported schema")
+        raise IsolatedLauncherError("generated v38 plan has an unsupported schema")
     if (
         profile.get("python_stdlib_root") != str(_PYTHON_STDLIB)
         or profile.get("python_project_source") != "src"
