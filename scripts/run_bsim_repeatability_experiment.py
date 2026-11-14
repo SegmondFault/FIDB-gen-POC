@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import random
 import subprocess
@@ -81,7 +82,9 @@ def _load_json(path: Path, label: str) -> dict[str, Any]:
     return value
 
 
-def _load_profile_plan(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+def _load_profile_plan(
+    path: Path, *, ghidra_root_override: Path | None = None
+) -> tuple[dict[str, Any], dict[str, Any]]:
     try:
         plan = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
@@ -91,6 +94,17 @@ def _load_profile_plan(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     profile = plan.get("profile")
     if not isinstance(profile, dict):
         raise BSimEvidenceError("profile plan lacks its BSim profile")
+    profile = dict(profile)
+    plan["profile"] = profile
+    if ghidra_root_override is not None:
+        override = ghidra_root_override.expanduser()
+        if not override.is_absolute():
+            raise BSimEvidenceError("Ghidra root override must be absolute")
+        override = override.resolve()
+        if override.is_symlink() or not override.is_dir():
+            raise BSimEvidenceError("Ghidra root override is unavailable or unsafe")
+        profile["ghidra_runtime_root"] = str(override)
+        profile["ghidra_execution_root"] = str(override)
     try:
         runtime = validate_sealed_runtime_profile(
             profile,
@@ -103,6 +117,16 @@ def _load_profile_plan(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     if runtime is None:
         raise BSimEvidenceError("repeatability experiment requires a sealed runtime")
     return plan, runtime
+
+
+def require_read_only_runtime(profile: Mapping[str, Any]) -> None:
+    """Require the execution tree to be mounted read-only for each trial."""
+
+    root = Path(str(profile["ghidra_execution_root"])).resolve()
+    if os.statvfs(root).f_flag & os.ST_RDONLY == 0:
+        raise BSimEvidenceError(
+            "repeatability trial requires a read-only Ghidra execution mount"
+        )
 
 
 def build_schedule(
@@ -187,6 +211,16 @@ def _observation(
     }
 
 
+def _semantic_identity(observation: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the function/vector identity without raw reconciliation bytes."""
+
+    return {
+        key: value
+        for key, value in observation.items()
+        if key != "reconciliation_sha256"
+    }
+
+
 def _arm_from_capture(
     arm_id: str,
     capture_root: Path,
@@ -266,7 +300,10 @@ def prepare_experiment(arguments: argparse.Namespace) -> int:
         raise BSimEvidenceError(f"experiment output already exists: {output}")
     output.mkdir(parents=True)
     profile_plan_path = arguments.profile_plan.expanduser().resolve()
-    profile_plan, runtime = _load_profile_plan(profile_plan_path)
+    ghidra_root_override = arguments.ghidra_root_override
+    profile_plan, runtime = _load_profile_plan(
+        profile_plan_path, ghidra_root_override=ghidra_root_override
+    )
     profile = profile_plan["profile"]
     assert isinstance(profile, dict)
     arms = [
@@ -287,6 +324,11 @@ def prepare_experiment(arguments: argparse.Namespace) -> int:
             "repeatability before changing omission authority or resuming production."
         ),
         "profile_plan": file_identity(profile_plan_path),
+        "runtime_override": (
+            str(ghidra_root_override.expanduser().resolve())
+            if ghidra_root_override is not None
+            else None
+        ),
         "runtime": runtime,
         "source_git": _git_identity(),
         "code_identity": {
@@ -307,7 +349,7 @@ def prepare_experiment(arguments: argparse.Namespace) -> int:
             "blocks": arguments.trials_per_arm,
             "trials_per_arm": arguments.trials_per_arm,
             "total_trials": len(schedule),
-            "active_processor_count": profile["java_active_processor_count"],
+            "active_processor_count": arguments.active_processor_count,
             "decision_rule": (
                 "Compare exact per-function observations within each frozen-project "
                 "arm and against its retained baseline; do not select a passing repeat "
@@ -358,11 +400,20 @@ def run_trial(arguments: argparse.Namespace) -> int:
     }
     try:
         profile_plan_path = Path(str(plan["profile_plan"]["path"]))
-        profile_plan, runtime = _load_profile_plan(profile_plan_path)
+        runtime_override_value = plan.get("runtime_override")
+        runtime_override = (
+            Path(runtime_override_value)
+            if isinstance(runtime_override_value, str)
+            else None
+        )
+        profile_plan, runtime = _load_profile_plan(
+            profile_plan_path, ghidra_root_override=runtime_override
+        )
         if runtime != plan.get("runtime"):
             raise BSimEvidenceError("sealed runtime differs from experiment plan")
         profile = profile_plan["profile"]
         assert isinstance(profile, dict)
+        require_read_only_runtime(profile)
         source_parent = Path(str(arm["source_project_parent"]))
         project_name = str(arm["project_name"])
         expected_source = arm["source_project"]
@@ -376,9 +427,21 @@ def run_trial(arguments: argparse.Namespace) -> int:
         result["copied_project_initial"] = copied_before
         signature_directory = output_root / "work/signatures"
         signature_directory.mkdir(parents=True)
-        environment = minimal_capture_environment(
-            profile, output_root / "work/ghidra-user"
+        treatment_profile = dict(profile)
+        active_processor_count = int(plan["design"]["active_processor_count"])
+        treatment_profile["java_active_processor_count"] = active_processor_count
+        treatment_profile["java_tool_options"] = (
+            f"-Xms256m -Xmx4g -XX:ActiveProcessorCount={active_processor_count}"
         )
+        environment = minimal_capture_environment(
+            treatment_profile, output_root / "work/ghidra-user"
+        )
+        result["treatment"] = {
+            "active_processor_count": active_processor_count,
+            "java_tool_options": treatment_profile["java_tool_options"],
+            "ghidra_execution_root": profile["ghidra_execution_root"],
+            "runtime_mount_read_only": True,
+        }
         launcher = Path(str(profile["ghidra_execution_root"])) / "support/bsim"
         command = [
             str(launcher.resolve()),
@@ -403,6 +466,11 @@ def run_trial(arguments: argparse.Namespace) -> int:
         result["source_project_final"] = source_final
         if source_final != source_before:
             raise BSimEvidenceError("frozen source project changed during trial")
+        post_plan, post_runtime = _load_profile_plan(
+            profile_plan_path, ghidra_root_override=runtime_override
+        )
+        if post_runtime != runtime or post_plan["profile"] != profile:
+            raise BSimEvidenceError("sealed runtime changed during trial")
         if generation["returncode"] != 0:
             raise BSimEvidenceError(
                 f"official BSim exporter failed with exit {generation['returncode']}"
@@ -426,8 +494,10 @@ def run_trial(arguments: argparse.Namespace) -> int:
         result["semantic_summary"] = file_identity(semantic_summary_path)
         result["reconciliation"] = file_identity(reconciliation_path)
         result["observation"] = _observation(normalized, reconciliation)
-        result["matches_arm_baseline"] = (
-            result["observation"] == arm["baseline_observation"]
+        result["matches_arm_baseline"] = _semantic_identity(
+            result["observation"]
+        ) == _semantic_identity(
+            arm["baseline_observation"]
         )
         result["status"] = "pass"
         write_json_atomic(result_path, result)
@@ -452,15 +522,19 @@ def summarize_trials(plan: Mapping[str, Any], trials: list[Mapping[str, Any]]) -
     any_variation = False
     all_match = True
     all_pass = True
+    all_semantic_fingerprints: set[str] = set()
     for arm in arms:
         arm_id = str(arm["arm_id"])
         rows = [row for row in trials if row.get("arm_id") == arm_id]
         pass_rows = [row for row in rows if row.get("status") == "pass"]
         observations = [row.get("observation") for row in pass_rows]
         fingerprints = {
-            json.dumps(value, sort_keys=True, separators=(",", ":"))
+            json.dumps(
+                _semantic_identity(value), sort_keys=True, separators=(",", ":")
+            )
             for value in observations
         }
+        all_semantic_fingerprints.update(fingerprints)
         arm_match = bool(pass_rows) and len(pass_rows) == len(rows) and all(
             row.get("matches_arm_baseline") is True for row in pass_rows
         )
@@ -485,6 +559,8 @@ def summarize_trials(plan: Mapping[str, Any], trials: list[Mapping[str, Any]]) -
         classification = "incomplete-or-failed-trials"
     elif any_variation:
         classification = "within-arm-signature-generation-nonrepeatability"
+    elif len(all_semantic_fingerprints) == 1:
+        classification = "stable-within-and-between-frozen-project-arms"
     elif all_match:
         classification = "stable-within-arm-and-reproduces-retained-baselines"
     else:
@@ -494,6 +570,7 @@ def summarize_trials(plan: Mapping[str, Any], trials: list[Mapping[str, Any]]) -
         "status": "complete" if all_pass else "failed",
         "classification": classification,
         "trial_count": len(trials),
+        "distinct_cross_arm_semantic_observations": len(all_semantic_fingerprints),
         "arms": arm_summaries,
         "decision": (
             "This screen may localize variation but does not authorize selecting a "
@@ -529,6 +606,8 @@ def main() -> int:
     prepare.add_argument("--v35-capture", required=True, type=Path)
     prepare.add_argument("--v36-capture", required=True, type=Path)
     prepare.add_argument("--output", required=True, type=Path)
+    prepare.add_argument("--ghidra-root-override", type=Path)
+    prepare.add_argument("--active-processor-count", type=int, default=4)
     prepare.add_argument(
         "--trials-per-arm", type=int, default=DEFAULT_TRIALS_PER_ARM
     )
@@ -548,6 +627,8 @@ def main() -> int:
     arguments = parser.parse_args()
     if getattr(arguments, "trials_per_arm", 1) < 1:
         raise BSimEvidenceError("--trials-per-arm must be positive")
+    if not 1 <= getattr(arguments, "active_processor_count", 1) <= 32:
+        raise BSimEvidenceError("--active-processor-count must be in 1..32")
     if getattr(arguments, "timeout_seconds", 1) < 1:
         raise BSimEvidenceError("--timeout-seconds must be positive")
     return int(arguments.function(arguments))
