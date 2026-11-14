@@ -2892,18 +2892,23 @@ continuing to reject `bl`, `blx`, `bx`, width suffixes and unknown mnemonics.
 Preserve both failed v39 attempts per cell and bind the corrected policy as a
 new source authority; do not mutate or requeue v39.
 
-V40 is the exact three-cell terminal-recovery successor to v39. Its
-create-only terminal population records all three v39 cells as quarantined and
-selects those same three source-cell IDs; it imports no completion state. V40
-binds the enumerated conditional-branch correction as policy
-`fidb-bsim-arm-relocatable-external-tail-calls/v2` and uses a separate clean
-reflink of the patched Ghidra 12.2 runtime. The shared OpenSSL
-`bsaes-armv7.o` object has passed both fresh import and official
-`bsim generatesigs` under that correction. V40 must still pass its source and
-runtime seal, pre-seal host probe, typed canary, exact OpenSSL qualification,
-complete backend/Black/control-panel gates, prearm and full three-cell worker
-resolution before production. Preserve v39's terminal ledger and six failed
-attempts; never requeue them or copy their mutable coordinator state into v40.
+V40 was the first exact three-cell successor with the enumerated conditional
+branch correction. Its source/runtime seal, host probe and create-only closed
+set passed, and its materialized plan selected exactly the three v39
+quarantines. Before any typed canary, qualification or production coordinator
+existed, the canonical Black release gate found formatting-only drift in
+`src/fidb_poc/ghidra_fid.py`. Preserve the generated v40 closed set as an
+unexecuted release-gate failure; do not initialize, arm, rewrite or reuse it.
+
+V41 is the formatting-only successor to v40. It reuses the content-addressed
+v39 terminal population, selects the same three ARM source-cell IDs, imports
+no completion state and changes no capture semantics. It binds policy
+`fidb-bsim-arm-relocatable-external-tail-calls/v2` in a fresh source authority
+and uses a separate clean reflink of the patched Ghidra 12.2 runtime. The
+shared OpenSSL `bsaes-armv7.o` object has passed both fresh import and official
+`bsim generatesigs` under that policy. V41 must pass every normal gate before
+production. Preserve v39's terminal ledger and six failed attempts and v40's
+unexecuted authority; never copy either mutable coordinator state into v41.
 
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers

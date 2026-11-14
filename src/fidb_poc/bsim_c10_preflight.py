@@ -65,7 +65,7 @@ QUALIFICATION_RUNTIME_DOMAIN = "fidb-bsim-qualification-runtime-evidence-v1"
 QUALIFICATION_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 QUALIFICATION_SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
 QUALIFICATION_MOUNT_SCHEMA = "fidb-bsim-qualification-mount-sandbox/v1"
-QUALIFICATION_UNIT = "fidb-bsim-qualification-v40.service"
+QUALIFICATION_UNIT = "fidb-bsim-qualification-v41.service"
 QUALIFICATION_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
 REQUIRED_PREFLIGHT_GATES = frozenset(
     {
@@ -634,7 +634,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v40.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v41.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1309,7 +1309,7 @@ def _qualification_supervisor_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/supervise_bsim_c10_v40.py"),
+        str(project_root / "scripts/supervise_bsim_c10_v41.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1336,7 +1336,7 @@ def _qualification_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_qualification_terminal_v40.py"),
+        str(project_root / "scripts/record_bsim_qualification_terminal_v41.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1473,7 +1473,7 @@ def _validate_qualification_runtime_evidence(
         set(runtime) != fields
         or runtime.get("schema_version") != QUALIFICATION_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "qualification-v40"
+        or runtime.get("worker_id") != "qualification-v41"
         or runtime.get("worker_ordinal") != 1
         or runtime.get("unit") != QUALIFICATION_UNIT
         or runtime.get("invocation_id") != invocation_id
@@ -1485,7 +1485,7 @@ def _validate_qualification_runtime_evidence(
         != canonical_sha256({"domain": QUALIFICATION_RUNTIME_DOMAIN, "evidence": core})
     ):
         raise C10PreflightError(
-            "qualification runtime evidence is not the exact v40 service receipt"
+            "qualification runtime evidence is not the exact v41 service receipt"
         )
 
     limits = _mapping(runtime.get("limits"), "qualification cgroup limits")
@@ -1712,16 +1712,16 @@ def verify_qualification_terminal_evidence(
     manifest_path: Path,
     c10_binding: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Revalidate the one durable v40 qualification service invocation."""
+    """Revalidate the one durable v41 qualification service invocation."""
 
     qualification = _mapping(
         plan.get("qualification_execution"), "plan qualification_execution"
     )
     if qualification.get("qualification_systemd_unit") != QUALIFICATION_UNIT:
-        raise C10PreflightError("qualification systemd unit differs from v40")
+        raise C10PreflightError("qualification systemd unit differs from v41")
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v40"
-    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261114-v40"
+    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v41"
+    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261114-v41"
     if (
         outputs.get("runtime_root") != expected_runtime_relative
         or outputs.get("report_root") != expected_report_relative
@@ -1730,7 +1730,7 @@ def verify_qualification_terminal_evidence(
         or outputs.get("canary_root") != f"{expected_runtime_relative}/canaries"
     ):
         raise C10PreflightError(
-            "qualification output paths differ from the fixed v40 authority"
+            "qualification output paths differ from the fixed v41 authority"
         )
     runtime_root = _runtime_path(
         project_root, outputs.get("runtime_root"), "qualification runtime root"
@@ -1767,10 +1767,10 @@ def verify_qualification_terminal_evidence(
         "qualification service authority",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_qualification_terminal_v40.py"
+        project_root / "scripts/record_bsim_qualification_terminal_v41.py"
     ).resolve()
     expected_service = (
-        project_root / "operations/fidb-bsim-qualification-v40.service"
+        project_root / "operations/fidb-bsim-qualification-v41.service"
     ).resolve()
     recorder_digest = _digest(
         qualification.get("qualification_terminal_recorder_sha256"),
@@ -2511,7 +2511,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_typed_terminal_v40.py"),
+        str(project_root / "scripts/record_bsim_typed_terminal_v41.py"),
         "--project-root",
         str(project_root),
         "--typed-root",
@@ -2554,7 +2554,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v40"
+        or document.get("worker_id") != "typed-canary-v41"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(invocation_id, str)
@@ -2620,7 +2620,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v40.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v41.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -2782,7 +2782,7 @@ def _validate_typed_terminal_evidence(
     invocation_id = terminal.get("invocation_id")
     if (
         descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v40.service"
+        or unit != "fidb-bsim-typed-canary-v41.service"
         or set(terminal) != fields
         or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
         or terminal.get("status") != "pass"
@@ -2829,7 +2829,7 @@ def _validate_typed_terminal_evidence(
         "typed terminal recorder",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_typed_terminal_v40.py"
+        project_root / "scripts/record_bsim_typed_terminal_v41.py"
     ).resolve()
     recorder_sha256 = _digest(
         execution.get("typed_terminal_recorder_sha256"),
@@ -2850,7 +2850,7 @@ def _validate_typed_terminal_evidence(
         "typed-canary service authority",
     )
     expected_service = (
-        project_root / "operations/fidb-bsim-typed-canary-v40.service"
+        project_root / "operations/fidb-bsim-typed-canary-v41.service"
     ).resolve()
     service_sha256 = _digest(
         execution.get("typed_canary_service_template_sha256"),
@@ -2875,7 +2875,7 @@ def _validate_typed_terminal_evidence(
         or terminal.get("unit_fragment") != expected_fragment
         or runtime.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v40"
+        or runtime.get("worker_id") != "typed-canary-v41"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -3338,7 +3338,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v40"
+        or attempt.get("worker_id") != "typed-canary-v41"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")
