@@ -1439,8 +1439,8 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(
             1_998, authority["production_scope"]["expected_production_cells"]
         )
-        self.assertEqual(9, authority["chunking"]["expected_canary_chunks"])
-        self.assertEqual(9, authority["chunking"]["expected_production_chunks"])
+        self.assertEqual(10, authority["chunking"]["expected_canary_chunks"])
+        self.assertEqual(10, authority["chunking"]["expected_production_chunks"])
         execution = authority["execution"]
         self.assertEqual("src/fidb_poc/coordinator.py", execution["coordinator_module"])
         self.assertEqual(
