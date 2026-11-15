@@ -2978,6 +2978,25 @@ three breadth-first production attempt rounds. The current pause command is the
 V42 example with every generation component replaced by `v44`; pauses for V42
 and V43 remain disabled historical boundaries.
 
+V44's isolated typed canary passed, followed by all nine real qualification
+BSims. The qualification ledger recorded nine complete canary chunks, 1,989
+planned production jobs, nine qualified strata, 4,922 vector mappings and 5,065
+occurrences. The create-only terminal recorder nevertheless emitted a failed
+receipt because it asserted the successor-only next-chunk identity
+`qualification-production-02-sqlite`; a fresh whole-population campaign
+correctly emits `production-02-sqlite`. Preserve the complete V44 runtime,
+qualification ledger, canary artifacts, service invocation and failed terminal
+receipt. Do not overwrite the receipt, patch or retry V44, and do not admit its
+production queue.
+
+V45 is the sole successor after that terminal-recorder failure. It is identical
+to V44's reviewed 1,998-cell production scope, runtime policy, pause boundary
+and three breadth-first attempt rounds, except that its versioned terminal
+recorder requires the fresh-campaign identity `production-02-sqlite`. A focused
+regression test must reject the former successor-only identity. The current
+pause command is the V42 example with every generation component replaced by
+`v45`; V44 joins V42 and V43 as a preserved disabled historical boundary.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
