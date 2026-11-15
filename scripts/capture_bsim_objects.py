@@ -855,9 +855,7 @@ def main(argv: list[str] | None = None) -> int:
                 "java_generation_active_processor_count",
                 profile.get("java_active_processor_count"),
             ),
-            "ghidra_thread_pool_size": profile.get(
-                "java_generation_thread_pool_size"
-            ),
+            "ghidra_thread_pool_size": profile.get("java_generation_thread_pool_size"),
             "home": generation_environment["HOME"],
             "temp_root": generation_environment["TMPDIR"],
         }
@@ -967,9 +965,7 @@ def main(argv: list[str] | None = None) -> int:
             "signature_count": normalized["signature_count"],
             "omitted_function_count": normalized["omitted_function_count"],
             "unique_vector_count": normalized["unique_vector_count"],
-            "vector_hash_collision_count": normalized[
-                "vector_hash_collision_count"
-            ],
+            "vector_hash_collision_count": normalized["vector_hash_collision_count"],
         }
         result["vector_index"] = vector_index
         result["reconciliation"] = {

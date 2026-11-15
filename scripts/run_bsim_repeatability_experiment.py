@@ -291,7 +291,10 @@ def _git_identity() -> dict[str, str]:
         )
         return completed.stdout.strip()
 
-    return {"commit": git("rev-parse", "HEAD"), "src_tree": git("rev-parse", "HEAD:src")}
+    return {
+        "commit": git("rev-parse", "HEAD"),
+        "src_tree": git("rev-parse", "HEAD:src"),
+    }
 
 
 def prepare_experiment(arguments: argparse.Namespace) -> int:
@@ -376,7 +379,9 @@ def run_trial(arguments: argparse.Namespace) -> int:
     plan_path = arguments.experiment_plan.expanduser().resolve()
     plan = _load_experiment_plan(plan_path)
     matches = [
-        row for row in plan.get("schedule", []) if row.get("trial_id") == arguments.trial_id
+        row
+        for row in plan.get("schedule", [])
+        if row.get("trial_id") == arguments.trial_id
     ]
     if len(matches) != 1:
         raise BSimEvidenceError("trial ID is not an exact schedule member")
@@ -505,9 +510,7 @@ def run_trial(arguments: argparse.Namespace) -> int:
         result["observation"] = _observation(normalized, reconciliation)
         result["matches_arm_baseline"] = _semantic_identity(
             result["observation"]
-        ) == _semantic_identity(
-            arm["baseline_observation"]
-        )
+        ) == _semantic_identity(arm["baseline_observation"])
         result["status"] = "pass"
         write_json_atomic(result_path, result)
     except Exception as error:
@@ -518,7 +521,9 @@ def run_trial(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def summarize_trials(plan: Mapping[str, Any], trials: list[Mapping[str, Any]]) -> dict[str, Any]:
+def summarize_trials(
+    plan: Mapping[str, Any], trials: list[Mapping[str, Any]]
+) -> dict[str, Any]:
     schedule = plan.get("schedule")
     arms = plan.get("arms")
     if not isinstance(schedule, list) or not isinstance(arms, list):
@@ -538,14 +543,14 @@ def summarize_trials(plan: Mapping[str, Any], trials: list[Mapping[str, Any]]) -
         pass_rows = [row for row in rows if row.get("status") == "pass"]
         observations = [row.get("observation") for row in pass_rows]
         fingerprints = {
-            json.dumps(
-                _semantic_identity(value), sort_keys=True, separators=(",", ":")
-            )
+            json.dumps(_semantic_identity(value), sort_keys=True, separators=(",", ":"))
             for value in observations
         }
         all_semantic_fingerprints.update(fingerprints)
-        arm_match = bool(pass_rows) and len(pass_rows) == len(rows) and all(
-            row.get("matches_arm_baseline") is True for row in pass_rows
+        arm_match = (
+            bool(pass_rows)
+            and len(pass_rows) == len(rows)
+            and all(row.get("matches_arm_baseline") is True for row in pass_rows)
         )
         arm_variation = len(fingerprints) > 1
         arm_pass = len(pass_rows) == len(rows)
@@ -618,9 +623,7 @@ def main() -> int:
     prepare.add_argument("--ghidra-root-override", type=Path)
     prepare.add_argument("--active-processor-count", type=int, default=4)
     prepare.add_argument("--ghidra-thread-pool-size", type=int)
-    prepare.add_argument(
-        "--trials-per-arm", type=int, default=DEFAULT_TRIALS_PER_ARM
-    )
+    prepare.add_argument("--trials-per-arm", type=int, default=DEFAULT_TRIALS_PER_ARM)
     prepare.add_argument("--seed", default=DEFAULT_SEED)
     prepare.set_defaults(function=prepare_experiment)
 
