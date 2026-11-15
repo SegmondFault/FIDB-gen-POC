@@ -187,7 +187,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
             "require_terminal_evidence": True,
-            "systemd_unit": "fidb-bsim-typed-canary-v42.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v43.service",
             "source_cell_id": canaries[1]["source_cell_ids"][0],
             "exact_identity": items[222]["exact_identity"],
             "sealed_object_inventory_sha256": items[222]["sealed_object_inventory"][
@@ -341,6 +341,27 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         self.manifest.write_text(json.dumps(document), encoding="utf-8")
         with self.assertRaisesRegex(BSimQueueError, "ten ordered 222-cell"):
             resolve_bsim_plan(self.manifest, self.root)
+
+    def test_resolver_accepts_ordered_complete_library_subset(self) -> None:
+        document = json.loads(self.manifest.read_text(encoding="utf-8"))
+        selected = list(LIBRARY_ORDER[1:])
+        document["chunks"]["production_chunks"] = document["chunks"][
+            "production_chunks"
+        ][1:]
+        document["production_scope"] = {
+            "schema_version": "fidb-bsim-production-scope/v1",
+            "mode": "ordered-library-subset",
+            "selected_libraries": selected,
+            "excluded_libraries": ["openssl"],
+            "production_cells": 1_998,
+        }
+        self.manifest.write_text(json.dumps(document), encoding="utf-8")
+
+        resolved = resolve_bsim_plan(self.manifest, self.root)
+
+        self.assertEqual(resolved["summary"]["base_cells"], 1_998)
+        self.assertEqual([row["library_id"] for row in resolved["matrices"]], selected)
+        self.assertNotIn("openssl", {row["library"]["id"] for row in resolved["cells"]})
 
     def test_resolver_rejects_plan_manifest_campaign_mismatch(self) -> None:
         document = json.loads(self.manifest.read_text(encoding="utf-8"))

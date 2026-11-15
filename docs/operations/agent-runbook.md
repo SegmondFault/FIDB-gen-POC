@@ -2944,6 +2944,24 @@ successor authority exists. The queue retains `chain_batches = false`; admit
 each next library explicitly only after the prior 222-cell batch drains with
 successes or active cell-local quarantines.
 
+V42 reached its first read-only typed-canary check after the complete source,
+runtime and closed-set gates. The shared standard BSim resolver still required
+ten production chunks whenever `continuation` was absent and rejected V42's
+reviewed nine-library `production_scope` before it created a scratch
+coordinator, attempt, lease, capture or signature. Preserve V42's sealed closed
+set and empty operator-created typed-canary root as terminal gate-failure
+evidence; never patch, retry, initialize, arm or execute V42.
+
+V43 is the exact successor. It retains V42's 1,998 SQLite-through-GMP cells,
+pause-only control, nine qualifications, explicit per-library admission and
+runtime bytes. Its only semantic repair teaches the shared resolver to accept a
+manifest-bound `fidb-bsim-production-scope/v1` ordered complete-library subset.
+The resolver still requires the full 2,220-cell source census, exact C10 order,
+222 cells per selected library, the exact complementary excluded-library list
+and a matching production-cell count. The current pause command is identical
+to the V42 example above with every `v42` path/generation component replaced by
+`v43`; V42 pause remains disabled as a preserved failed generation.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness

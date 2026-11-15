@@ -317,6 +317,7 @@ def resolve_bsim_plan(
         for row in _list(chunks.get("production_chunks"), "production chunks")
     ]
     continuation = manifest.get("continuation")
+    production_scope = manifest.get("production_scope")
     by_library = {
         library: {
             str(cell["id"])
@@ -326,14 +327,52 @@ def resolve_bsim_plan(
         for library in LIBRARY_ORDER
     }
     if continuation is None:
-        if (
-            len(production) != 10
-            or tuple(row.get("library_id") for row in production) != LIBRARY_ORDER
-            or any(row.get("cell_count") != 222 for row in production)
-        ):
-            raise BSimQueueError(
-                "manifest lacks ten ordered 222-cell production chunks"
+        if production_scope is None:
+            selected_libraries = LIBRARY_ORDER
+            if (
+                len(production) != 10
+                or tuple(row.get("library_id") for row in production)
+                != selected_libraries
+                or any(row.get("cell_count") != 222 for row in production)
+            ):
+                raise BSimQueueError(
+                    "manifest lacks ten ordered 222-cell production chunks"
+                )
+        else:
+            scoped = _mapping(production_scope, "manifest production scope")
+            selected = scoped.get("selected_libraries")
+            excluded = scoped.get("excluded_libraries")
+            if not isinstance(selected, list) or not all(
+                isinstance(value, str) for value in selected
+            ):
+                raise BSimQueueError(
+                    "manifest production scope lacks selected libraries"
+                )
+            selected_libraries = tuple(selected)
+            expected_selected = tuple(
+                library for library in LIBRARY_ORDER if library in selected_libraries
             )
+            expected_excluded = [
+                library
+                for library in LIBRARY_ORDER
+                if library not in selected_libraries
+            ]
+            if (
+                scoped.get("schema_version") != "fidb-bsim-production-scope/v1"
+                or scoped.get("mode") != "ordered-library-subset"
+                or not selected_libraries
+                or len(set(selected_libraries)) != len(selected_libraries)
+                or selected_libraries != expected_selected
+                or excluded != expected_excluded
+                or scoped.get("production_cells") != len(selected_libraries) * 222
+                or len(production) != len(selected_libraries)
+                or tuple(row.get("library_id") for row in production)
+                != selected_libraries
+                or any(row.get("cell_count") != 222 for row in production)
+            ):
+                raise BSimQueueError(
+                    "manifest production scope is not an ordered complete-library subset"
+                )
         for row in production:
             source_ids = row.get("source_cell_ids")
             library = str(row.get("library_id"))
@@ -344,7 +383,11 @@ def resolve_bsim_plan(
                 raise BSimQueueError(
                     f"production chunk does not close library {library}"
                 )
-        cells = all_cells
+        cells = [
+            cell
+            for cell in all_cells
+            if cell["library"]["id"] in selected_libraries  # type: ignore[index]
+        ]
         matrices = [
             {
                 "id": f"c10-{library}",
@@ -352,7 +395,7 @@ def resolve_bsim_plan(
                 "library_id": library,
                 "position": position,
             }
-            for position, library in enumerate(LIBRARY_ORDER, start=1)
+            for position, library in enumerate(selected_libraries, start=1)
         ]
     else:
         continued = _mapping(continuation, "manifest continuation")
@@ -492,7 +535,7 @@ def resolve_bsim_typed_canary_plan(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v42.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v43.service",
         "production_admission_effect": "none",
     }
     for key, value in expected.items():
