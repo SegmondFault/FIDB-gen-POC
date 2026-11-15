@@ -35,3 +35,5 @@ experiments/rust-staged/target/
 .claude/
 # Private chronological operator notes; stable findings belong in reviewed docs.
 docs/history/*-dev-notes.md
+# Internal BSim operating record; retained locally, not published as source.
+docs/operations/bsim-generation-runbook.md
