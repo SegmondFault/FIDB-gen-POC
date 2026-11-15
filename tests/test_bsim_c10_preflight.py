@@ -59,6 +59,46 @@ def _write_json(path: Path, value: object) -> None:
 
 
 class C10PreflightTests(unittest.TestCase):
+    def test_production_subset_qualification_scope_excludes_predecessor(self) -> None:
+        manifest = {
+            "libraries": [
+                {
+                    "library_id": "openssl",
+                    "workload_stratum_id": "c10-openssl",
+                    "cell_count": 2,
+                },
+                {
+                    "library_id": "sqlite",
+                    "workload_stratum_id": "c10-sqlite",
+                    "cell_count": 2,
+                },
+            ],
+            "counts": {"work_items": 4},
+            "production_scope": {
+                "schema_version": "fidb-bsim-production-scope/v1",
+                "mode": "ordered-library-subset",
+                "selected_libraries": ["sqlite"],
+                "excluded_libraries": ["openssl"],
+                "production_cells": 2,
+            },
+            "chunks": {
+                "canary_chunks": [{"library_id": "sqlite"}],
+                "production_chunks": [{"library_id": "sqlite"}],
+            },
+        }
+
+        self.assertEqual(
+            {
+                "pairs": [("sqlite", "c10-sqlite")],
+                "libraries": 1,
+                "jobs": 2,
+                "canary_chunks": 1,
+                "production_chunks": 1,
+                "chunks": 2,
+            },
+            bsim_c10_preflight._qualification_scope(manifest),
+        )
+
     def test_successor_qualification_scope_is_only_the_admitted_stratum(self) -> None:
         manifest = {
             "libraries": [
@@ -201,7 +241,7 @@ class C10PreflightTests(unittest.TestCase):
             "required_before_production_arm = true",
             "counts_toward_stratum_qualification = false",
             "require_terminal_evidence = true",
-            'systemd_unit = "fidb-bsim-typed-canary-v43.service"',
+            'systemd_unit = "fidb-bsim-typed-canary-v44.service"',
             "",
             "[catalogue]",
             'live_backend = "disabled-portable-signatures-only"',
@@ -375,7 +415,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
             _repository_builders(self.root, plan)
 
-    def test_v43_plan_contract_requires_sealed_runtime_boundary(self) -> None:
+    def test_v44_plan_contract_requires_sealed_runtime_boundary(self) -> None:
         plan = tomllib.loads(self.plan_text)
         plan["profile"] = {
             "source_git_commit": "a" * 40,
@@ -430,7 +470,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
-    def test_v43_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
+    def test_v44_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
         pins = self.root / "pins"
         pins.mkdir()
         common = pins / "common.bin"
@@ -626,7 +666,7 @@ class C10PreflightTests(unittest.TestCase):
         ):
             verify_plan_pins(self.root, plan)
 
-    def test_v43_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
+    def test_v44_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
         execution_root = self.root / "opt/ghidra"
         execution_root.mkdir(parents=True)
         expected = "a" * 64
@@ -957,13 +997,13 @@ class C10PreflightTests(unittest.TestCase):
         self.assertEqual(receipt, validated["receipt"])
         self.assertEqual(worker_path, validated["worker_receipt"])
 
-    def test_v43_qualification_terminal_gate_is_recomputed_before_arm(self) -> None:
+    def test_v44_qualification_terminal_gate_is_recomputed_before_arm(self) -> None:
         section = "\n".join(
             (
                 "[qualification_execution]",
-                'qualification_service_template = "operations/fidb-bsim-qualification-v43.service"',
+                'qualification_service_template = "operations/fidb-bsim-qualification-v44.service"',
                 f'qualification_service_template_sha256 = "{"a" * 64}"',
-                'qualification_systemd_unit = "fidb-bsim-qualification-v43.service"',
+                'qualification_systemd_unit = "fidb-bsim-qualification-v44.service"',
                 'qualification_terminal_recorder = "scripts/record_bsim_qualification_terminal.py"',
                 f'qualification_terminal_recorder_sha256 = "{"b" * 64}"',
                 "",
@@ -977,7 +1017,7 @@ class C10PreflightTests(unittest.TestCase):
         }
         self.manifest_path.write_text(render_manifest(self.manifest), encoding="utf-8")
         qualification_binding = {
-            "systemd_unit": "fidb-bsim-qualification-v43.service",
+            "systemd_unit": "fidb-bsim-qualification-v44.service",
             "invocation_id": "a" * 32,
             "service_result": "success",
         }
@@ -1357,14 +1397,14 @@ class TypedCanaryVerificationTests(unittest.TestCase):
     def _write_typed_canary_fixture(self) -> dict[str, object]:
         typed_root = self.root / "var/fidb-bsim/c10-test/typed-canary"
         typed_root.mkdir(parents=True)
-        queue_path = self.root / "bsim/backfill-c10-fresh-v43.typed-canary.queue.toml"
+        queue_path = self.root / "bsim/backfill-c10-fresh-v44.typed-canary.queue.toml"
         queue_path.parent.mkdir(parents=True)
-        plan_path = self.root / "bsim/backfill-c10-fresh-v43.toml"
+        plan_path = self.root / "bsim/backfill-c10-fresh-v44.toml"
         manifest_path = self.root / "var/fidb-bsim/c10-test/materialized-plan.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        service_source = self.root / "operations/fidb-bsim-typed-canary-v43.service"
-        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v43.service"
-        terminal_recorder = self.root / "scripts/record_bsim_typed_terminal_v43.py"
+        service_source = self.root / "operations/fidb-bsim-typed-canary-v44.service"
+        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v44.service"
+        terminal_recorder = self.root / "scripts/record_bsim_typed_terminal_v44.py"
         source_seal = self.root / "source/cell-seal.json"
         for path in (service_source, installed_service, terminal_recorder, source_seal):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1387,7 +1427,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
             "require_terminal_evidence": True,
-            "systemd_unit": "fidb-bsim-typed-canary-v43.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v44.service",
         }
         exact_identity = "sqlite@3.53.4:linux-mips32-be-gcc-12:optimization_o3"
         descriptor = {
@@ -1584,7 +1624,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
 
         cgroup_path = (
             "/user.slice/user-1000.slice/user@1000.service/app.slice/"
-            "fidb-bsim-typed-canary-v43.service"
+            "fidb-bsim-typed-canary-v44.service"
         )
         expected_pre = [
             f"/usr/bin/install -d -m 0700 {typed_root / name}"
@@ -1679,7 +1719,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         runtime_document = {
             "schema_version": "fidb-bsim-worker-runtime/v1",
             "status": "pass",
-            "worker_id": "typed-canary-v43",
+            "worker_id": "typed-canary-v44",
             "worker_ordinal": 1,
             "unit": descriptor["systemd_unit"],
             "invocation_id": "a" * 32,
@@ -1750,7 +1790,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             )
             self.assertIsNotNone(block)
             lease = coordinator.claim(
-                "typed-canary-v43",
+                "typed-canary-v44",
                 pool="bsim-local",
                 workload="bsim",
                 batch_id="typed-canary-sqlite",

@@ -32,7 +32,10 @@ from fidb_poc.bsim_c10_resources import (
     validate_resolution_receipt,
     write_receipt_exclusive as write_worker_receipt_exclusive,
 )
-from fidb_poc.bsim_c10_work import ledger_status as c10_ledger_status
+from fidb_poc.bsim_c10_work import (
+    ledger_status as c10_ledger_status,
+    production_scope_library_order,
+)
 from fidb_poc.bsim_evidence import materialize_runtime_manifest
 from fidb_poc.bsim_queue import resolve_bsim_typed_canary_plan
 from fidb_poc.bsim_runtime import (
@@ -65,7 +68,7 @@ QUALIFICATION_RUNTIME_DOMAIN = "fidb-bsim-qualification-runtime-evidence-v1"
 QUALIFICATION_RUNTIME_SCHEMA = "fidb-bsim-worker-runtime/v1"
 QUALIFICATION_SANDBOX_SCHEMA = "fidb-bsim-qualification-systemd-sandbox/v1"
 QUALIFICATION_MOUNT_SCHEMA = "fidb-bsim-qualification-mount-sandbox/v1"
-QUALIFICATION_UNIT = "fidb-bsim-qualification-v43.service"
+QUALIFICATION_UNIT = "fidb-bsim-qualification-v44.service"
 QUALIFICATION_UNIT_ROOT = Path("/home/grayadmin/.config/systemd/user")
 REQUIRED_PREFLIGHT_GATES = frozenset(
     {
@@ -634,7 +637,7 @@ def _plan_contract(plan: Mapping[str, Any]) -> None:
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v43.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v44.service",
     }:
         raise C10PreflightError("generated plan weakens the typed-canary boundary")
     catalogue = _mapping(plan.get("catalogue"), "plan catalogue")
@@ -1114,17 +1117,54 @@ def _qualification_scope(manifest: Mapping[str, Any]) -> dict[str, Any]:
         raise C10PreflightError("manifest qualification strata are not exact")
     continuation = manifest.get("continuation")
     if continuation is None:
-        target_pairs = set(ordered_pairs)
         counts = _mapping(manifest.get("counts"), "manifest counts")
-        job_count = counts.get("work_items")
-        if not isinstance(job_count, int) or isinstance(job_count, bool):
-            raise C10PreflightError("manifest work-item count is not exact")
+        chunks = _mapping(manifest.get("chunks"), "manifest chunks")
+        canary_chunks = _list(chunks.get("canary_chunks"), "manifest canary chunks")
         production_chunks = _list(
-            _mapping(manifest.get("chunks"), "manifest chunks").get(
-                "production_chunks"
-            ),
-            "manifest production chunks",
+            chunks.get("production_chunks"), "manifest production chunks"
         )
+        if manifest.get("production_scope") is None:
+            qualification_order = tuple(pair[0] for pair in ordered_pairs)
+            job_count = counts.get("work_items")
+            if not isinstance(job_count, int) or isinstance(job_count, bool):
+                raise C10PreflightError("manifest work-item count is not exact")
+        else:
+            cell_counts = {
+                row.get("cell_count") for row in libraries if isinstance(row, Mapping)
+            }
+            if (
+                len(cell_counts) != 1
+                or not isinstance(next(iter(cell_counts)), int)
+                or isinstance(next(iter(cell_counts)), bool)
+                or next(iter(cell_counts)) <= 0
+            ):
+                raise C10PreflightError(
+                    "production scope requires one exact per-library cell count"
+                )
+            cells_per_library = next(iter(cell_counts))
+            try:
+                qualification_order = production_scope_library_order(
+                    manifest,
+                    [str(pair[0]) for pair in ordered_pairs],
+                    cells_per_library,
+                )
+            except ValueError as error:
+                raise C10PreflightError(str(error)) from error
+            job_count = len(qualification_order) * cells_per_library
+            for kind, rows in (
+                ("canary", canary_chunks),
+                ("production", production_chunks),
+            ):
+                observed = tuple(
+                    row.get("library_id") for row in rows if isinstance(row, Mapping)
+                )
+                if observed != qualification_order:
+                    raise C10PreflightError(
+                        f"manifest {kind} chunks differ from the qualification scope"
+                    )
+        target_pairs = {
+            pair for pair in ordered_pairs if pair[0] in qualification_order
+        }
         production_count = len(production_chunks)
     else:
         work_items = _list(manifest.get("work_items"), "manifest work items")
@@ -1309,7 +1349,7 @@ def _qualification_supervisor_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/supervise_bsim_c10_v43.py"),
+        str(project_root / "scripts/supervise_bsim_c10_v44.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1336,7 +1376,7 @@ def _qualification_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_qualification_terminal_v43.py"),
+        str(project_root / "scripts/record_bsim_qualification_terminal_v44.py"),
         "--project-root",
         str(project_root),
         "--plan",
@@ -1473,7 +1513,7 @@ def _validate_qualification_runtime_evidence(
         set(runtime) != fields
         or runtime.get("schema_version") != QUALIFICATION_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "qualification-v43"
+        or runtime.get("worker_id") != "qualification-v44"
         or runtime.get("worker_ordinal") != 1
         or runtime.get("unit") != QUALIFICATION_UNIT
         or runtime.get("invocation_id") != invocation_id
@@ -1485,7 +1525,7 @@ def _validate_qualification_runtime_evidence(
         != canonical_sha256({"domain": QUALIFICATION_RUNTIME_DOMAIN, "evidence": core})
     ):
         raise C10PreflightError(
-            "qualification runtime evidence is not the exact v43 service receipt"
+            "qualification runtime evidence is not the exact v44 service receipt"
         )
 
     limits = _mapping(runtime.get("limits"), "qualification cgroup limits")
@@ -1712,16 +1752,16 @@ def verify_qualification_terminal_evidence(
     manifest_path: Path,
     c10_binding: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Revalidate the one durable v43 qualification service invocation."""
+    """Revalidate the one durable v44 qualification service invocation."""
 
     qualification = _mapping(
         plan.get("qualification_execution"), "plan qualification_execution"
     )
     if qualification.get("qualification_systemd_unit") != QUALIFICATION_UNIT:
-        raise C10PreflightError("qualification systemd unit differs from v43")
+        raise C10PreflightError("qualification systemd unit differs from v44")
     outputs = _mapping(plan.get("outputs"), "plan outputs")
-    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v43"
-    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261115-v43"
+    expected_runtime_relative = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v44"
+    expected_report_relative = "var/fidb-bsim/scheduled-c10-20261115-v44"
     if (
         outputs.get("runtime_root") != expected_runtime_relative
         or outputs.get("report_root") != expected_report_relative
@@ -1730,7 +1770,7 @@ def verify_qualification_terminal_evidence(
         or outputs.get("canary_root") != f"{expected_runtime_relative}/canaries"
     ):
         raise C10PreflightError(
-            "qualification output paths differ from the fixed v43 authority"
+            "qualification output paths differ from the fixed v44 authority"
         )
     runtime_root = _runtime_path(
         project_root, outputs.get("runtime_root"), "qualification runtime root"
@@ -1767,10 +1807,10 @@ def verify_qualification_terminal_evidence(
         "qualification service authority",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_qualification_terminal_v43.py"
+        project_root / "scripts/record_bsim_qualification_terminal_v44.py"
     ).resolve()
     expected_service = (
-        project_root / "operations/fidb-bsim-qualification-v43.service"
+        project_root / "operations/fidb-bsim-qualification-v44.service"
     ).resolve()
     recorder_digest = _digest(
         qualification.get("qualification_terminal_recorder_sha256"),
@@ -2511,7 +2551,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(project_root / "scripts/record_bsim_typed_terminal_v43.py"),
+        str(project_root / "scripts/record_bsim_typed_terminal_v44.py"),
         "--project-root",
         str(project_root),
         "--typed-root",
@@ -2554,7 +2594,7 @@ def _validate_typed_runtime_evidence(
     if (
         document.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or document.get("status") != "pass"
-        or document.get("worker_id") != "typed-canary-v43"
+        or document.get("worker_id") != "typed-canary-v44"
         or document.get("worker_ordinal") != 1
         or document.get("unit") != unit
         or not isinstance(invocation_id, str)
@@ -2620,7 +2660,7 @@ def _validate_typed_runtime_evidence(
             "--project-root",
             project_root,
             "--queue",
-            project_root / "bsim/backfill-c10-fresh-v43.typed-canary.queue.toml",
+            project_root / "bsim/backfill-c10-fresh-v44.typed-canary.queue.toml",
             "--execute",
         )
     )
@@ -2782,7 +2822,7 @@ def _validate_typed_terminal_evidence(
     invocation_id = terminal.get("invocation_id")
     if (
         descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v43.service"
+        or unit != "fidb-bsim-typed-canary-v44.service"
         or set(terminal) != fields
         or terminal.get("schema_version") != TYPED_CANARY_TERMINAL_SCHEMA
         or terminal.get("status") != "pass"
@@ -2829,7 +2869,7 @@ def _validate_typed_terminal_evidence(
         "typed terminal recorder",
     )
     expected_recorder = (
-        project_root / "scripts/record_bsim_typed_terminal_v43.py"
+        project_root / "scripts/record_bsim_typed_terminal_v44.py"
     ).resolve()
     recorder_sha256 = _digest(
         execution.get("typed_terminal_recorder_sha256"),
@@ -2850,7 +2890,7 @@ def _validate_typed_terminal_evidence(
         "typed-canary service authority",
     )
     expected_service = (
-        project_root / "operations/fidb-bsim-typed-canary-v43.service"
+        project_root / "operations/fidb-bsim-typed-canary-v44.service"
     ).resolve()
     service_sha256 = _digest(
         execution.get("typed_canary_service_template_sha256"),
@@ -2875,7 +2915,7 @@ def _validate_typed_terminal_evidence(
         or terminal.get("unit_fragment") != expected_fragment
         or runtime.get("schema_version") != "fidb-bsim-worker-runtime/v1"
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v43"
+        or runtime.get("worker_id") != "typed-canary-v44"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -3338,7 +3378,7 @@ def verify_typed_canary(
         or job.get("failure_class") is not None
         or attempt.get("attempt_number") != 1
         or attempt.get("lease_generation") != 1
-        or attempt.get("worker_id") != "typed-canary-v43"
+        or attempt.get("worker_id") != "typed-canary-v44"
         or attempt.get("state") != "complete"
         or not isinstance(attempt.get("started_at"), str)
         or not attempt.get("started_at")

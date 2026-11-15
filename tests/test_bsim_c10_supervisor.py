@@ -48,6 +48,7 @@ def build_fixture(
     *,
     qualification_only: bool = False,
     continuation_tail: bool = False,
+    production_subset: bool = False,
 ) -> supervisor_module.Authority:
     (root / "bsim").mkdir(parents=True)
     runtime = root / "var/fidb-bsim/c10-supervisor-test"
@@ -261,6 +262,11 @@ def build_fixture(
             "selected_cells": len(tail),
             "source_cell_ids": tail,
         }
+    if production_subset:
+        canaries = canaries[1:]
+        production = production[1:]
+        canary_ids = canary_ids[1:]
+        production_ids = production_ids[1:]
     order = [*canary_ids, *production_ids]
     manifest = {
         "schema_version": supervisor_module.MANIFEST_SCHEMA,
@@ -290,7 +296,7 @@ def build_fixture(
         "counts": {
             "libraries": 10,
             "work_items": 2220,
-            "canary_chunks": 10,
+            "canary_chunks": len(canaries),
             "production_chunks": len(production),
             "chunks": len(canaries) + len(production),
         },
@@ -302,6 +308,14 @@ def build_fixture(
         "supervisor_order": order,
         "work_items": work_items,
     }
+    if production_subset:
+        manifest["production_scope"] = {
+            "schema_version": "fidb-bsim-production-scope/v1",
+            "mode": "ordered-library-subset",
+            "selected_libraries": list(supervisor_module.EXPECTED_LIBRARY_ORDER[1:]),
+            "excluded_libraries": [supervisor_module.EXPECTED_LIBRARY_ORDER[0]],
+            "production_cells": 9 * 222,
+        }
     if continuation is not None:
         manifest["continuation"] = continuation
     manifest_path = runtime / "materialized-plan.json"
@@ -1197,6 +1211,33 @@ class C10SupervisorTests(unittest.TestCase):
             self.assertEqual(1, status["campaign"]["expected_canary_chunks"])
             self.assertEqual(1, status["campaign"]["expected_production_chunks"])
             self.assertEqual(2, status["campaign"]["expected_chunks"])
+
+    def test_scoped_campaign_qualifies_only_the_nine_production_libraries(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            authority = build_fixture(
+                Path(temporary),
+                qualification_only=True,
+                production_subset=True,
+            )
+            self.assertEqual(9, len(authority.canary_order))
+            self.assertEqual("canary-02-sqlite", authority.canary_order[0])
+            self.assertEqual(9, len(authority.production_order))
+            supervisor_module.work.initialize_ledger(
+                authority.ledger,
+                authority.schema,
+                authority.manifest_path,
+                authority.plan_path,
+                authority.campaign_id,
+            )
+
+            status = supervisor_module.CampaignSupervisor(authority).status()[
+                "ledger_status"
+            ]
+
+            self.assertEqual(9, status["campaign"]["expected_libraries"])
+            self.assertEqual(1_998, status["campaign"]["expected_jobs"])
+            self.assertEqual(9, status["campaign"]["expected_canary_chunks"])
+            self.assertEqual(9, status["campaign"]["expected_production_chunks"])
 
     def test_successor_scope_keeps_scratch_canaries_available(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -2180,6 +2180,44 @@ matrices = ["tier0-uclibc-powerpc"]
             quarantine["payload"]["recovery_batch_id"],
         )
 
+    def test_bsim_retries_are_breadth_first_attempt_rounds(self):
+        path = self.write_queue(
+            max_attempts=3,
+            batch_extra="executions = 2",
+        )
+        with Coordinator(self.database, expected_workload="bsim") as coordinator:
+            coordinator.sync(
+                self.config(path),
+                now=10,
+                plan_resolver=lambda *_args, **_kwargs: self.bsim_plan(cells=2),
+            )
+            coordinator.start_next_block("a" * 64, scheduled=False, now=11)
+            first = coordinator.claim("round-one-a", workload="bsim", now=20)
+            coordinator.fail(
+                first["job_id"],
+                first["lease_token"],
+                first["lease_generation"],
+                "first cell failed in round one",
+                retryable=True,
+                now=21,
+            )
+
+            untouched = coordinator.claim("round-one-b", workload="bsim", now=400)
+
+            self.assertNotEqual(first["job_id"], untouched["job_id"])
+            self.assertEqual(1, untouched["attempt_number"])
+            coordinator.fail(
+                untouched["job_id"],
+                untouched["lease_token"],
+                untouched["lease_generation"],
+                "second cell failed in round one",
+                retryable=True,
+                now=401,
+            )
+            round_two = coordinator.claim("round-two-a", workload="bsim", now=800)
+            self.assertEqual(first["job_id"], round_two["job_id"])
+            self.assertEqual(2, round_two["attempt_number"])
+
     def test_terminal_drain_rejects_unquarantined_failure(self):
         path = self.write_queue(batch_extra="executions = 1")
         with Coordinator(self.database, expected_workload="bsim") as coordinator:

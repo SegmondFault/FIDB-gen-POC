@@ -695,7 +695,7 @@ def _typed_canary_descriptor(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v43.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v44.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1959,7 +1959,7 @@ def render_disarmed_queue(
         "batch_order = [" + ", ".join(json.dumps(value) for value in batch_ids) + "]",
         "poll_seconds = 5",
         "lease_seconds = 7200",
-        "max_attempts = 2",
+        "max_attempts = 3",
         "retry_backoff_seconds = 60",
         "retry_backoff_max_seconds = 300",
         "authority_failure_threshold = 1",

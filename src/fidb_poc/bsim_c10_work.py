@@ -24,6 +24,51 @@ SCHEMA_VERSION = "fidb-bsim-c10-work-ledger/v2"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 
 
+def production_scope_library_order(
+    manifest: Mapping[str, Any],
+    full_library_order: list[str] | tuple[str, ...],
+    expected_cells_per_library: int,
+) -> tuple[str, ...]:
+    """Return and validate the ordered library scope admitted to production.
+
+    The materialized manifest retains the complete C10 census as provenance,
+    while ``production_scope`` may admit an ordered, whole-library subset.  A
+    missing scope preserves the historical full-C10 behaviour.
+    """
+
+    full_order = tuple(full_library_order)
+    raw_scope = manifest.get("production_scope")
+    if raw_scope is None:
+        return full_order
+    scope = _mapping(raw_scope, "manifest production_scope")
+    selected = scope.get("selected_libraries")
+    excluded = scope.get("excluded_libraries")
+    if not isinstance(selected, list) or not isinstance(excluded, list):
+        raise ValueError("production scope library lists are invalid")
+    selected_order = tuple(selected)
+    excluded_order = tuple(excluded)
+    expected_selected = tuple(
+        library_id for library_id in full_order if library_id in selected_order
+    )
+    expected_excluded = tuple(
+        library_id for library_id in full_order if library_id not in selected_order
+    )
+    if (
+        scope.get("schema_version") != "fidb-bsim-production-scope/v1"
+        or scope.get("mode") != "ordered-library-subset"
+        or not selected_order
+        or len(set(selected_order)) != len(selected_order)
+        or selected_order != expected_selected
+        or excluded_order != expected_excluded
+        or set(selected_order).intersection(excluded_order)
+        or set(selected_order).union(excluded_order) != set(full_order)
+        or scope.get("production_cells")
+        != len(selected_order) * expected_cells_per_library
+    ):
+        raise ValueError("production scope is not an exact ordered library subset")
+    return selected_order
+
+
 def project_qualification_chunks(
     chunks: dict[str, dict[str, Any]],
     order: list[str] | tuple[str, ...],
@@ -643,8 +688,39 @@ def _load_authority(
     }
     continuation = manifest.get("continuation")
     if continuation is None:
-        chunks = project_qualification_chunks(chunks, order, work_items)
+        qualification_library_order = production_scope_library_order(
+            manifest, library_order, expected_cells_per_library
+        )
+        qualification_pairs = {
+            pair for pair in pairs if pair[0] in qualification_library_order
+        }
+        qualification_libraries = [
+            library
+            for library in libraries
+            if library["library_id"] in qualification_library_order
+        ]
+        qualification_work_items = {
+            source_id: work_item
+            for source_id, work_item in work_items.items()
+            if work_item["library_id"] in qualification_library_order
+        }
+        for kind in ("canary", "production"):
+            observed_order = tuple(
+                chunks[chunk_id]["library_id"]
+                for chunk_id in order
+                if chunks[chunk_id]["kind"] == kind
+            )
+            if observed_order != qualification_library_order:
+                raise ValueError(
+                    f"{kind} chunks differ from the ordered production scope"
+                )
+        chunks = project_qualification_chunks(chunks, order, qualification_work_items)
+        libraries = qualification_libraries
+        work_items = qualification_work_items
+        pairs = qualification_pairs
     else:
+        if manifest.get("production_scope") is not None:
+            raise ValueError("continuation and production_scope cannot be combined")
         chunks, order = project_successor_qualification_chunks(
             chunks,
             order,

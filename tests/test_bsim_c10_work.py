@@ -163,6 +163,39 @@ class C10WorkLedgerTests(unittest.TestCase):
             projected["qualification-production-01-alpha"]["qualification_only"]
         )
 
+    def test_ledger_initialization_projects_an_ordered_production_subset(self) -> None:
+        def select_beta(manifest):
+            manifest["production_scope"] = {
+                "schema_version": "fidb-bsim-production-scope/v1",
+                "mode": "ordered-library-subset",
+                "selected_libraries": ["beta"],
+                "excluded_libraries": ["alpha"],
+                "production_cells": 3,
+            }
+            manifest["chunks"]["canary_chunks"] = [
+                manifest["chunks"]["canary_chunks"][1]
+            ]
+            manifest["chunks"]["production_chunks"] = [
+                manifest["chunks"]["production_chunks"][1]
+            ]
+            manifest["explicit_chunk_order"] = [
+                "canary-beta-0001",
+                "production-beta-0001",
+            ]
+            manifest["counts"].update(
+                {"canary_chunks": 1, "production_chunks": 1, "chunks": 2}
+            )
+
+        with tempfile.TemporaryDirectory() as temporary:
+            fixture = self._fixture(Path(temporary), manifest_mutator=select_beta)
+
+            status = fixture["status"]
+            self.assertEqual(1, status["campaign"]["expected_libraries"])
+            self.assertEqual(3, status["campaign"]["expected_jobs"])
+            self.assertEqual(1, status["campaign"]["expected_canary_chunks"])
+            self.assertEqual(1, status["campaign"]["expected_production_chunks"])
+            self.assertEqual("canary-beta-0001", status["next_chunk"]["chunk_id"])
+
     def _fixture(
         self,
         root: Path,

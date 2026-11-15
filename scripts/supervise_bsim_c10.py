@@ -644,13 +644,26 @@ def load_authority(
                 raise SupervisorError(f"canary is not exactly one H2 cell: {chunk_id}")
             chunks[chunk_id] = row
             target.append(chunk_id)
+    try:
+        qualification_library_order = work.production_scope_library_order(
+            manifest, EXPECTED_LIBRARY_ORDER, EXPECTED_CELLS_PER_LIBRARY
+        )
+    except ValueError as error:
+        raise SupervisorError(str(error)) from error
     if (
-        len(canary_ids) != len(EXPECTED_LIBRARY_ORDER)
+        len(canary_ids) != len(qualification_library_order)
         or tuple(chunks[item]["library_id"] for item in canary_ids)
-        != EXPECTED_LIBRARY_ORDER
+        != qualification_library_order
         or not production_ids
+        or (
+            manifest.get("production_scope") is not None
+            and tuple(chunks[item]["library_id"] for item in production_ids)
+            != qualification_library_order
+        )
     ):
-        raise SupervisorError("manifest lacks one ordered canary per C10 library")
+        raise SupervisorError(
+            "manifest chunks differ from the ordered production library scope"
+        )
 
     explicit_order = tuple(
         _list(manifest.get("explicit_chunk_order"), "explicit chunk order")
@@ -690,11 +703,20 @@ def load_authority(
     try:
         continuation = manifest.get("continuation")
         if continuation is None:
+            qualification_work_by_id = {
+                source_id: item
+                for source_id, item in work_by_id.items()
+                if item["library_id"] in qualification_library_order
+            }
             qualification_chunks = work.project_qualification_chunks(
-                chunks, list(explicit_order), work_by_id
+                chunks, list(explicit_order), qualification_work_by_id
             )
             qualification_order = list(explicit_order)
         else:
+            if manifest.get("production_scope") is not None:
+                raise SupervisorError(
+                    "continuation and production_scope cannot be combined"
+                )
             qualification_chunks, qualification_order = (
                 work.project_successor_qualification_chunks(
                     chunks,

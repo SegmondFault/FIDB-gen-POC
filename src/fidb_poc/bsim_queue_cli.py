@@ -124,12 +124,12 @@ def _bsim_quarantine_pathological(arguments: argparse.Namespace) -> int:
     return 0
 
 
-DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v43.queue.toml")
+DEFAULT_QUEUE = Path("bsim/backfill-c10-fresh-v44.queue.toml")
 DEFAULT_STATE = Path(
-    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v43/coordinator.sqlite3"
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v44/coordinator.sqlite3"
 )
-DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v43.typed-canary.queue.toml")
-DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v43.armed.queue.toml")
+DEFAULT_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v44.typed-canary.queue.toml")
+DEFAULT_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v44.armed.queue.toml")
 _V14_QUEUE = Path("bsim/backfill-c10-fresh-v14.queue.toml")
 _V14_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v14.armed.queue.toml")
 _V14_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v14.typed-canary.queue.toml")
@@ -286,6 +286,12 @@ _V42_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v42.typed-canary.queue.t
 _V42_STATE = Path(
     "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v42/coordinator.sqlite3"
 )
+_V43_QUEUE = Path("bsim/backfill-c10-fresh-v43.queue.toml")
+_V43_ARMED_QUEUE = Path("bsim/backfill-c10-fresh-v43.armed.queue.toml")
+_V43_TYPED_CANARY_QUEUE = Path("bsim/backfill-c10-fresh-v43.typed-canary.queue.toml")
+_V43_STATE = Path(
+    "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v43/coordinator.sqlite3"
+)
 CELL_SEAL_SCHEMA = "fidb-bsim-cell-seal/v1"
 CATALOGUE_ENTRY_SCHEMA = "fidb-bsim-portable-catalogue-entry/v1"
 JOB_RESULT_SCHEMA = "fidb-bsim-coordinator-job-result/v1"
@@ -393,8 +399,8 @@ _WORKER_CODE_PATHS = {
     "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",
     "isolated_cli_launcher": "scripts/bsim_isolated_cli.py",
     "worker_service_template": "operations/fidb-bsim-worker@.service",
-    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v43.service"),
-    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v43.py",
+    "typed_canary_service_template": ("operations/fidb-bsim-typed-canary-v44.service"),
+    "typed_terminal_recorder": "scripts/record_bsim_typed_terminal_v44.py",
     "capture_support_driver": "scripts/capture_bsim_project.py",
     "bulk_signature_dumper": "scripts/bsim_bulk_dumpsigs.py",
     "capture_verifier": "src/fidb_poc/bsim_capture_verify.py",
@@ -744,7 +750,7 @@ def _typed_terminal_recorder_command(
         "-B",
         "-X",
         f"pycache_prefix={PYTHON_PYCACHE_PREFIX}",
-        str(root / "scripts/record_bsim_typed_terminal_v43.py"),
+        str(root / "scripts/record_bsim_typed_terminal_v44.py"),
         "--project-root",
         str(root),
         "--typed-root",
@@ -1835,7 +1841,7 @@ def _config_authority(
 
 def _typed_service_authority(root: Path, plan: Mapping[str, Any]) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "operations/fidb-bsim-typed-canary-v43.service"
+    expected_relative = "operations/fidb-bsim-typed-canary-v44.service"
     source = _safe_project_path(
         root,
         execution.get("typed_canary_service_template"),
@@ -1859,7 +1865,7 @@ def _typed_terminal_recorder_authority(
     root: Path, plan: Mapping[str, Any]
 ) -> tuple[Path, str]:
     execution = _mapping(plan.get("execution"), "plan execution")
-    expected_relative = "scripts/record_bsim_typed_terminal_v43.py"
+    expected_relative = "scripts/record_bsim_typed_terminal_v44.py"
     source = _safe_project_path(
         root,
         execution.get("typed_terminal_recorder"),
@@ -4717,10 +4723,10 @@ def _validate_typed_terminal_evidence(
     if (
         plan_typed.get("require_terminal_evidence") is not True
         or descriptor.get("require_terminal_evidence") is not True
-        or unit != "fidb-bsim-typed-canary-v43.service"
+        or unit != "fidb-bsim-typed-canary-v44.service"
     ):
         raise BSimQueueCliError(
-            "typed-canary authority does not require the v43 terminal boundary"
+            "typed-canary authority does not require the v44 terminal boundary"
         )
     terminal_path = typed_root / "terminal-evidence.json"
     if not terminal_path.is_file() or terminal_path.is_symlink():
@@ -4823,7 +4829,7 @@ def _validate_typed_terminal_evidence(
     if (
         runtime.get("schema_version") != WORKER_RUNTIME_SCHEMA
         or runtime.get("status") != "pass"
-        or runtime.get("worker_id") != "typed-canary-v43"
+        or runtime.get("worker_id") != "typed-canary-v44"
         or runtime.get("unit") != unit
         or runtime.get("invocation_id") != invocation_id
         or sandbox.get("status") != "pass"
@@ -5006,7 +5012,7 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
     _typed_canary_environment(typed_root)
     service_source, service_sha256 = _typed_service_authority(root, plan)
     _worker_cgroup_document(
-        "typed-canary-v43",
+        "typed-canary-v44",
         1,
         expected_unit=str(descriptor["systemd_unit"]),
         typed_sandbox_root=typed_root,
@@ -5088,13 +5094,13 @@ def _typed_canary(arguments: argparse.Namespace) -> int:
         allocation = _bind_worker_runtime_evidence(
             root=root,
             allocation=allocation,
-            worker_id="typed-canary-v43",
+            worker_id="typed-canary-v44",
             worker_ordinal=1,
             expected_unit=str(descriptor["systemd_unit"]),
         )
         with _worker_slot_lock(root, allocation):
             lease = coordinator.claim(
-                "typed-canary-v43",
+                "typed-canary-v44",
                 pool=EXECUTOR,
                 workload="bsim",
                 batch_id="typed-canary-sqlite",
@@ -5435,14 +5441,25 @@ def _targets_v36_authority(arguments: argparse.Namespace, root: Path) -> bool:
     )
 
 
-def _targets_v43_authority(arguments: argparse.Namespace, root: Path) -> bool:
-    """Recognize current v43 authority, including hardlink aliases."""
+def _targets_v44_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize current v44 authority, including hardlink aliases."""
 
     return _targets_generation_authority(
         arguments,
         root,
         queues=(DEFAULT_QUEUE, DEFAULT_ARMED_QUEUE, DEFAULT_TYPED_CANARY_QUEUE),
         state_path=DEFAULT_STATE,
+    )
+
+
+def _targets_v43_authority(arguments: argparse.Namespace, root: Path) -> bool:
+    """Recognize preserved v43 authority, including hardlink aliases."""
+
+    return _targets_generation_authority(
+        arguments,
+        root,
+        queues=(_V43_QUEUE, _V43_ARMED_QUEUE, _V43_TYPED_CANARY_QUEUE),
+        state_path=_V43_STATE,
     )
 
 
@@ -5559,6 +5576,7 @@ def _require_generation_sealed_entry(
             ("v41", _targets_v41_authority),
             ("v42", _targets_v42_authority),
             ("v43", _targets_v43_authority),
+            ("v44", _targets_v44_authority),
         )
         if generation in generations and predicate(arguments, root)
     )
@@ -5569,7 +5587,7 @@ def _require_generation_sealed_entry(
             "sealed BSim authority path ambiguously aliases multiple generations"
         )
     generation = targets[0]
-    if arguments.command == "pause" and generation != "v43":
+    if arguments.command == "pause" and generation != "v44":
         raise BSimQueueCliError(
             "sealed-generation database recovery mutations are disabled; stop "
             "worker units with "
@@ -5717,8 +5735,14 @@ def _require_v36_sealed_entry(arguments: argparse.Namespace) -> None:
     _require_generation_sealed_entry(arguments, generations=frozenset({"v36"}))
 
 
+def _require_v44_sealed_entry(arguments: argparse.Namespace) -> None:
+    """Apply the current v44 fail-closed entry boundary."""
+
+    _require_generation_sealed_entry(arguments, generations=frozenset({"v44"}))
+
+
 def _require_v43_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Apply the current v43 fail-closed entry boundary."""
+    """Preserve the historical v43 fail-closed entry boundary."""
 
     _require_generation_sealed_entry(arguments, generations=frozenset({"v43"}))
 
@@ -5760,7 +5784,7 @@ def _require_v42_sealed_entry(arguments: argparse.Namespace) -> None:
 
 
 def _require_sealed_entry(arguments: argparse.Namespace) -> None:
-    """Protect preserved v14-v27/v31-v42 and current v43 authority routes."""
+    """Protect preserved v14-v27/v31-v43 and current v44 authority routes."""
 
     _require_generation_sealed_entry(
         arguments,
@@ -5793,6 +5817,7 @@ def _require_sealed_entry(arguments: argparse.Namespace) -> None:
                 "v41",
                 "v42",
                 "v43",
+                "v44",
             }
         ),
     )

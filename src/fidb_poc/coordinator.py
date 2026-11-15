@@ -3100,7 +3100,12 @@ class Coordinator:
         batch_ids: tuple[str, ...] | None = None,
         expected_admission_id: str | None = None,
     ) -> dict[str, object] | None:
-        """Atomically claim the first eligible job in batch and job order."""
+        """Atomically claim the first eligible job in reviewed queue order.
+
+        BSim claims are breadth-first by attempt number: untouched cells are
+        exhausted before first retries, and first retries before second
+        retries. Other workloads retain strict batch and position order.
+        """
 
         worker = _text(worker_id, "worker id")
         if pool is not None and pool not in WORKER_POOLS:
@@ -3177,7 +3182,13 @@ class Coordinator:
                 placeholders = ",".join("?" for _ in selected_batches)
                 claim_query += f" AND jobs.batch_id IN ({placeholders})"
                 parameters.extend(selected_batches)
-            claim_query += " ORDER BY batches.position, jobs.position, jobs.job_id"
+            if workload == "bsim":
+                claim_query += (
+                    " ORDER BY batches.position, jobs.attempt_count, "
+                    "jobs.position, jobs.job_id"
+                )
+            else:
+                claim_query += " ORDER BY batches.position, jobs.position, jobs.job_id"
             if pool is None:
                 claim_query += " LIMIT 1"
             candidates = self._connection.execute(

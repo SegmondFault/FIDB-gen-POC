@@ -2960,16 +2960,36 @@ The resolver still requires the full 2,220-cell source census, exact C10 order,
 222 cells per selected library, the exact complementary excluded-library list
 and a matching production-cell count. The current pause command is identical
 to the V42 example above with every `v42` path/generation component replaced by
-`v43`; V42 pause remains disabled as a preserved failed generation.
+`v43`; V42 pause remains disabled as a preserved failed generation. V43's
+isolated SQLite typed canary passed and produced a verified scratch BSim, but
+qualification initialization then rejected its nine canaries because the
+legacy supervisor and ledger projection still assumed all ten source-census
+libraries were production strata. The rejection occurred before a
+qualification ledger or any production coordinator was created. Preserve the
+V43 typed result and failed qualification invocation; never patch, retry,
+initialize, arm or execute V43.
+
+V44 is the sole successor. It keeps the same full source census, exact
+SQLite-through-GMP production population, runtime bytes and pause boundary. It
+extends the ordered production-scope rule through qualification supervision,
+ledger projection and post-canary preflight, so all three layers independently
+require the same nine libraries and 1,998 qualification jobs. V44 also uses
+three breadth-first production attempt rounds. The current pause command is the
+V42 example with every generation component replaced by `v44`; pauses for V42
+and V43 remain disabled historical boundaries.
 
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
 policy explicitly records `admitted-partial`; the raw `partial` label alone is
-never sufficient.  A deterministic cell-local failure is retained and placed
-in the named `<batch-id>-failures` recovery cohort while healthy cells continue.
-A failed capture process may retry up to the reviewed queue cap and joins that
-cohort only when the cap is exhausted.  Authority, runtime identity, digest,
+never sufficient. Production claims are ordered first by attempt number and
+then by sealed cell position: Round 1 therefore exhausts untouched cells before
+Round 2 retries, and Round 2 failures wait behind the remaining Round 2 work
+before Round 3. Successful cells are never replayed. A deterministic cell-local
+failure retains its complete attempt evidence while healthy cells continue; it
+is requeued for the next round up to the reviewed three-attempt cap and is then
+placed in the named `<batch-id>-failures` recovery cohort. Authority, runtime
+identity, digest,
 collision-index, publication-verification, host I/O and unknown failures still
 pause the admission atomically.  A production library may drain with failures
 only when every failed active job has one active quarantine record and the
