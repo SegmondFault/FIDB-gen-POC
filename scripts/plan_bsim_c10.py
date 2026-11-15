@@ -695,7 +695,7 @@ def _typed_canary_descriptor(
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v41.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v42.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1497,6 +1497,77 @@ def _apply_successor_continuation(
     return continued, explicit_order, identity
 
 
+def _apply_production_scope(
+    plan: Mapping[str, Any],
+    chunks: dict[str, Any],
+) -> tuple[dict[str, Any], list[str], dict[str, Any]]:
+    """Project the full sealed C10 census onto an ordered library subset."""
+
+    specification = _require_mapping(plan.get("production_scope"), "production scope")
+    selected = specification.get("selected_libraries")
+    excluded = specification.get("excluded_libraries")
+    expected_selected = list(C10_LIBRARY_IDS[1:])
+    if (
+        set(specification)
+        != {
+            "mode",
+            "selected_libraries",
+            "excluded_libraries",
+            "excluded_library_role",
+            "expected_production_libraries",
+            "expected_production_cells",
+        }
+        or specification.get("mode") != "ordered-library-subset"
+        or selected != expected_selected
+        or excluded != ["openssl"]
+        or specification.get("excluded_library_role")
+        != "completed-external-predecessor-evidence"
+        or specification.get("expected_production_libraries") != 9
+        or specification.get("expected_production_cells") != 1_998
+    ):
+        raise C10PlanError(
+            "C10 production scope is not the exact SQLite-through-GMP subset"
+        )
+    canaries = [
+        row for row in chunks["canary_chunks"] if row.get("library_id") in selected
+    ]
+    production = [
+        row for row in chunks["production_chunks"] if row.get("library_id") in selected
+    ]
+    if (
+        [row.get("library_id") for row in canaries] != selected
+        or [row.get("library_id") for row in production] != selected
+        or any(row.get("cell_count") != 1 for row in canaries)
+        or any(
+            row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY for row in production
+        )
+        or sum(int(row["cell_count"]) for row in production) != 1_998
+    ):
+        raise C10PlanError("C10 production scope does not match the sealed chunks")
+    scoped = {
+        **chunks,
+        "policy": {
+            **_require_mapping(chunks.get("policy"), "chunk policy"),
+            "mode": "ordered-library-subset",
+            "production_chunks": len(production),
+            "excluded_libraries": list(excluded),
+            "excluded_library_role": specification["excluded_library_role"],
+        },
+        "canary_chunks": canaries,
+        "production_chunks": production,
+    }
+    explicit_order = [str(row["chunk_id"]) for row in [*canaries, *production]]
+    identity = {
+        "schema_version": "fidb-bsim-production-scope/v1",
+        "mode": specification["mode"],
+        "selected_libraries": list(selected),
+        "excluded_libraries": list(excluded),
+        "excluded_library_role": specification["excluded_library_role"],
+        "production_cells": 1_998,
+    }
+    return scoped, explicit_order, identity
+
+
 def build_manifest(
     project_root: Path,
     plan_path: Path,
@@ -1634,11 +1705,16 @@ def build_manifest(
     )
     chunking = _require_mapping(plan.get("chunking"), "chunking")
     continuation_identity: dict[str, Any] | None = None
+    production_scope_identity: dict[str, Any] | None = None
     if sealed_inputs is not None:
         canaries, chunks, explicit_order = _materialize_fresh_chunks(
             work_items, sources, chunking
         )
-        if plan.get("continuation") is not None:
+        if plan.get("production_scope") is not None:
+            chunks, explicit_order, production_scope_identity = _apply_production_scope(
+                plan, chunks
+            )
+        elif plan.get("continuation") is not None:
             chunks, explicit_order, continuation_identity = (
                 _apply_successor_continuation(
                     project_root, plan, work_items, sources, chunks
@@ -1770,6 +1846,8 @@ def build_manifest(
         manifest["typed_canary"] = typed_canary
     if continuation_identity is not None:
         manifest["continuation"] = continuation_identity
+    if production_scope_identity is not None:
+        manifest["production_scope"] = production_scope_identity
     if sealed_object_population is not None:
         manifest["sealed_object_population"] = sealed_object_population
     return manifest
@@ -1821,7 +1899,8 @@ def render_disarmed_queue(
         for row in _require_list(chunks.get("production_chunks"), "production chunks")
     ]
     continuation = manifest.get("continuation")
-    if continuation is None:
+    production_scope = manifest.get("production_scope")
+    if continuation is None and production_scope is None:
         if (
             len(production) != len(C10_LIBRARY_IDS)
             or [row.get("library_id") for row in production] != list(C10_LIBRARY_IDS)
@@ -1833,6 +1912,24 @@ def render_disarmed_queue(
             raise C10PlanError(
                 "C10 queue requires ten ordered complete 222-cell library chunks"
             )
+    elif production_scope is not None:
+        scoped = _require_mapping(production_scope, "manifest production scope")
+        selected_libraries = scoped.get("selected_libraries")
+        if (
+            continuation is not None
+            or scoped.get("schema_version") != "fidb-bsim-production-scope/v1"
+            or scoped.get("mode") != "ordered-library-subset"
+            or selected_libraries != list(C10_LIBRARY_IDS[1:])
+            or scoped.get("excluded_libraries") != ["openssl"]
+            or scoped.get("production_cells") != 1_998
+            or len(production) != 9
+            or [row.get("library_id") for row in production] != selected_libraries
+            or any(
+                row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY
+                for row in production
+            )
+        ):
+            raise C10PlanError("C10 queue production scope is not exact")
     else:
         continued = _require_mapping(continuation, "manifest continuation")
         selected_cells = continued.get("selected_cells")

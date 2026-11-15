@@ -2910,6 +2910,40 @@ shared OpenSSL `bsaes-armv7.o` object has passed both fresh import and official
 production. Preserve v39's terminal ledger and six failed attempts and v40's
 unexecuted authority; never copy either mutable coordinator state into v41.
 
+V42 is the pausable SQLite-through-GMP successor after OpenSSL completed across
+the preserved v30, v31, v38 and v41 ledgers. Its source census remains the full
+2,220-cell C10 population, but its reviewed production projection contains
+exactly nine ordered 222-cell batches: SQLite, XZ, Zstandard, PCRE2, LZ4,
+Gettext, nghttp2, Readline and GMP. OpenSSL is excluded as completed external
+predecessor evidence; never manufacture v42 OpenSSL jobs or import mutable rows
+from an older coordinator. V42 runs nine exact library qualifications plus the
+separate SQLite typed-path canary before its 1,998 production jobs may arm.
+
+V42 is also the first sealed generation with a reviewed operator pause. The
+pause is available only through the isolated launcher and the exact armed v42
+queue authority. It atomically stops new claims while allowing already leased
+cells to publish and preserving every attempt:
+
+```sh
+env -i .venv/bin/python -I -S -B \
+  -X pycache_prefix=/proc/fidb-bsim-disabled-pycache \
+  scripts/bsim_isolated_cli.py \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --source-root /home/grayadmin/Projects/circl/FIDB-POC-unified/src \
+  --site-packages /home/grayadmin/Projects/circl/FIDB-POC-unified/.venv/lib/python3.14/site-packages \
+  --authority-queue /home/grayadmin/Projects/circl/FIDB-POC-unified/bsim/backfill-c10-fresh-v42.armed.queue.toml \
+  -- bsim-queue pause \
+  --project-root /home/grayadmin/Projects/circl/FIDB-POC-unified \
+  --state /home/grayadmin/Projects/circl/FIDB-POC-unified/var/fidb-bsim/c10-bsim-fresh-sealed-generation-v42/coordinator.sqlite3 \
+  --reason '<operator reason>'
+```
+
+Resume, requeue, disarm and runtime reconfiguration remain disabled. Treat the
+pause as a durable one-way stop until a separately reviewed recovery or
+successor authority exists. The queue retains `chain_batches = false`; admit
+each next library explicitly only after the prior 222-cell batch drains with
+successes or active cell-local quarantines.
+
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
 publish a partial reconciliation only when the capture's reviewed completeness
