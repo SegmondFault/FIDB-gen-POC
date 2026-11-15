@@ -2994,8 +2994,26 @@ to V44's reviewed 1,998-cell production scope, runtime policy, pause boundary
 and three breadth-first attempt rounds, except that its versioned terminal
 recorder requires the fresh-campaign identity `production-02-sqlite`. A focused
 regression test must reject the former successor-only identity. The current
-pause command is the V42 example with every generation component replaced by
-`v45`; V44 joins V42 and V43 as a preserved disabled historical boundary.
+pause command is disabled after V45's preserved pre-arm failure. V44 joins V42
+and V43 as a preserved disabled historical boundary.
+
+V45's typed canary and all nine real qualification BSims passed, recording
+4,922 vector mappings and 5,065 occurrences. Its first create-only pre-arm
+receipt then blocked at `materialized-manifest-recompute`: the verifier still
+required ten canary chunks even though the manifest retained the complete
+ten-library/2,220-cell provenance census while admitting the reviewed
+nine-library/1,998-cell production projection. Preserve the complete V45
+runtime, qualification and disarmed generation-one coordinator, both blocked
+pre-arm receipts, and all service evidence. Never patch, arm, retry or execute
+V45.
+
+V46 is the sole successor. Its pre-arm population gate independently requires
+the full ten-library/2,220-cell provenance census and then validates canary,
+production-chunk and production-cell counts against the exact manifest-bound
+`production_scope`. A regression accepts the exact 9/9/1,998 projection and
+rejects the stale ten-canary assertion. The current pause command is the V42
+example with every generation component replaced by `v46`; pauses for V42
+through V45 remain disabled preserved historical boundaries.
 
 The canonical production failure policy distinguishes cell-local evidence from
 campaign authority.  Typed canaries remain fail-closed.  Production workers
