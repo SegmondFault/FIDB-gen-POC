@@ -266,13 +266,13 @@ class BSimAdmissionTests(unittest.TestCase):
         config = SimpleNamespace(
             armed=True,
             max_workers=1,
-            batch_order=("typed-canary-sqlite",),
+            batch_order=("typed-canary-lz4",),
             operations=self.config.operations,
         )
         descriptor = {
             "schema_version": "fidb-bsim-c10-typed-canary/v1",
-            "chunk_id": "canary-02-sqlite",
-            "source_cell_id": "job-sqlite/attempt-1",
+            "chunk_id": "canary-06-lz4",
+            "source_cell_id": "job-lz4/attempt-1",
             "expected_cells": 1,
             "max_workers": 1,
             "production_admission_effect": "none",
@@ -298,9 +298,9 @@ class BSimAdmissionTests(unittest.TestCase):
         }
         block = {
             "active": True,
-            "batch_id": "typed-canary-sqlite",
+            "batch_id": "typed-canary-lz4",
             "admission_id": document["admission_id"],
-            "claim_batch_ids": ["typed-canary-sqlite"],
+            "claim_batch_ids": ["typed-canary-lz4"],
             "lookahead": {"active": False},
         }
         self.assertEqual(

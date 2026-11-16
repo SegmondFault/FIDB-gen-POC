@@ -123,8 +123,8 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
                     "library_id": library,
                     "workload_stratum_id": f"c10-{library}",
                     "cell_count": 1,
-                    "program_count_min": 1 if library == "sqlite" else rank + 1,
-                    "program_count_max": 1 if library == "sqlite" else rank + 1,
+                    "program_count_min": 5 if library == "lz4" else rank + 10,
+                    "program_count_max": 5 if library == "lz4" else rank + 10,
                     "requires_h2_round_trip": True,
                     "source_cell_ids": [source_ids[0]],
                 }
@@ -161,7 +161,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             },
             "work_items": items,
         }
-        typed_chunk = canaries[1]
+        typed_chunk = canaries[5]
         encoded = json.dumps(
             typed_chunk,
             ensure_ascii=False,
@@ -177,20 +177,20 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             "schema_version": "fidb-bsim-c10-typed-canary/v1",
             "mode": "isolated-one-cell-prearm",
             "selection": "minimum-program-count-among-exact-p95-canary-chunks",
-            "chunk_id": "canary-02-sqlite",
-            "library_id": "sqlite",
-            "workload_stratum_id": "c10-sqlite",
+            "chunk_id": "canary-06-lz4",
+            "library_id": "lz4",
+            "workload_stratum_id": "c10-lz4",
             "expected_cells": 1,
-            "expected_programs": 1,
+            "expected_programs": 5,
             "max_workers": 1,
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
             "require_terminal_evidence": True,
-            "systemd_unit": "fidb-bsim-typed-canary-v46.service",
-            "source_cell_id": canaries[1]["source_cell_ids"][0],
-            "exact_identity": items[222]["exact_identity"],
-            "sealed_object_inventory_sha256": items[222]["sealed_object_inventory"][
+            "systemd_unit": "fidb-bsim-typed-canary-v47.service",
+            "source_cell_id": canaries[5]["source_cell_ids"][0],
+            "exact_identity": items[1110]["exact_identity"],
+            "sealed_object_inventory_sha256": items[1110]["sealed_object_inventory"][
                 "inventory_sha256"
             ],
             "chunk_sha256": chunk_digest.hexdigest(),
@@ -246,14 +246,14 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
             resolved["authority"]["continuation_population_sha256"],
         )
 
-    def test_typed_canary_resolver_projects_one_manifest_bound_sqlite_cell(
+    def test_typed_canary_resolver_projects_one_manifest_bound_lz4_cell(
         self,
     ) -> None:
         full = resolve_bsim_plan(self.manifest, self.root)
         typed = resolve_bsim_typed_canary_plan(self.manifest, self.root)
         self.assertEqual(2_220, len(full["cells"]))
         self.assertEqual(1, typed["summary"]["planned_cells"])
-        self.assertEqual("c10-sqlite", typed["cells"][0]["matrix"])
+        self.assertEqual("c10-lz4", typed["cells"][0]["matrix"])
         self.assertEqual(
             json.loads(self.manifest.read_text(encoding="utf-8"))["typed_canary"][
                 "source_cell_id"
@@ -281,7 +281,7 @@ class BSimCoordinatorAdapterTests(unittest.TestCase):
         authority = prepare_bsim_preflight_authority(tuple(typed["cells"]), self.root)
 
         self.assertEqual(1, typed["summary"]["planned_cells"])
-        self.assertEqual("c10-sqlite", typed["cells"][0]["matrix"])
+        self.assertEqual("c10-lz4", typed["cells"][0]["matrix"])
         self.assertEqual(
             document["typed_canary"]["source_cell_id"], typed["cells"][0]["id"]
         )

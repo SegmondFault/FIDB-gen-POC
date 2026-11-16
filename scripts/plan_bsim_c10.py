@@ -685,17 +685,17 @@ def _typed_canary_descriptor(
     expected = {
         "mode": "isolated-one-cell-prearm",
         "selection": "minimum-program-count-among-exact-p95-canary-chunks",
-        "chunk_id": "canary-02-sqlite",
-        "library_id": "sqlite",
-        "workload_stratum_id": "c10-sqlite",
+        "chunk_id": "canary-06-lz4",
+        "library_id": "lz4",
+        "workload_stratum_id": "c10-lz4",
         "expected_cells": 1,
-        "expected_programs": 1,
+        "expected_programs": 5,
         "max_workers": 1,
         "require_h2_round_trip": True,
         "required_before_production_arm": True,
         "counts_toward_stratum_qualification": False,
         "require_terminal_evidence": True,
-        "systemd_unit": "fidb-bsim-typed-canary-v46.service",
+        "systemd_unit": "fidb-bsim-typed-canary-v47.service",
     }
     if reviewed != expected:
         raise C10PlanError("typed_canary is not the exact reviewed one-cell contract")
@@ -1506,7 +1506,7 @@ def _apply_production_scope(
     specification = _require_mapping(plan.get("production_scope"), "production scope")
     selected = specification.get("selected_libraries")
     excluded = specification.get("excluded_libraries")
-    expected_selected = list(C10_LIBRARY_IDS[1:])
+    expected_selected = list(C10_LIBRARY_IDS[3:])
     if (
         set(specification)
         != {
@@ -1519,14 +1519,14 @@ def _apply_production_scope(
         }
         or specification.get("mode") != "ordered-library-subset"
         or selected != expected_selected
-        or excluded != ["openssl"]
+        or excluded != list(C10_LIBRARY_IDS[:3])
         or specification.get("excluded_library_role")
         != "completed-external-predecessor-evidence"
-        or specification.get("expected_production_libraries") != 9
-        or specification.get("expected_production_cells") != 1_998
+        or specification.get("expected_production_libraries") != 7
+        or specification.get("expected_production_cells") != 1_554
     ):
         raise C10PlanError(
-            "C10 production scope is not the exact SQLite-through-GMP subset"
+            "C10 production scope is not the exact Zstd-through-GMP subset"
         )
     canaries = [
         row for row in chunks["canary_chunks"] if row.get("library_id") in selected
@@ -1541,7 +1541,7 @@ def _apply_production_scope(
         or any(
             row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY for row in production
         )
-        or sum(int(row["cell_count"]) for row in production) != 1_998
+        or sum(int(row["cell_count"]) for row in production) != 1_554
     ):
         raise C10PlanError("C10 production scope does not match the sealed chunks")
     scoped = {
@@ -1563,7 +1563,7 @@ def _apply_production_scope(
         "selected_libraries": list(selected),
         "excluded_libraries": list(excluded),
         "excluded_library_role": specification["excluded_library_role"],
-        "production_cells": 1_998,
+        "production_cells": 1_554,
     }
     return scoped, explicit_order, identity
 
@@ -1919,10 +1919,10 @@ def render_disarmed_queue(
             continuation is not None
             or scoped.get("schema_version") != "fidb-bsim-production-scope/v1"
             or scoped.get("mode") != "ordered-library-subset"
-            or selected_libraries != list(C10_LIBRARY_IDS[1:])
-            or scoped.get("excluded_libraries") != ["openssl"]
-            or scoped.get("production_cells") != 1_998
-            or len(production) != 9
+            or selected_libraries != list(C10_LIBRARY_IDS[3:])
+            or scoped.get("excluded_libraries") != list(C10_LIBRARY_IDS[:3])
+            or scoped.get("production_cells") != 1_554
+            or len(production) != 7
             or [row.get("library_id") for row in production] != selected_libraries
             or any(
                 row.get("cell_count") != EXPECTED_CELLS_PER_LIBRARY
@@ -2051,7 +2051,7 @@ def render_typed_canary_queue(
         or typed.get("production_admission_effect") != "none"
     ):
         raise C10PlanError("typed-canary descriptor is invalid")
-    batch_id = "typed-canary-sqlite"
+    batch_id = "typed-canary-lz4"
     queue_preview: list[dict[str, object]] = [
         {
             "position": 1,
@@ -2098,7 +2098,7 @@ def render_typed_canary_queue(
         "",
         "[[batch]]",
         f"id = {json.dumps(batch_id)}",
-        'name = "C10 fresh BSim · isolated SQLite typed canary"',
+        'name = "C10 fresh BSim · isolated LZ4 typed canary"',
         f"plan = {json.dumps(relative_manifest)}",
         f"plan_sha256 = {json.dumps(manifest_sha256)}",
         f"matrices = [{json.dumps(str(typed['workload_stratum_id']))}]",

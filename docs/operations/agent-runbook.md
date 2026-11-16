@@ -3044,6 +3044,19 @@ allocation-generation, atomic environment and exact worker-ordinal gates. It
 stops closed on pause or any non-cell-local fault and has no resume, requeue,
 repair, publication, retention or deletion authority.
 
+V47 is the sole production successor after v46 drained SQLite and XZ. Its
+authority retains the complete ten-library/2,220-cell source and provenance
+census but admits exactly the still-unrun ordered suffix `zstd`, `pcre2`,
+`lz4`, `gettext`, `nghttp2`, `readline`, `gmp`: seven library chunks and 1,554
+production cells. OpenSSL, SQLite and XZ are excluded predecessor evidence;
+never replay or import their mutable coordinator state into v47. The minimum
+typed canary is the five-program `canary-06-lz4` cell, and all seven admitted
+strata must qualify before arming. After the explicit first Zstd admission,
+the v47 guarded sequencer may run as a durable user service with `--watch
+--execute`; it preserves single-library admissions, the reviewed three-round
+cell-local retry policy and fail-closed campaign faults while automatically
+advancing drained libraries.
+
 An exact function-omission exception is narrower than the ordinary bounded
 partial policy. It must bind the source cell, source seal, Program input
 SHA-256, Ghidra executable MD5, Program identity and eligible-function count,

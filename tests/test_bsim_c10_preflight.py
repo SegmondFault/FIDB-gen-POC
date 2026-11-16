@@ -98,12 +98,8 @@ class C10PreflightTests(unittest.TestCase):
                 "production_cells": 1_998,
             },
             "chunks": {
-                "canary_chunks": [
-                    {"library_id": library} for library in selected
-                ],
-                "production_chunks": [
-                    {"library_id": library} for library in selected
-                ],
+                "canary_chunks": [{"library_id": library} for library in selected],
+                "production_chunks": [{"library_id": library} for library in selected],
             },
         }
 
@@ -143,9 +139,7 @@ class C10PreflightTests(unittest.TestCase):
             },
         }
 
-        with self.assertRaisesRegex(
-            C10PreflightError, "production projection differs"
-        ):
+        with self.assertRaisesRegex(C10PreflightError, "production projection differs"):
             bsim_c10_preflight._validate_manifest_population(manifest)
 
     def test_production_subset_qualification_scope_excludes_predecessor(self) -> None:
@@ -320,17 +314,17 @@ class C10PreflightTests(unittest.TestCase):
             "[typed_canary]",
             'mode = "isolated-one-cell-prearm"',
             'selection = "minimum-program-count-among-exact-p95-canary-chunks"',
-            'chunk_id = "canary-02-sqlite"',
-            'library_id = "sqlite"',
-            'workload_stratum_id = "c10-sqlite"',
+            'chunk_id = "canary-06-lz4"',
+            'library_id = "lz4"',
+            'workload_stratum_id = "c10-lz4"',
             "expected_cells = 1",
-            "expected_programs = 1",
+            "expected_programs = 5",
             "max_workers = 1",
             "require_h2_round_trip = true",
             "required_before_production_arm = true",
             "counts_toward_stratum_qualification = false",
             "require_terminal_evidence = true",
-            'systemd_unit = "fidb-bsim-typed-canary-v46.service"',
+            'systemd_unit = "fidb-bsim-typed-canary-v47.service"',
             "",
             "[catalogue]",
             'live_backend = "disabled-portable-signatures-only"',
@@ -504,7 +498,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "materializer digest changed"):
             _repository_builders(self.root, plan)
 
-    def test_v46_plan_contract_requires_sealed_runtime_boundary(self) -> None:
+    def test_v47_plan_contract_requires_sealed_runtime_boundary(self) -> None:
         plan = tomllib.loads(self.plan_text)
         plan["profile"] = {
             "source_git_commit": "a" * 40,
@@ -559,7 +553,7 @@ class C10PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(C10PreflightError, "sealed runtime boundary"):
             _plan_contract(plan)
 
-    def test_v46_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
+    def test_v47_plan_pins_bind_full_manifest_java_python_and_zstd(self) -> None:
         pins = self.root / "pins"
         pins.mkdir()
         common = pins / "common.bin"
@@ -755,7 +749,7 @@ class C10PreflightTests(unittest.TestCase):
         ):
             verify_plan_pins(self.root, plan)
 
-    def test_v46_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
+    def test_v47_runtime_rehash_uses_full_ghidra_execution_root(self) -> None:
         execution_root = self.root / "opt/ghidra"
         execution_root.mkdir(parents=True)
         expected = "a" * 64
@@ -1086,13 +1080,13 @@ class C10PreflightTests(unittest.TestCase):
         self.assertEqual(receipt, validated["receipt"])
         self.assertEqual(worker_path, validated["worker_receipt"])
 
-    def test_v46_qualification_terminal_gate_is_recomputed_before_arm(self) -> None:
+    def test_v47_qualification_terminal_gate_is_recomputed_before_arm(self) -> None:
         section = "\n".join(
             (
                 "[qualification_execution]",
-                'qualification_service_template = "operations/fidb-bsim-qualification-v46.service"',
+                'qualification_service_template = "operations/fidb-bsim-qualification-v47.service"',
                 f'qualification_service_template_sha256 = "{"a" * 64}"',
-                'qualification_systemd_unit = "fidb-bsim-qualification-v46.service"',
+                'qualification_systemd_unit = "fidb-bsim-qualification-v47.service"',
                 'qualification_terminal_recorder = "scripts/record_bsim_qualification_terminal.py"',
                 f'qualification_terminal_recorder_sha256 = "{"b" * 64}"',
                 "",
@@ -1106,7 +1100,7 @@ class C10PreflightTests(unittest.TestCase):
         }
         self.manifest_path.write_text(render_manifest(self.manifest), encoding="utf-8")
         qualification_binding = {
-            "systemd_unit": "fidb-bsim-qualification-v46.service",
+            "systemd_unit": "fidb-bsim-qualification-v47.service",
             "invocation_id": "a" * 32,
             "service_result": "success",
         }
@@ -1486,14 +1480,14 @@ class TypedCanaryVerificationTests(unittest.TestCase):
     def _write_typed_canary_fixture(self) -> dict[str, object]:
         typed_root = self.root / "var/fidb-bsim/c10-test/typed-canary"
         typed_root.mkdir(parents=True)
-        queue_path = self.root / "bsim/backfill-c10-fresh-v46.typed-canary.queue.toml"
+        queue_path = self.root / "bsim/backfill-c10-fresh-v47.typed-canary.queue.toml"
         queue_path.parent.mkdir(parents=True)
-        plan_path = self.root / "bsim/backfill-c10-fresh-v46.toml"
+        plan_path = self.root / "bsim/backfill-c10-fresh-v47.toml"
         manifest_path = self.root / "var/fidb-bsim/c10-test/materialized-plan.json"
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        service_source = self.root / "operations/fidb-bsim-typed-canary-v46.service"
-        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v46.service"
-        terminal_recorder = self.root / "scripts/record_bsim_typed_terminal_v46.py"
+        service_source = self.root / "operations/fidb-bsim-typed-canary-v47.service"
+        installed_service = self.root / "user-units/fidb-bsim-typed-canary-v47.service"
+        terminal_recorder = self.root / "scripts/record_bsim_typed_terminal_v47.py"
         source_seal = self.root / "source/cell-seal.json"
         for path in (service_source, installed_service, terminal_recorder, source_seal):
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -1506,23 +1500,23 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         plan_typed = {
             "mode": "isolated-one-cell-prearm",
             "selection": "minimum-program-count-among-exact-p95-canary-chunks",
-            "chunk_id": "canary-02-sqlite",
-            "library_id": "sqlite",
-            "workload_stratum_id": "c10-sqlite",
+            "chunk_id": "canary-06-lz4",
+            "library_id": "lz4",
+            "workload_stratum_id": "c10-lz4",
             "expected_cells": 1,
-            "expected_programs": 1,
+            "expected_programs": 5,
             "max_workers": 1,
             "require_h2_round_trip": True,
             "required_before_production_arm": True,
             "counts_toward_stratum_qualification": False,
             "require_terminal_evidence": True,
-            "systemd_unit": "fidb-bsim-typed-canary-v46.service",
+            "systemd_unit": "fidb-bsim-typed-canary-v47.service",
         }
-        exact_identity = "sqlite@3.53.4:linux-mips32-be-gcc-12:optimization_o3"
+        exact_identity = "lz4@1.10.0:linux-mips32-be-gcc-12:optimization_o3"
         descriptor = {
             **plan_typed,
             "schema_version": "fidb-bsim-c10-typed-canary/v1",
-            "source_cell_id": "sealed-cell-sqlite",
+            "source_cell_id": "sealed-cell-lz4",
             "exact_identity": exact_identity,
             "sealed_object_inventory_sha256": "a" * 64,
             "chunk_sha256": "b" * 64,
@@ -1570,7 +1564,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                     "[queue]",
                     "armed = true",
                     "max_workers = 1",
-                    'batch_order = ["typed-canary-sqlite"]',
+                    'batch_order = ["typed-canary-lz4"]',
                     "poll_seconds = 5",
                     "lease_seconds = 7200",
                     "max_attempts = 1",
@@ -1595,11 +1589,11 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                     "require_estimated_fit_before_cutoff = true",
                     "",
                     "[[batch]]",
-                    'id = "typed-canary-sqlite"',
-                    'name = "C10 fresh BSim · isolated SQLite typed canary"',
+                    'id = "typed-canary-lz4"',
+                    'name = "C10 fresh BSim · isolated LZ4 typed canary"',
                     f'plan = "{manifest_path.relative_to(self.root).as_posix()}"',
                     f'plan_sha256 = "{sha256_file(manifest_path)}"',
-                    'matrices = ["c10-sqlite"]',
+                    'matrices = ["c10-lz4"]',
                     f'queue_digest = "{queue_digest}"',
                     "executions = 1",
                 )
@@ -1713,7 +1707,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
 
         cgroup_path = (
             "/user.slice/user-1000.slice/user@1000.service/app.slice/"
-            "fidb-bsim-typed-canary-v46.service"
+            "fidb-bsim-typed-canary-v47.service"
         )
         expected_pre = [
             f"/usr/bin/install -d -m 0700 {typed_root / name}"
@@ -1808,7 +1802,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
         runtime_document = {
             "schema_version": "fidb-bsim-worker-runtime/v1",
             "status": "pass",
-            "worker_id": "typed-canary-v46",
+            "worker_id": "typed-canary-v47",
             "worker_ordinal": 1,
             "unit": descriptor["systemd_unit"],
             "invocation_id": "a" * 32,
@@ -1874,15 +1868,15 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             block = coordinator.start_next_block(
                 str(admission["admission_id"]),
                 scheduled=False,
-                expected_batch_id="typed-canary-sqlite",
+                expected_batch_id="typed-canary-lz4",
                 actor="operator:bsim-typed-canary",
             )
             self.assertIsNotNone(block)
             lease = coordinator.claim(
-                "typed-canary-v46",
+                "typed-canary-v47",
                 pool="bsim-local",
                 workload="bsim",
-                batch_id="typed-canary-sqlite",
+                batch_id="typed-canary-lz4",
                 expected_admission_id=str(admission["admission_id"]),
             )
             self.assertIsNotNone(lease)
@@ -1903,7 +1897,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                     "exact_identity": exact_identity,
                 },
                 "normalized": {
-                    "program_count": 1,
+                    "program_count": 5,
                     "vector_hash_collision_count": 0,
                 },
                 "h2_round_trip": {"status": "pass"},
@@ -1922,7 +1916,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
             verification = {
                 "schema_version": "fidb-bsim-independent-capture-verification/v1",
                 "status": "pass",
-                "program_count": 1,
+                "program_count": 5,
                 "content_sha256": "e" * 64,
                 "semantic_sha256": "f" * 64,
             }
@@ -2007,7 +2001,7 @@ class TypedCanaryVerificationTests(unittest.TestCase):
                     "independent_verification_sha256": preflight_canonical_sha256(
                         verification
                     ),
-                    "program_count": 1,
+                    "program_count": 5,
                     "vector_hash_collision_count": 0,
                     "h2_round_trip_status": "pass",
                     "h2_round_trip_sha256": preflight_canonical_sha256(

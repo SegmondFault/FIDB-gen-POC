@@ -367,7 +367,7 @@ exec(compile(payload, str(materializer), "exec"), namespace)
 namespace["_require_isolated_entry"]()
 sys.path.append(str(root / "src"))
 profile = tomllib.loads(
-    (root / "bsim/backfill-c10-fresh-v46.intent.toml").read_text()
+    (root / "bsim/backfill-c10-fresh-v47.intent.toml").read_text()
 )["runtime"]
 api = namespace["_closed_set_api"](profile)
 assert len(api) == 6
@@ -479,13 +479,17 @@ assert "PYTHONPATH" not in os.environ
                 object_root.mkdir(parents=True)
                 first_object = object_root / "first.o"
                 second_object = object_root / "second.o"
-                typed_canary_fixture = library_id == "sqlite" and cell_index == 210
-                first_object.write_bytes(
-                    b"x" * (cell_index + 1 + int(typed_canary_fixture))
-                )
+                typed_canary_fixture = library_id == "lz4" and cell_index == 210
+                first_object.write_bytes(b"x" * (cell_index + 1))
                 second_object.write_bytes(b"y")
                 objects = [first_object]
-                if not typed_canary_fixture:
+                if cell_index == 210:
+                    canary_programs = 5 if typed_canary_fixture else rank + 10
+                    for ordinal in range(2, canary_programs + 1):
+                        extra_object = object_root / f"extra-{ordinal}.o"
+                        extra_object.write_bytes(b"y" if ordinal == 2 else b"")
+                        objects.append(extra_object)
+                else:
                     objects.append(second_object)
                 object_paths = [
                     path.relative_to(attempt).as_posix() for path in objects
@@ -710,17 +714,17 @@ project_creation = "isolated-clean-create"
         typed_canary = """[typed_canary]
 mode = "isolated-one-cell-prearm"
 selection = "minimum-program-count-among-exact-p95-canary-chunks"
-chunk_id = "canary-02-sqlite"
-library_id = "sqlite"
-workload_stratum_id = "c10-sqlite"
+chunk_id = "canary-06-lz4"
+library_id = "lz4"
+workload_stratum_id = "c10-lz4"
 expected_cells = 1
-expected_programs = 1
+expected_programs = 5
 max_workers = 1
 require_h2_round_trip = true
 required_before_production_arm = true
 counts_toward_stratum_qualification = false
 require_terminal_evidence = true
-systemd_unit = "fidb-bsim-typed-canary-v46.service"
+systemd_unit = "fidb-bsim-typed-canary-v47.service"
 
 """
         qualification = """[qualification]
@@ -729,7 +733,7 @@ expected_canary_chunks = 10
 require_h2_round_trip = true
 require_exact_scheduled_path = true
 require_all_strata_before_arm = true
-systemd_unit = "fidb-bsim-qualification-v46.service"
+systemd_unit = "fidb-bsim-qualification-v47.service"
 
 """
         fresh_text = (
@@ -856,10 +860,10 @@ systemd_unit = "fidb-bsim-qualification-v46.service"
             manifest["sealed_object_population"]["schema_version"],
         )
         self.assertEqual(2_220, manifest["sealed_object_population"]["cell_count"])
-        self.assertEqual(4_439, manifest["sealed_object_population"]["object_count"])
+        self.assertEqual(4_564, manifest["sealed_object_population"]["object_count"])
         self.assertEqual(249_750, manifest["sealed_object_population"]["bytes"])
         self.assertEqual(64, len(manifest["sealed_object_population"]["sha256"]))
-        self.assertEqual(4_439, manifest["counts"]["sealed_object_occurrences"])
+        self.assertEqual(4_564, manifest["counts"]["sealed_object_occurrences"])
         self.assertEqual(249_750, manifest["counts"]["sealed_object_bytes"])
         self.assertEqual(2_220, manifest["counts"]["production_cells"])
         self.assertEqual(10, manifest["counts"]["production_chunks"])
@@ -869,10 +873,10 @@ systemd_unit = "fidb-bsim-qualification-v46.service"
         self.assertEqual(
             "fidb-bsim-c10-typed-canary/v1", typed_canary["schema_version"]
         )
-        self.assertEqual("canary-02-sqlite", typed_canary["chunk_id"])
-        self.assertEqual("sqlite", typed_canary["library_id"])
+        self.assertEqual("canary-06-lz4", typed_canary["chunk_id"])
+        self.assertEqual("lz4", typed_canary["library_id"])
         self.assertEqual(1, typed_canary["expected_cells"])
-        self.assertEqual(1, typed_canary["expected_programs"])
+        self.assertEqual(5, typed_canary["expected_programs"])
         self.assertEqual("none", typed_canary["production_admission_effect"])
 
         production = manifest["chunks"]["production_chunks"]
@@ -1031,7 +1035,7 @@ systemd_unit = "fidb-bsim-qualification-v46.service"
         typed = QueueConfig.load(typed_output, self.root)
         self.assertTrue(typed.armed)
         self.assertEqual(1, typed.max_workers)
-        self.assertEqual(("typed-canary-sqlite",), typed.batch_order)
+        self.assertEqual(("typed-canary-lz4",), typed.batch_order)
         self.assertEqual(1, typed.batches[0].executions)
         self.assertFalse(typed.operations.schedule.chain_batches)
         self.assertFalse(typed.operations.schedule.tail_fill.enabled)
@@ -1119,7 +1123,7 @@ completed_and_quarantined_role = "external-predecessor-evidence"
         openssl_ids = predecessor["chunks"]["production_chunks"][0]["source_cell_ids"][
             :3
         ]
-        population_path = self.root / "bsim/continuations/v39-openssl-v46.json"
+        population_path = self.root / "bsim/continuations/v39-openssl-v47.json"
         cells = [
             {
                 "position": position,
@@ -1144,7 +1148,7 @@ completed_and_quarantined_role = "external-predecessor-evidence"
 mode = "quarantined-cells-after-reviewed-terminal"
 predecessor_campaign = "c10-bsim-fresh-sealed-generation-v39"
 predecessor_batch = "c10-openssl"
-population_manifest = "bsim/continuations/v39-openssl-v46.json"
+population_manifest = "bsim/continuations/v39-openssl-v47.json"
 population_manifest_sha256 = "{sha256_file(population_path)}"
 population_sha256 = "{population['population_sha256']}"
 expected_predecessor_jobs = 3
@@ -1335,7 +1339,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         ):
             return build_authority(intent)
 
-    def test_v46_intent_records_explicit_human_review_before_materialization(
+    def test_v47_intent_records_explicit_human_review_before_materialization(
         self,
     ) -> None:
         intent = REPOSITORY_ROOT / DEFAULT_INTENT
@@ -1346,7 +1350,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             tomllib.loads(self._render_provisional_fixture(intent))["id"],
         )
 
-    def test_v46_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
+    def test_v47_source_manifest_pin_is_recomputed_not_second_hardcoded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             intent = self._reviewed_intent(Path(temporary))
             original = intent.read_text(encoding="utf-8")
@@ -1363,7 +1367,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             ):
                 build_authority(intent)
 
-    def test_v46_closed_authority_paths_share_one_campaign_identity(self) -> None:
+    def test_v47_closed_authority_paths_share_one_campaign_identity(self) -> None:
         intent = tomllib.loads(
             (REPOSITORY_ROOT / DEFAULT_INTENT).read_text(encoding="utf-8")
         )
@@ -1371,9 +1375,9 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, intent["id"])
         self.assertEqual(CURRENT_CAMPAIGN_ID, Path(outputs["runtime_root"]).name)
         self.assertEqual(
-            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v46.intent.toml")
+            DEFAULT_INTENT, Path("bsim/backfill-c10-fresh-v47.intent.toml")
         )
-        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v46.toml"))
+        self.assertEqual(DEFAULT_PLAN, Path("bsim/backfill-c10-fresh-v47.toml"))
         self.assertEqual(DEFAULT_MANIFEST, Path(outputs["materialized_manifest"]))
         self.assertEqual(DEFAULT_QUEUE, Path(outputs["queue_authority"]))
         self.assertEqual(DEFAULT_ARMED_QUEUE, Path(outputs["armed_queue_authority"]))
@@ -1424,8 +1428,6 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(CURRENT_CAMPAIGN_ID, authority["id"])
         self.assertEqual(
             [
-                "sqlite",
-                "xz",
                 "zstd",
                 "pcre2",
                 "lz4",
@@ -1437,7 +1439,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             authority["production_scope"]["selected_libraries"],
         )
         self.assertEqual(
-            1_998, authority["production_scope"]["expected_production_cells"]
+            1_554, authority["production_scope"]["expected_production_cells"]
         )
         self.assertEqual(10, authority["chunking"]["expected_canary_chunks"])
         self.assertEqual(10, authority["chunking"]["expected_production_chunks"])
@@ -1505,23 +1507,23 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             self.assertNotIn(legacy_key, execution)
         qualification_execution = authority["qualification_execution"]
         self.assertEqual(
-            "scripts/supervise_bsim_c10_v46.py",
+            "scripts/supervise_bsim_c10_v47.py",
             qualification_execution["campaign_supervisor"],
         )
         self.assertEqual(
-            "scripts/record_bsim_typed_terminal_v46.py",
+            "scripts/record_bsim_typed_terminal_v47.py",
             execution["typed_terminal_recorder"],
         )
         self.assertEqual(
-            "operations/fidb-bsim-qualification-v46.service",
+            "operations/fidb-bsim-qualification-v47.service",
             qualification_execution["qualification_service_template"],
         )
         self.assertEqual(
-            "fidb-bsim-qualification-v46.service",
+            "fidb-bsim-qualification-v47.service",
             qualification_execution["qualification_systemd_unit"],
         )
         self.assertEqual(
-            "scripts/record_bsim_qualification_terminal_v46.py",
+            "scripts/record_bsim_qualification_terminal_v47.py",
             qualification_execution["qualification_terminal_recorder"],
         )
         self.assertEqual(
@@ -1588,7 +1590,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertNotIn("require_h2_round_trip_for_canaries", authority["admission"])
         self.assertEqual(
             str(
-                REPOSITORY_ROOT / "var/runtime/bsim-v46/ghidra_12.2_PUBLIC/support/bsim"
+                REPOSITORY_ROOT / "var/runtime/bsim-v47/ghidra_12.2_PUBLIC/support/bsim"
             ),
             authority["profile"]["bsim_launcher"],
         )
@@ -1612,7 +1614,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             with self.subTest(profile_key=profile_key):
                 self.assertEqual(profile[profile_key], execution[execution_key])
         self.assertEqual(
-            str(REPOSITORY_ROOT / "var/runtime/bsim-v46/ghidra_12.2_PUBLIC"),
+            str(REPOSITORY_ROOT / "var/runtime/bsim-v47/ghidra_12.2_PUBLIC"),
             profile["ghidra_execution_root"],
         )
         self.assertEqual(
@@ -1711,11 +1713,11 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         self.assertEqual(64, len(execution["worker_service_template_sha256"]))
         self.assertEqual(64, len(execution["worker_environment_template_sha256"]))
 
-    def test_v46_projects_only_sqlite_through_gmp_into_production(self) -> None:
+    def test_v47_projects_only_zstd_through_gmp_into_production(self) -> None:
         temporary = tempfile.TemporaryDirectory(dir=REPOSITORY_ROOT)
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name)
-        plan_path = directory / "backfill-c10-fresh-v46.toml"
+        plan_path = directory / "backfill-c10-fresh-v47.toml"
         plan_path.write_text(
             self._render_provisional_fixture(self._reviewed_intent(directory)),
             encoding="utf-8",
@@ -1728,8 +1730,6 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
         )
 
         selected = [
-            "sqlite",
-            "xz",
             "zstd",
             "pcre2",
             "lz4",
@@ -1746,10 +1746,11 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
             selected,
             [row["library_id"] for row in manifest["chunks"]["production_chunks"]],
         )
-        self.assertEqual(9, manifest["counts"]["canary_cells"])
-        self.assertEqual(1_998, manifest["counts"]["production_cells"])
+        self.assertEqual(7, manifest["counts"]["canary_cells"])
+        self.assertEqual(1_554, manifest["counts"]["production_cells"])
         self.assertEqual(
-            ["openssl"], manifest["production_scope"]["excluded_libraries"]
+            ["openssl", "sqlite", "xz"],
+            manifest["production_scope"]["excluded_libraries"],
         )
         self.assertNotIn(
             "openssl",

@@ -215,9 +215,9 @@ def build_typed_canary_admission(
     if (
         not config.armed
         or config.max_workers != 1
-        or list(config.batch_order) != ["typed-canary-sqlite"]
+        or list(config.batch_order) != ["typed-canary-lz4"]
         or descriptor.get("schema_version") != "fidb-bsim-c10-typed-canary/v1"
-        or descriptor.get("chunk_id") != "canary-02-sqlite"
+        or descriptor.get("chunk_id") != "canary-06-lz4"
         or descriptor.get("expected_cells") != 1
         or descriptor.get("max_workers") != 1
         or descriptor.get("production_admission_effect") != "none"
@@ -230,7 +230,7 @@ def build_typed_canary_admission(
         "queue": _relative_file(root, queue, "typed-canary queue"),
         "plan": _relative_file(root, plan, "generated plan"),
         "manifest": _relative_file(root, manifest, "materialized manifest"),
-        "batch_id": "typed-canary-sqlite",
+        "batch_id": "typed-canary-lz4",
         "chunk_id": descriptor["chunk_id"],
         "source_cell_id": descriptor["source_cell_id"],
         "sync_generation": 1,
