@@ -2162,6 +2162,10 @@ matrices = ["tier0-uclibc-powerpc"]
             self.assertFalse(terminal["paused"])
             self.assertEqual(1, terminal["counts"]["failed"])
             self.assertEqual(1, terminal["pathological_quarantines"])
+            sequencer = coordinator.sequencer_status()
+            self.assertEqual("batch-baseline", sequencer["batches"][0]["batch_id"])
+            self.assertEqual(1, sequencer["batches"][0]["counts"]["failed"])
+            self.assertEqual(1, sequencer["batches"][0]["active_quarantines"])
             self.assertTrue(
                 coordinator.finish_active_block_if_drained(
                     expected_terminal=1,

@@ -2901,6 +2901,7 @@ class BSimQueueCliTests(unittest.TestCase):
             "bsim_queue_cli_module": "src/fidb_poc/bsim_queue_cli.py",
             "bsim_admission_module": "src/fidb_poc/bsim_admission.py",
             "bsim_preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
+            "bsim_sequencer_module": "src/fidb_poc/bsim_sequencer.py",
             "evidence_module": "src/fidb_poc/bsim_evidence.py",
             "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
             "collision_index_module": "src/fidb_poc/bsim_collision_index.py",

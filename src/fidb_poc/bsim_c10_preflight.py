@@ -1222,9 +1222,7 @@ def _validate_manifest_population(manifest: Mapping[str, Any]) -> dict[str, Any]
         counts.get("libraries") != EXPECTED_LIBRARIES
         or counts.get("work_items") != EXPECTED_CELLS
     ):
-        raise C10PreflightError(
-            "manifest is not the exact bounded C10 population"
-        )
+        raise C10PreflightError("manifest is not the exact bounded C10 population")
     scope = _qualification_scope(manifest)
     expected_scope_counts = {
         "canary_chunks": scope["canary_chunks"],
@@ -2972,6 +2970,7 @@ _WORKER_CODE_IDENTITY_KEYS = (
     "bsim_queue_cli_module",
     "bsim_admission_module",
     "bsim_preflight_module",
+    "bsim_sequencer_module",
     "evidence_module",
     "capture_contract_module",
     "collision_index_module",

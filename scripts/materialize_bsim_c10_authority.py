@@ -635,6 +635,7 @@ def build_authority(
         "bsim_queue_cli_module": "src/fidb_poc/bsim_queue_cli.py",
         "bsim_admission_module": "src/fidb_poc/bsim_admission.py",
         "bsim_preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
+        "bsim_sequencer_module": "src/fidb_poc/bsim_sequencer.py",
         "queue_service_module": "src/fidb_poc/queue_cli.py",
         "operations_policy_module": "src/fidb_poc/operations_policy.py",
         "hardware_worker_module": "src/fidb_poc/bsim_c10_resources.py",

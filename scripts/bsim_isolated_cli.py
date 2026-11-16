@@ -90,6 +90,7 @@ _BSIM_QUEUE_COMMANDS = frozenset(
         "quarantine-pathological",
         "preflight",
         "resolve-preflight",
+        "sequence",
         "doctor",
         "start-block",
         "run",
@@ -104,6 +105,7 @@ _COMMANDS_REQUIRING_QUEUE = frozenset(
         "disarm-for-recovery",
         "preflight",
         "start-block",
+        "sequence",
         "run",
         "typed-canary",
     }

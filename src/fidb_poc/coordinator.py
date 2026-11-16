@@ -5420,6 +5420,56 @@ class Coordinator:
             for row in rows
         ]
 
+    @_workload_read_snapshot
+    def sequencer_status(self) -> dict[str, object]:
+        """Return the exact per-batch state needed by a guarded successor."""
+
+        state = self._state_locked()
+        rows = self._connection.execute("""
+            SELECT batches.batch_id, batches.position, jobs.state,
+                   COUNT(*) AS count
+            FROM batches
+            JOIN jobs ON jobs.batch_id = batches.batch_id
+            WHERE batches.active = 1 AND jobs.active = 1
+            GROUP BY batches.batch_id, batches.position, jobs.state
+            ORDER BY batches.position, batches.batch_id, jobs.state
+            """).fetchall()
+        quarantines = self._connection.execute("""
+            SELECT quarantine.batch_id, COUNT(*) AS count
+            FROM pathological_cell_quarantines AS quarantine
+            JOIN jobs ON jobs.job_id = quarantine.job_id
+            JOIN batches ON batches.batch_id = jobs.batch_id
+            WHERE quarantine.state = 'active' AND jobs.active = 1
+              AND batches.active = 1 AND jobs.state = 'failed'
+            GROUP BY quarantine.batch_id
+            """).fetchall()
+        quarantine_counts = {
+            str(row["batch_id"]): int(row["count"]) for row in quarantines
+        }
+        batches: dict[str, dict[str, object]] = {}
+        for row in rows:
+            batch_id = str(row["batch_id"])
+            batch = batches.setdefault(
+                batch_id,
+                {
+                    "batch_id": batch_id,
+                    "position": int(row["position"]),
+                    "counts": {job_state: 0 for job_state in sorted(_JOB_STATES)},
+                    "active_quarantines": quarantine_counts.get(batch_id, 0),
+                },
+            )
+            counts = batch["counts"]
+            assert isinstance(counts, dict)
+            counts[str(row["state"])] = int(row["count"])
+        return {
+            "armed": bool(state["armed"]),
+            "paused": bool(state["paused"]),
+            "sync_generation": int(state["sync_generation"]),
+            "arm_authority_id": state["arm_authority_id"],
+            "execution_block": self.execution_block(),
+            "batches": list(batches.values()),
+        }
+
     @staticmethod
     def _attempt_payload(row: sqlite3.Row) -> dict[str, object]:
         ended_at = str(row["ended_at"]) if row["ended_at"] is not None else None

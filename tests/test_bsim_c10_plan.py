@@ -1765,7 +1765,7 @@ class BSimC10FreshAuthorityTests(unittest.TestCase):
 
         result = verify_plan_pins(REPOSITORY_ROOT, tomllib.loads(rendered))
 
-        self.assertEqual(107, result["binding_count"])
+        self.assertEqual(108, result["binding_count"])
 
 
 if __name__ == "__main__":

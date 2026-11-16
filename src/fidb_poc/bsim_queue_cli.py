@@ -23,6 +23,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,7 @@ from .bsim_admission import (
 from .bsim_c10_preflight import validate_preflight_receipt
 from .bsim_c10_resources import (
     RECEIPT_SCHEMA,
+    canonical_sha256 as canonical_resource_sha256,
     resolve_from_files,
     validate_resolution_receipt,
     write_receipt_exclusive,
@@ -342,6 +344,7 @@ _SEALED_ENTRY_COMMANDS = frozenset(
         "quarantine-pathological",
         "preflight",
         "resolve-preflight",
+        "sequence",
         "start-block",
         "run",
         "typed-canary",
@@ -405,6 +408,7 @@ _WORKER_CODE_PATHS = {
     "bsim_queue_cli_module": "src/fidb_poc/bsim_queue_cli.py",
     "bsim_admission_module": "src/fidb_poc/bsim_admission.py",
     "bsim_preflight_module": "src/fidb_poc/bsim_c10_preflight.py",
+    "bsim_sequencer_module": "src/fidb_poc/bsim_sequencer.py",
     "evidence_module": "src/fidb_poc/bsim_evidence.py",
     "capture_contract_module": "src/fidb_poc/bsim_capture_contract.py",
     "collision_index_module": "src/fidb_poc/bsim_collision_index.py",
@@ -1689,6 +1693,22 @@ def parser() -> argparse.ArgumentParser:
         ),
     )
 
+    sequence = commands.add_parser("sequence", parents=[_common_parser(queue=True)])
+    sequence.add_argument("--arm-receipt", required=True, type=Path)
+    sequence.add_argument(
+        "--worker-environment",
+        type=Path,
+        default=Path.home() / ".config/fidb-factory/bsim-worker.env",
+    )
+    sequence.add_argument(
+        "--installed-worker-unit",
+        type=Path,
+        default=Path.home() / ".config/systemd/user/fidb-bsim-worker@.service",
+    )
+    sequence.add_argument("--poll-seconds", type=int, default=30)
+    sequence.add_argument("--watch", action="store_true")
+    sequence.add_argument("--execute", action="store_true")
+
     worker = commands.add_parser("run", parents=[_common_parser(queue=True)])
     worker.add_argument("--worker-id", required=True)
     worker.add_argument("--worker-ordinal", required=True, type=int)
@@ -2653,6 +2673,508 @@ def _start_block(arguments: argparse.Namespace) -> int:
             }
         )
     return 0
+
+
+class _ProductionSequencerBackend:
+    """Bind the pure successor policy to reviewed BSim control operations."""
+
+    def __init__(self, arguments: argparse.Namespace) -> None:
+        from .bsim_sequencer import SequencerStop
+
+        self._stop = SequencerStop
+        self.root, self.state, queue = _paths(arguments, require_queue=True)
+        assert queue is not None
+        self.queue = queue
+        self.config = QueueConfig.load(queue, self.root)
+        if not self.config.armed:
+            raise SequencerStop("authority", "sequencer requires an armed queue")
+        self.authority = _config_authority(self.root, self.config, state=self.state)
+        (
+            self.manifest_path,
+            self.manifest,
+            self.plan_path,
+            self.plan,
+            self.runtime_root,
+        ) = self.authority
+        self.arm_receipt = _inside_project(
+            arguments.arm_receipt, self.root, "arm receipt"
+        )
+        self.worker_environment = arguments.worker_environment.expanduser().absolute()
+        self.installed_worker_unit = (
+            arguments.installed_worker_unit.expanduser().absolute()
+        )
+        self._allocation_paths: dict[str, Path] = {}
+        self._chunks: dict[str, dict[str, Any]] = {}
+        self._generation_paths: dict[str, Path] = {}
+        self._prepared_admission: "SequencerAdmission | None" = None
+
+    def _coordinator(self) -> Coordinator:
+        return Coordinator(self.state, self.root, expected_workload="bsim")
+
+    def _cli(self, *arguments: object) -> dict[str, Any]:
+        command = isolated_bsim_cli_command(self.root, "bsim-queue", *arguments)
+        delimiter = command.index("--")
+        command[delimiter:delimiter] = ["--authority-queue", str(self.queue)]
+        completed = subprocess.run(
+            command,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        try:
+            document = json.loads(completed.stdout)
+        except json.JSONDecodeError as error:
+            raise self._stop(
+                "runtime",
+                f"supported BSim command returned invalid JSON: {completed.stderr.strip()}",
+            ) from error
+        if completed.returncode != 0:
+            raise self._stop(
+                "runtime",
+                f"supported BSim command refused: {completed.stderr.strip()}",
+            )
+        if not isinstance(document, dict):
+            raise self._stop("integrity", "supported BSim command returned no object")
+        return document
+
+    def authority_token(self) -> str:
+        service, service_sha256 = _production_service_authority(self.root, self.plan)
+        if (
+            not self.installed_worker_unit.is_file()
+            or self.installed_worker_unit.is_symlink()
+            or sha256_file(self.installed_worker_unit) != service_sha256
+        ):
+            raise self._stop(
+                "identity", "installed worker unit differs from reviewed authority"
+            )
+        with self._coordinator() as coordinator:
+            status = coordinator.status()
+        validate_arm_receipt(
+            root=self.root,
+            receipt_path=self.arm_receipt,
+            state=self.state,
+            queue=self.queue,
+            predecessor_queue=_disarmed_queue_for_plan(self.root, self.plan),
+            plan=self.plan_path,
+            manifest=self.manifest_path,
+            config=self.config,
+            status=status,
+        )
+        return _canonical_sha256(
+            {
+                "queue": sha256_file(self.queue),
+                "plan": sha256_file(self.plan_path),
+                "manifest": sha256_file(self.manifest_path),
+                "arm": sha256_file(self.arm_receipt),
+                "service": sha256_file(service),
+                "installed_service": sha256_file(self.installed_worker_unit),
+                "config_sha256": status.get("config_sha256"),
+                "arm_authority_id": status.get("arm_authority_id"),
+                "sync_generation": status.get("sync_generation"),
+            }
+        )
+
+    def snapshot(self) -> Mapping[str, object]:
+        with self._coordinator() as coordinator:
+            snapshot = coordinator.sequencer_status()
+        batches = snapshot.get("batches")
+        if not isinstance(batches, list):
+            raise self._stop("integrity", "coordinator batch projection is invalid")
+        for batch in batches:
+            if not isinstance(batch, dict) or not isinstance(
+                batch.get("batch_id"), str
+            ):
+                raise self._stop("integrity", "coordinator batch identity is invalid")
+            chunk = _production_chunk_for_batch(self.manifest, str(batch["batch_id"]))
+            batch["expected_jobs"] = int(chunk["cell_count"])
+        return snapshot
+
+    def finish(self, batch_id: str, expected_terminal: int) -> None:
+        with self._coordinator() as coordinator:
+            block = coordinator.execution_block()
+            if block.get(
+                "batch_id"
+            ) != batch_id or not coordinator.finish_active_block_if_drained(
+                expected_terminal=expected_terminal,
+                actor="operator:bsim-sequencer",
+            ):
+                raise self._stop(
+                    "integrity", "coordinator refused exact terminal block closure"
+                )
+
+    def doctor(self, batch_id: str) -> None:
+        document = self._cli(
+            "doctor",
+            "--project-root",
+            self.root,
+            "--state",
+            self.state,
+            "--batch",
+            batch_id,
+        )
+        if document.get("schema_version") != "fidb-bsim-queue-incident-report/v1":
+            raise self._stop("integrity", "BSim doctor returned an invalid report")
+
+    def operations_preflight(self) -> None:
+        document = self._cli(
+            "preflight",
+            "--project-root",
+            self.root,
+            "--state",
+            self.state,
+            "--queue",
+            self.queue,
+        )
+        if document.get("ready") is not True or document.get("queue_armed") is not True:
+            raise self._stop("runtime", "operations preflight is not ready")
+
+    def resolution_preflight(self, batch_id: str) -> None:
+        document = self._cli(
+            "resolve-preflight",
+            "--project-root",
+            self.root,
+            "--state",
+            self.state,
+            "--batch",
+            batch_id,
+        )
+        summary = document.get("summary")
+        if not isinstance(summary, dict) or summary.get("ready") is not True:
+            raise self._stop("authority", "resolution preflight is not ready")
+
+    def resolve_workers(self, batch_id: str) -> "SequencerWorkerAllocation":
+        from .bsim_sequencer import WorkerAllocation as SequencerWorkerAllocation
+
+        chunk = _production_chunk_for_batch(self.manifest, batch_id)
+        outputs = _mapping(self.plan.get("outputs"), "plan outputs")
+        qualification_root = _safe_project_path(
+            self.root, outputs.get("qualification_root"), "qualification root"
+        )
+        stratum_id = chunk.get("workload_stratum_id")
+        if not isinstance(stratum_id, str) or not stratum_id:
+            raise self._stop("authority", "production chunk lacks a stratum")
+        receipt = resolve_from_files(
+            project_root=self.root,
+            plan_path=self.plan_path,
+            manifest_path=self.manifest_path,
+            chunk_id=str(chunk["chunk_id"]),
+            qualification_path=qualification_root / f"{stratum_id}.json",
+        )
+        resolution_root = _safe_project_path(
+            self.root,
+            outputs.get("worker_resolution_root"),
+            "worker resolution root",
+        )
+        receipt_id = canonical_resource_sha256(receipt)
+        receipt_path = resolution_root / f"sequencer-{receipt_id}.json"
+        if receipt_path.exists() or receipt_path.is_symlink():
+            if _load_json(receipt_path, "worker resolution receipt") != receipt:
+                raise self._stop("integrity", "worker resolution identity conflict")
+        else:
+            write_receipt_exclusive(receipt_path, receipt)
+        if receipt.get("status") != "pass" or receipt.get("blockers") != []:
+            raise self._stop(
+                "resource", f"worker allocation refused: {receipt.get('blockers')}"
+            )
+        workers = _positive(receipt.get("resolved_workers"), "resolved workers")
+        if workers > min(MAX_BSIM_WORKERS, self.config.max_workers):
+            raise self._stop("resource", "worker allocation exceeds the queue cap")
+        self._allocation_paths[batch_id] = receipt_path
+        self._chunks[batch_id] = chunk
+        return SequencerWorkerAllocation(workers, str(receipt_path))
+
+    def active_admission(self, batch_id: str) -> "SequencerAdmission":
+        from .bsim_sequencer import Admission as SequencerAdmission
+
+        with self._coordinator() as coordinator:
+            block = coordinator.execution_block()
+            status = coordinator.status()
+        admission_id = block.get("admission_id")
+        if (
+            block.get("active") is not True
+            or block.get("batch_id") != batch_id
+            or not isinstance(admission_id, str)
+        ):
+            raise self._stop("integrity", "active admission does not match the batch")
+        chunk = _production_chunk_for_batch(self.manifest, batch_id)
+        path = self.runtime_root / "admissions" / f"{admission_id}.json"
+        receipt = validate_library_admission(
+            root=self.root,
+            receipt_path=path,
+            arm_receipt=self.arm_receipt,
+            block=block,
+            status=status,
+            expected_chunk_id=str(chunk["chunk_id"]),
+            expected_batch_jobs=int(chunk["cell_count"]),
+        )
+        return SequencerAdmission(
+            str(receipt["admission_id"]), batch_id, str(receipt["chunk_id"])
+        )
+
+    def admit(self, batch_id: str, expected_jobs: int) -> "SequencerAdmission":
+        with self._coordinator() as coordinator:
+            status = coordinator.status()
+        document = self._cli(
+            "start-block",
+            "--project-root",
+            self.root,
+            "--state",
+            self.state,
+            "--queue",
+            self.queue,
+            "--batch",
+            batch_id,
+            "--expected-sync-generation",
+            2,
+            "--expected-active-jobs",
+            _active_jobs(status),
+            "--arm-receipt",
+            self.arm_receipt,
+        )
+        block = document.get("block")
+        if not isinstance(block, dict) or block.get("batch_id") != batch_id:
+            raise self._stop("integrity", "supported admission selected another batch")
+        if expected_jobs != int(
+            _production_chunk_for_batch(self.manifest, batch_id)["cell_count"]
+        ):
+            raise self._stop("integrity", "queue population differs from the chunk")
+        return self.active_admission(batch_id)
+
+    def install_worker_configuration(
+        self,
+        admission: "SequencerAdmission",
+        allocation: "SequencerWorkerAllocation",
+    ) -> str:
+        self.authority_token()
+        snapshot = self.snapshot()
+        block = _mapping(snapshot.get("execution_block"), "execution block")
+        if (
+            snapshot.get("armed") is not True
+            or snapshot.get("paused") is not False
+            or block.get("active") is not True
+            or block.get("batch_id") != admission.batch_id
+            or block.get("admission_id") != admission.admission_id
+        ):
+            raise self._stop(
+                "pause", "admission stopped before worker configuration install"
+            )
+        batch_id = admission.batch_id
+        allocation_path = self._allocation_paths.get(batch_id)
+        chunk = self._chunks.get(batch_id)
+        if allocation_path is None or chunk is None:
+            raise self._stop("integrity", "allocation is not bound to the admission")
+        admission_document = load_admission_json(
+            self.runtime_root / "admissions" / f"{admission.admission_id}.json",
+            "library admission",
+        )
+        _generation_id, generation_path = ensure_allocation_generation(
+            root=self.root,
+            runtime_root=self.runtime_root,
+            admission=admission_document,
+            queue_sha256=sha256_file(self.queue),
+            plan_sha256=sha256_file(self.plan_path),
+            manifest_sha256=sha256_file(self.manifest_path),
+            resolved_workers=allocation.workers,
+        )
+        self._generation_paths[batch_id] = generation_path
+        values = {
+            "FIDB_BSIM_QUEUE": self.queue.relative_to(self.root).as_posix(),
+            "FIDB_BSIM_STATE": self.state.relative_to(self.root).as_posix(),
+            "FIDB_BSIM_WORKER_ALLOCATION": allocation_path.relative_to(
+                self.root
+            ).as_posix(),
+            "FIDB_BSIM_CHUNK_ID": str(chunk["chunk_id"]),
+        }
+        body = "".join(f"{name}={value}\n" for name, value in values.items())
+        _atomic_worker_environment(self.worker_environment, body)
+        self._prepared_admission = admission
+        return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+    def launch_workers(self, workers: int) -> tuple[str, ...]:
+        self.authority_token()
+        admission = self._prepared_admission
+        snapshot = self.snapshot()
+        block = _mapping(snapshot.get("execution_block"), "execution block")
+        if (
+            admission is None
+            or snapshot.get("armed") is not True
+            or snapshot.get("paused") is not False
+            or block.get("active") is not True
+            or block.get("batch_id") != admission.batch_id
+            or block.get("admission_id") != admission.admission_id
+        ):
+            raise self._stop("pause", "admission stopped before worker launch")
+        fragment = subprocess.run(
+            [
+                "/usr/bin/systemctl",
+                "--user",
+                "show",
+                "fidb-bsim-worker@1.service",
+                "--property=FragmentPath",
+                "--value",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        fragment_path = Path(fragment.stdout.strip())
+        if (
+            fragment.returncode != 0
+            or fragment_path.resolve() != self.installed_worker_unit.resolve()
+            or not fragment_path.is_file()
+            or fragment_path.is_symlink()
+            or sha256_file(fragment_path) != sha256_file(self.installed_worker_unit)
+        ):
+            raise self._stop("identity", "loaded worker unit differs from authority")
+        listed = subprocess.run(
+            [
+                "/usr/bin/systemctl",
+                "--user",
+                "list-units",
+                "--all",
+                "--no-legend",
+                "--plain",
+                "fidb-bsim-worker@*.service",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if listed.returncode != 0:
+            raise self._stop("runtime", "worker unit inspection failed")
+        pattern = re.compile(
+            r"^fidb-bsim-worker@(\d+)\.service\s+.*\s(active|activating)\s"
+        )
+        for line in listed.stdout.splitlines():
+            match = pattern.match(line)
+            if match and int(match.group(1)) > workers:
+                raise self._stop("resource", "active worker exceeds fresh allocation")
+        units = tuple(
+            f"fidb-bsim-worker@{ordinal}.service" for ordinal in range(1, workers + 1)
+        )
+        started = subprocess.run(
+            ["/usr/bin/systemctl", "--user", "start", *units],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if started.returncode != 0:
+            raise self._stop(
+                "runtime", f"worker launch failed: {started.stderr.strip()}"
+            )
+        return units
+
+    def record(
+        self,
+        admission: "SequencerAdmission",
+        allocation: "SequencerWorkerAllocation",
+        configuration: str,
+        units: tuple[str, ...],
+    ) -> str:
+        allocation_path = self._allocation_paths[admission.batch_id]
+        generation_path = self._generation_paths[admission.batch_id]
+        core = {
+            "schema_version": "fidb-bsim-sequencer-launch/v1",
+            "admission_id": admission.admission_id,
+            "batch_id": admission.batch_id,
+            "chunk_id": admission.chunk_id,
+            "allocation": _relative_identity(allocation_path, self.root),
+            "allocation_generation": _relative_identity(generation_path, self.root),
+            "resolved_workers": allocation.workers,
+            "worker_environment": str(self.worker_environment),
+            "worker_environment_sha256": configuration,
+            "units": list(units),
+            "authority_token": self.authority_token(),
+        }
+        receipt_id = _canonical_sha256(core)
+        document = {**core, "receipt_id": receipt_id}
+        path = self.runtime_root / "sequencer-receipts" / f"{receipt_id}.json"
+        _write_json_exact(path, document)
+        return str(path)
+
+
+def _write_json_exact(path: Path, document: Mapping[str, object]) -> None:
+    body = json.dumps(document, indent=2, sort_keys=True) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() or path.is_symlink():
+        if path.is_symlink() or path.read_text(encoding="utf-8") != body:
+            raise BSimQueueCliError(f"receipt identity conflict: {path}")
+        return
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW,
+        0o600,
+    )
+    try:
+        os.write(descriptor, body.encode("utf-8"))
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def _atomic_worker_environment(path: Path, body: str) -> None:
+    parent = path.parent
+    parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if parent.is_symlink() or parent.resolve() != parent.absolute():
+        raise BSimQueueCliError("worker environment parent is unsafe")
+    if path.exists() or path.is_symlink():
+        metadata = path.lstat()
+        if (
+            path.is_symlink()
+            or not stat.S_ISREG(metadata.st_mode)
+            or metadata.st_uid != os.getuid()
+        ):
+            raise BSimQueueCliError("worker environment is unsafe")
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=parent)
+    temporary_path = Path(temporary)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8", closefd=True) as stream:
+            stream.write(body)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+        directory = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def _sequence(arguments: argparse.Namespace) -> int:
+    from .bsim_sequencer import advance_once
+
+    if not arguments.execute:
+        raise BSimQueueCliError("sequencer state changes require explicit --execute")
+    if arguments.poll_seconds < 1 or arguments.poll_seconds > 300:
+        raise BSimQueueCliError("sequencer poll seconds must be within 1..300")
+    _require_production_execution_enabled()
+    backend = _ProductionSequencerBackend(arguments)
+    lock_path = backend.runtime_root / ".bsim-sequencer.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        while True:
+            result = advance_once(backend)
+            _print_json(result)
+            status = result.get("status")
+            if status == "stopped":
+                return 1
+            if not arguments.watch or status == "complete":
+                return 0
+            time.sleep(arguments.poll_seconds)
 
 
 def _resolution_preflight(arguments: argparse.Namespace) -> int:
@@ -5894,6 +6416,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "resolve-preflight": _resolution_preflight,
         "doctor": _bsim_doctor,
         "start-block": _start_block,
+        "sequence": _sequence,
         "run": _run_worker,
         "typed-canary": _typed_canary,
     }

@@ -20,6 +20,8 @@ from scripts import supervise_bsim_c10_v18
 class BSimIsolatedCliTests(unittest.TestCase):
     def test_pathological_quarantine_is_a_supported_typed_command(self) -> None:
         self.assertIn("quarantine-pathological", bsim_isolated_cli._BSIM_QUEUE_COMMANDS)
+        self.assertIn("sequence", bsim_isolated_cli._BSIM_QUEUE_COMMANDS)
+        self.assertIn("sequence", bsim_isolated_cli._COMMANDS_REQUIRING_QUEUE)
 
     def test_v18_wrappers_reject_every_scripts_namespace_anchor(self) -> None:
         cases = (
