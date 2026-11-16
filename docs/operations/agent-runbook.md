@@ -3033,6 +3033,17 @@ only when every failed active job has one active quarantine record and the
 exact complete-plus-quarantined count equals the admitted cell count; an
 unquarantined failure cannot close the admission.
 
+Future sealed generations may opt into the guarded automatic library
+sequencer by pinning `src/fidb_poc/bsim_sequencer.py` in the generated worker
+code identity. The supported invocation and recovery boundary are canonical in
+`docs/operations/bsim-generation-runbook.md`; historical v46 remains unchanged
+and must not be attached to the new command. The sequencer retains explicit
+single-library admissions and `chain_batches = false`: it merely automates the
+same terminal-accounting, doctor, operations, resolution, fresh-resource,
+allocation-generation, atomic environment and exact worker-ordinal gates. It
+stops closed on pause or any non-cell-local fault and has no resume, requeue,
+repair, publication, retention or deletion authority.
+
 An exact function-omission exception is narrower than the ordinary bounded
 partial policy. It must bind the source cell, source seal, Program input
 SHA-256, Ghidra executable MD5, Program identity and eligible-function count,
