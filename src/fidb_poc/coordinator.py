@@ -4854,6 +4854,368 @@ class Coordinator:
             "recovery_authority_sha256": authority_sha256,
         }
 
+    def finalize_paused_successor_cutover(
+        self,
+        batch_id: str,
+        successor_campaign: str,
+        reason: str,
+        interrupted_jobs: Iterable[Mapping[str, object]],
+        *,
+        expected_source_pause_event_id: int,
+        expected_source_pause_actor: str,
+        expected_source_pause_reason: str,
+        expected_sync_generation: int,
+        expected_config_sha256: str,
+        expected_arm_authority_id: str,
+        expected_admission_id: str,
+        expected_plan_digest: str,
+        expected_counts: Mapping[str, int],
+        expected_active_quarantines: int,
+        recovery_authority_sha256: str,
+        actor: str = "reviewed-paused-successor-cutover",
+        now: float | datetime | None = None,
+    ) -> dict[str, object]:
+        """Fence an exact stopped-worker set and seal a paused cutover.
+
+        This transition exists for the narrow case where an operator first
+        durably paused an armed admission and then stopped its worker services.
+        It never resumes work.  Instead it proves the exact source pause,
+        campaign identity, batch counts and live leases, preserves the open
+        attempt evidence, requeues only those interrupted jobs, and appends the
+        reviewed successor-cutover marker required by the population snapshot.
+        """
+
+        selected_batch = _identifier(batch_id, "cutover batch id")
+        successor = _identifier(successor_campaign, "successor campaign id")
+        reason_text = _text(reason, "cutover reason")
+        source_pause_event_id = _positive_integer(
+            expected_source_pause_event_id, "expected source pause event id"
+        )
+        source_pause_actor = _text(
+            expected_source_pause_actor, "expected source pause actor"
+        )
+        source_pause_reason = _text(
+            expected_source_pause_reason, "expected source pause reason"
+        )
+        sync_generation = _positive_integer(
+            expected_sync_generation, "expected sync generation"
+        )
+        config_sha256 = _sha256(expected_config_sha256, "expected config sha256")
+        arm_authority_id = _sha256(
+            expected_arm_authority_id, "expected arm authority id"
+        )
+        admission_id = _sha256(expected_admission_id, "expected admission id")
+        plan_digest = _sha256(expected_plan_digest, "expected plan digest")
+        authority_sha256 = _sha256(
+            recovery_authority_sha256, "recovery authority sha256"
+        )
+        quarantine_count = _nonnegative_integer(
+            expected_active_quarantines, "expected active quarantines"
+        )
+        if not isinstance(expected_counts, Mapping):
+            raise ValueError("expected counts must be a mapping")
+        if set(expected_counts) != _JOB_STATES:
+            raise ValueError("expected counts must name every coordinator job state")
+        counts = {
+            state: _nonnegative_integer(
+                expected_counts[state], f"expected {state} count"
+            )
+            for state in sorted(_JOB_STATES)
+        }
+
+        selected: list[dict[str, object]] = []
+        required_job_keys = {
+            "job_id",
+            "position",
+            "attempt_count",
+            "lease_generation",
+            "leased_by",
+        }
+        for ordinal, job in enumerate(interrupted_jobs, start=1):
+            if not isinstance(job, Mapping):
+                raise ValueError(f"interrupted job {ordinal} must be a mapping")
+            if set(job) != required_job_keys:
+                raise ValueError(
+                    f"interrupted job {ordinal} keys differ from the schema"
+                )
+            selected.append(
+                {
+                    "job_id": _identifier(
+                        job["job_id"], f"interrupted job {ordinal} id"
+                    ),
+                    "position": _positive_integer(
+                        job["position"], f"interrupted job {ordinal} position"
+                    ),
+                    "attempt_count": _positive_integer(
+                        job["attempt_count"],
+                        f"interrupted job {ordinal} attempt count",
+                    ),
+                    "lease_generation": _positive_integer(
+                        job["lease_generation"],
+                        f"interrupted job {ordinal} lease generation",
+                    ),
+                    "leased_by": _text(
+                        job["leased_by"], f"interrupted job {ordinal} worker"
+                    ),
+                }
+            )
+        selected.sort(key=lambda row: (int(row["position"]), str(row["job_id"])))
+        selected_ids = [str(row["job_id"]) for row in selected]
+        if not selected or len(set(selected_ids)) != len(selected_ids):
+            raise ValueError("interrupted jobs must be non-empty and unique")
+        if counts["leased"] + counts["running"] != len(selected):
+            raise ValueError("expected live counts differ from interrupted jobs")
+        timestamp = self._now(now)
+        interruption = f"successor cutover interrupted: {reason_text}"
+
+        with self._transaction():
+            state = self._state_locked()
+            if not bool(state["armed"]) or not bool(state["paused"]):
+                raise CoordinatorError(
+                    "paused successor finalization requires an armed, paused queue"
+                )
+            observed_identity = (
+                int(state["sync_generation"]),
+                state["config_sha256"],
+                state["arm_authority_id"],
+                state["active_batch_id"],
+                state["active_admission_id"],
+            )
+            expected_identity = (
+                sync_generation,
+                config_sha256,
+                arm_authority_id,
+                selected_batch,
+                admission_id,
+            )
+            if observed_identity != expected_identity:
+                raise CoordinatorError(
+                    "paused successor finalization authority identity drifted"
+                )
+
+            observed_rows = self._connection.execute(
+                """
+                SELECT jobs.state, COUNT(*) AS count
+                FROM jobs JOIN batches ON batches.batch_id = jobs.batch_id
+                WHERE jobs.batch_id = ? AND jobs.active = 1 AND batches.active = 1
+                GROUP BY jobs.state
+                """,
+                (selected_batch,),
+            ).fetchall()
+            observed_counts = {job_state: 0 for job_state in sorted(_JOB_STATES)}
+            observed_counts.update(
+                {str(row["state"]): int(row["count"]) for row in observed_rows}
+            )
+            if observed_counts != counts:
+                raise CoordinatorError(
+                    "paused successor finalization batch counts drifted"
+                )
+
+            observed_plan = self._connection.execute(
+                "SELECT DISTINCT plan_digest FROM jobs "
+                "WHERE batch_id = ? AND active = 1",
+                (selected_batch,),
+            ).fetchall()
+            if [str(row["plan_digest"]) for row in observed_plan] != [plan_digest]:
+                raise CoordinatorError(
+                    "paused successor finalization plan identity drifted"
+                )
+
+            observed_quarantines = self._connection.execute(
+                "SELECT COUNT(*) AS count FROM pathological_cell_quarantines "
+                "WHERE state = 'active'"
+            ).fetchone()
+            if int(observed_quarantines["count"]) != quarantine_count:
+                raise CoordinatorError(
+                    "paused successor finalization active quarantine count drifted"
+                )
+            unquarantined = self._connection.execute(
+                """
+                SELECT jobs.job_id FROM jobs
+                JOIN batches ON batches.batch_id = jobs.batch_id
+                LEFT JOIN pathological_cell_quarantines AS quarantine
+                  ON quarantine.job_id = jobs.job_id AND quarantine.state = 'active'
+                WHERE jobs.batch_id = ? AND jobs.active = 1
+                  AND batches.active = 1 AND jobs.state = 'failed'
+                  AND quarantine.quarantine_id IS NULL
+                LIMIT 1
+                """,
+                (selected_batch,),
+            ).fetchone()
+            if unquarantined is not None:
+                raise CoordinatorError(
+                    "paused successor finalization refuses an unquarantined failure"
+                )
+
+            pause_event = self._connection.execute(
+                "SELECT * FROM events "
+                "WHERE event_type IN ('queue.paused', 'queue.resumed') "
+                "ORDER BY event_id DESC LIMIT 1"
+            ).fetchone()
+            if pause_event is None:
+                raise CoordinatorError(
+                    "paused successor finalization source pause is missing"
+                )
+            pause_payload = json.loads(str(pause_event["payload_json"]))
+            if (
+                int(pause_event["event_id"]) != source_pause_event_id
+                or pause_event["event_type"] != "queue.paused"
+                or str(pause_event["actor"]) != source_pause_actor
+                or pause_event["batch_id"] is not None
+                or pause_event["job_id"] is not None
+                or pause_payload.get("reason") != source_pause_reason
+            ):
+                raise CoordinatorError(
+                    "paused successor finalization source pause drifted"
+                )
+
+            live_rows = self._connection.execute(
+                "SELECT * FROM jobs WHERE state IN ('leased', 'running') "
+                "ORDER BY position, job_id"
+            ).fetchall()
+            observed_live = [
+                {
+                    "job_id": str(row["job_id"]),
+                    "position": int(row["position"]),
+                    "attempt_count": int(row["attempt_count"]),
+                    "lease_generation": int(row["lease_generation"]),
+                    "leased_by": str(row["leased_by"]),
+                }
+                for row in live_rows
+            ]
+            if observed_live != selected:
+                raise CoordinatorError(
+                    "paused successor finalization interrupted jobs drifted"
+                )
+            if any(str(row["batch_id"]) != selected_batch for row in live_rows):
+                raise CoordinatorError(
+                    "paused successor finalization live jobs cross the selected batch"
+                )
+
+            digest = hashlib.sha256()
+            for row in live_rows:
+                job_id = str(row["job_id"])
+                digest.update(job_id.encode("ascii"))
+                digest.update(b"\n")
+                self._close_open_stage_attempts_locked(
+                    row,
+                    now=timestamp,
+                    reason=interruption,
+                    actor=actor,
+                )
+                attempt_update = self._connection.execute(
+                    """
+                    UPDATE attempts
+                    SET state = 'failed', ended_at = ?, error = ?
+                    WHERE job_id = ? AND lease_generation = ?
+                      AND state IN ('leased', 'running')
+                    """,
+                    (
+                        self._timestamp(timestamp),
+                        interruption,
+                        job_id,
+                        row["lease_generation"],
+                    ),
+                )
+                if attempt_update.rowcount != 1:
+                    raise CoordinatorError(
+                        "paused successor finalization attempt evidence drifted"
+                    )
+                job_update = self._connection.execute(
+                    """
+                    UPDATE jobs
+                    SET state = 'queued', lease_token = NULL, leased_by = NULL,
+                        lease_expires_at = NULL, current_stage = NULL,
+                        error = NULL, failure_class = NULL, eligible_at = 0,
+                        updated_at = ?
+                    WHERE job_id = ? AND lease_generation = ?
+                      AND state IN ('leased', 'running')
+                    """,
+                    (
+                        self._timestamp(timestamp),
+                        job_id,
+                        row["lease_generation"],
+                    ),
+                )
+                if job_update.rowcount != 1:
+                    raise CoordinatorError(
+                        "paused successor finalization lease fence drifted"
+                    )
+                self._event_locked(
+                    "job.successor-cutover-interrupted-requeued",
+                    now=timestamp,
+                    actor=actor,
+                    batch_id=selected_batch,
+                    job_id=job_id,
+                    plan_digest=plan_digest,
+                    payload={
+                        "reason": reason_text,
+                        "attempt_count": int(row["attempt_count"]),
+                        "interrupted_generation": int(row["lease_generation"]),
+                        "interrupted_worker": str(row["leased_by"]),
+                        "source_pause_event_id": source_pause_event_id,
+                        "recovery_authority_sha256": authority_sha256,
+                        "attempt_evidence_preserved": True,
+                        "stale_worker_fenced": True,
+                    },
+                )
+
+            job_ids_sha256 = digest.hexdigest()
+            self._event_locked(
+                "batch.successor-cutover-interrupted-requeued",
+                now=timestamp,
+                actor=actor,
+                batch_id=selected_batch,
+                plan_digest=plan_digest,
+                payload={
+                    "requeued": len(live_rows),
+                    "job_ids_sha256": job_ids_sha256,
+                    "reason": reason_text,
+                    "source_pause_event_id": source_pause_event_id,
+                    "recovery_authority_sha256": authority_sha256,
+                    "attempt_evidence_preserved": True,
+                    "stale_workers_fenced": True,
+                },
+            )
+            after_counts = dict(counts)
+            after_counts["queued"] += counts["leased"] + counts["running"]
+            after_counts["leased"] = 0
+            after_counts["running"] = 0
+            self._event_locked(
+                "queue.paused",
+                now=timestamp,
+                actor=actor,
+                batch_id=selected_batch,
+                plan_digest=plan_digest,
+                payload={
+                    "reason": reason_text,
+                    "successor_cutover": True,
+                    "successor_campaign": successor,
+                    "source_pause_event_id": source_pause_event_id,
+                    "interrupted_workers_at_cutover": len(live_rows),
+                    "completed_at_cutover": counts["complete"],
+                    "job_ids_sha256": job_ids_sha256,
+                    "recovery_authority_sha256": authority_sha256,
+                },
+            )
+
+        return {
+            "batch_id": selected_batch,
+            "successor_campaign": successor,
+            "paused": True,
+            "armed": True,
+            "source_pause_event_id": source_pause_event_id,
+            "interrupted_workers_at_cutover": len(selected),
+            "completed_at_cutover": counts["complete"],
+            "counts_before": counts,
+            "counts_after": after_counts,
+            "job_ids_sha256": job_ids_sha256,
+            "reason": reason_text,
+            "attempt_evidence_preserved": True,
+            "stale_workers_fenced": True,
+            "recovery_authority_sha256": authority_sha256,
+        }
+
     def release_pathological_quarantine(
         self,
         batch_id: str,
@@ -5747,6 +6109,24 @@ class Coordinator:
             "pathological_quarantines": int(active_pathologies["count"]),
             "last_event_id": int(last_event["event_id"] or 0),
         }
+
+    @_workload_read_snapshot
+    def active_pathological_quarantine_count(self, batch_id: str) -> int:
+        """Return the active quarantine count for one exact active batch."""
+
+        selected_batch = _identifier(batch_id, "quarantine count batch id")
+        row = self._connection.execute(
+            """
+            SELECT COUNT(*) AS count
+            FROM pathological_cell_quarantines AS quarantine
+            JOIN jobs ON jobs.job_id = quarantine.job_id
+            JOIN batches ON batches.batch_id = jobs.batch_id
+            WHERE quarantine.state = 'active'
+              AND jobs.batch_id = ? AND jobs.active = 1 AND batches.active = 1
+            """,
+            (selected_batch,),
+        ).fetchone()
+        return int(row["count"])
 
     @_workload_read_snapshot
     def events(self, *, after_event_id: int = 0) -> list[dict[str, object]]:

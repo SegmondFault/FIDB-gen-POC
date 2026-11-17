@@ -74,6 +74,7 @@ def build_successor_population(
     snapshot: dict[str, object],
     batch: str,
     expected_jobs: int,
+    batch_pathological_quarantines: int,
     implementation_commit: str,
 ) -> dict[str, object]:
     """Build the exact successor population from one read-only snapshot."""
@@ -121,7 +122,7 @@ def build_successor_population(
                 "failure_class": row.get("failure_class"),
             }
         )
-    if counts["quarantined"] != snapshot.get("pathological_quarantines"):
+    if counts["quarantined"] != batch_pathological_quarantines:
         raise ValueError("predecessor has a failed cell outside its quarantine set")
     if counts["unfinished"] < 1:
         raise ValueError("successor population is empty")
@@ -170,6 +171,7 @@ def build_terminal_recovery_population(
     snapshot: dict[str, object],
     batch: str,
     expected_jobs: int,
+    batch_pathological_quarantines: int,
     implementation_commit: str,
 ) -> dict[str, object]:
     """Seal failed cells from a completely drained predecessor batch."""
@@ -231,7 +233,7 @@ def build_terminal_recovery_population(
         )
     if counts["quarantined"] < 1:
         raise ValueError("terminal predecessor has no recovery population")
-    if counts["quarantined"] != snapshot.get("pathological_quarantines"):
+    if counts["quarantined"] != batch_pathological_quarantines:
         raise ValueError("predecessor has a failed cell outside its quarantine set")
 
     drain_events = [
@@ -328,6 +330,9 @@ def main() -> int:
         require_durable_workload_identity=True,
     ) as coordinator:
         snapshot = coordinator.snapshot()
+        batch_pathological_quarantines = (
+            coordinator.active_pathological_quarantine_count(args.batch)
+        )
 
     try:
         if args.terminal_recovery:
@@ -337,6 +342,7 @@ def main() -> int:
                 snapshot=snapshot,
                 batch=args.batch,
                 expected_jobs=args.expected_jobs,
+                batch_pathological_quarantines=batch_pathological_quarantines,
                 implementation_commit=implementation_commit,
             )
         else:
@@ -349,6 +355,7 @@ def main() -> int:
                 snapshot=snapshot,
                 batch=args.batch,
                 expected_jobs=args.expected_jobs,
+                batch_pathological_quarantines=batch_pathological_quarantines,
                 implementation_commit=implementation_commit,
             )
     except ValueError as error:

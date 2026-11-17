@@ -21,6 +21,7 @@ class SuccessorPopulationTests(unittest.TestCase):
         self.cutover_path = self.root / "var/predecessor/cutover.receipt.json"
         self.cutover_path.parent.mkdir(parents=True)
         self.cutover = {"authority_sha256": "a" * 64}
+        self.batch_pathological_quarantines = 1
         self.cutover_path.write_text(
             json.dumps(self.cutover, sort_keys=True) + "\n", encoding="utf-8"
         )
@@ -76,6 +77,9 @@ class SuccessorPopulationTests(unittest.TestCase):
             snapshot=self.snapshot,
             batch="c10-openssl",
             expected_jobs=3,
+            batch_pathological_quarantines=(
+                self.batch_pathological_quarantines
+            ),
             implementation_commit="f" * 40,
         )
 
@@ -92,7 +96,7 @@ class SuccessorPopulationTests(unittest.TestCase):
         self.assertEqual(_canonical_sha256(core), population_sha256)
 
     def test_rejects_failed_cell_outside_quarantine_set(self) -> None:
-        self.snapshot["pathological_quarantines"] = 0
+        self.batch_pathological_quarantines = 0
 
         with self.assertRaisesRegex(ValueError, "outside its quarantine set"):
             self._build()
@@ -141,6 +145,7 @@ class SuccessorPopulationTests(unittest.TestCase):
             snapshot=self.snapshot,
             batch="c10-openssl",
             expected_jobs=3,
+            batch_pathological_quarantines=1,
             implementation_commit="f" * 40,
         )
 
@@ -194,6 +199,7 @@ class SuccessorPopulationTests(unittest.TestCase):
                 snapshot=self.snapshot,
                 batch="c10-openssl",
                 expected_jobs=3,
+                batch_pathological_quarantines=1,
                 implementation_commit="f" * 40,
             )
 
