@@ -18,6 +18,10 @@ from fidb_poc.coordinator import Coordinator  # noqa: E402
 
 SCHEMA = "fidb-bsim-successor-population/v1"
 DOMAIN = b"fidb-bsim-successor-population\x00v1\x00"
+CUTOVER_RECEIPT_SCHEMAS = {
+    "fidb-bsim-successor-cutover-receipt/v1",
+    "fidb-bsim-paused-successor-cutover-receipt/v1",
+}
 
 
 def _sha256_file(path: Path) -> str:
@@ -305,7 +309,7 @@ def main() -> int:
         cutover_path = _inside(project_root, args.cutover_receipt, "cutover receipt")
         cutover = _load_json(cutover_path, "cutover receipt")
         if (
-            cutover.get("schema_version") != "fidb-bsim-successor-cutover-receipt/v1"
+            cutover.get("schema_version") not in CUTOVER_RECEIPT_SCHEMAS
             or cutover.get("status") != "pass"
             or cutover.get("state") != state.relative_to(project_root).as_posix()
         ):
