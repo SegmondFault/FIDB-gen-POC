@@ -72,6 +72,12 @@ DEFAULT_TERMINATION_GRACE_SECONDS = 30.0
 DEFAULT_KILL_REAP_SECONDS = 5.0
 EXTERNAL_TERMINATION_GRACE_SECONDS = 1.0
 EXTERNAL_KILL_REAP_SECONDS = 1.0
+DEFAULT_TERMINAL_RECEIPT_POLL_SECONDS = 1.0
+DEFAULT_TERMINAL_RECEIPT_EXIT_GRACE_SECONDS = 2.0
+DEFAULT_TERMINAL_RECEIPT_TERMINATION_GRACE_SECONDS = 1.0
+DEFAULT_TERMINAL_RECEIPT_KILL_REAP_SECONDS = 1.0
+TERMINAL_RECEIPT_FAILURE_RETURN_CODE = 2
+TERMINAL_RECEIPT_INVALID_RETURN_CODE = 125
 
 
 class _CaptureTerminationRequested(Exception):
@@ -421,8 +427,26 @@ def _run_logged(
     kill_reap_seconds: float = DEFAULT_KILL_REAP_SECONDS,
     external_termination_grace_seconds: float = EXTERNAL_TERMINATION_GRACE_SECONDS,
     external_kill_reap_seconds: float = EXTERNAL_KILL_REAP_SECONDS,
+    terminal_receipt_path: Path | None = None,
+    terminal_receipt_schema: str | None = None,
+    terminal_receipt_poll_seconds: float = DEFAULT_TERMINAL_RECEIPT_POLL_SECONDS,
+    terminal_receipt_exit_grace_seconds: float = (
+        DEFAULT_TERMINAL_RECEIPT_EXIT_GRACE_SECONDS
+    ),
+    terminal_receipt_termination_grace_seconds: float = (
+        DEFAULT_TERMINAL_RECEIPT_TERMINATION_GRACE_SECONDS
+    ),
+    terminal_receipt_kill_reap_seconds: float = (
+        DEFAULT_TERMINAL_RECEIPT_KILL_REAP_SECONDS
+    ),
 ) -> dict[str, object]:
-    """Run a stage and clean up its process group on timeout or interruption."""
+    """Run a stage and clean its process group at any terminal boundary.
+
+    When a create-only terminal receipt is configured, its validated ``pass``
+    or ``failed`` state ends useful waiting even if embedded JVM shutdown is
+    stuck.  The receipt determines the logical result while the observed
+    process return code and any forced cleanup remain separately recorded.
+    """
 
     if timeout_seconds <= 0:
         raise ValueError("timeout_seconds must be positive")
@@ -434,6 +458,26 @@ def _run_logged(
         raise ValueError("external_termination_grace_seconds must be positive")
     if external_kill_reap_seconds <= 0:
         raise ValueError("external_kill_reap_seconds must be positive")
+    if (terminal_receipt_path is None) != (terminal_receipt_schema is None):
+        raise ValueError(
+            "terminal receipt path and schema must be configured together"
+        )
+    if terminal_receipt_path is not None and (
+        terminal_receipt_path.exists() or terminal_receipt_path.is_symlink()
+    ):
+        raise ValueError("terminal receipt path must be previously absent")
+    if terminal_receipt_schema is not None and not terminal_receipt_schema:
+        raise ValueError("terminal receipt schema must be non-empty")
+    if terminal_receipt_poll_seconds <= 0:
+        raise ValueError("terminal_receipt_poll_seconds must be positive")
+    if terminal_receipt_exit_grace_seconds <= 0:
+        raise ValueError("terminal_receipt_exit_grace_seconds must be positive")
+    if terminal_receipt_termination_grace_seconds <= 0:
+        raise ValueError(
+            "terminal_receipt_termination_grace_seconds must be positive"
+        )
+    if terminal_receipt_kill_reap_seconds <= 0:
+        raise ValueError("terminal_receipt_kill_reap_seconds must be positive")
     log_path.parent.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     timed_out = False
@@ -444,6 +488,13 @@ def _run_logged(
     external_signal: int | None = None
     used_termination_grace_seconds = termination_grace_seconds
     used_kill_reap_seconds = kill_reap_seconds
+    receipt_path = (
+        terminal_receipt_path.absolute()
+        if terminal_receipt_path is not None
+        else None
+    )
+    terminal_receipt: dict[str, object] | None = None
+    terminal_receipt_triggered_cleanup = False
     process = subprocess.Popen(
         command,
         env=environment,
@@ -481,6 +532,52 @@ def _run_logged(
         while group_exists() and time.monotonic() < deadline:
             time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
         return not group_exists()
+
+    def read_terminal_receipt() -> dict[str, object] | None:
+        if receipt_path is None:
+            return None
+        if not receipt_path.exists() and not receipt_path.is_symlink():
+            return None
+        observed: dict[str, object] = {
+            "path": str(receipt_path),
+            "expected_schema_version": terminal_receipt_schema,
+            "valid": False,
+            "schema_version": None,
+            "status": None,
+            "error": None,
+            "validation_error": None,
+        }
+        try:
+            if receipt_path.is_symlink() or not receipt_path.is_file():
+                raise ValueError("terminal receipt is not one regular file")
+            raw = receipt_path.read_bytes()
+            document = json.loads(raw)
+            if not isinstance(document, dict):
+                raise ValueError("terminal receipt must be a JSON object")
+            observed["identity"] = file_identity(receipt_path)
+            observed["schema_version"] = document.get("schema_version")
+            observed["status"] = document.get("status")
+            if document.get("schema_version") != terminal_receipt_schema:
+                raise ValueError("terminal receipt schema differs")
+            if document.get("status") not in {"pass", "failed"}:
+                raise ValueError("terminal receipt status is not terminal")
+            if document["status"] == "failed":
+                error = document.get("error")
+                if (
+                    not isinstance(error, dict)
+                    or not isinstance(error.get("type"), str)
+                    or not error["type"]
+                    or not isinstance(error.get("message"), str)
+                ):
+                    raise ValueError("failed terminal receipt lacks structured error")
+                observed["error"] = {
+                    "type": error["type"],
+                    "message": error["message"],
+                }
+            observed["valid"] = True
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+            observed["validation_error"] = str(error)
+        return observed
 
     def terminate_process_group(
         initial_output: str, term_grace: float, kill_reap: float
@@ -538,23 +635,110 @@ def _run_logged(
     signal.signal(signal.SIGTERM, request_termination)
     try:
         try:
-            output, _ = process.communicate(timeout=timeout_seconds)
-            returncode = int(process.returncode)
-        except subprocess.TimeoutExpired as error:
-            timed_out = True
-            termination_requested = True
-            returncode = 124
-            (
-                output,
-                term_sent,
-                kill_sent,
-                cleanup_confirmed,
-                cleanup_note,
-            ) = terminate_process_group(
-                text_output(error.stdout),
-                termination_grace_seconds,
-                kill_reap_seconds,
-            )
+            output = ""
+            deadline = started + timeout_seconds
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    termination_requested = True
+                    returncode = 124
+                    (
+                        output,
+                        term_sent,
+                        kill_sent,
+                        cleanup_confirmed,
+                        cleanup_note,
+                    ) = terminate_process_group(
+                        output,
+                        termination_grace_seconds,
+                        kill_reap_seconds,
+                    )
+                    break
+                wait_seconds = remaining
+                if receipt_path is not None:
+                    wait_seconds = min(wait_seconds, terminal_receipt_poll_seconds)
+                try:
+                    completed_output, _ = process.communicate(timeout=wait_seconds)
+                except subprocess.TimeoutExpired as wait_error:
+                    output = text_output(wait_error.stdout) or output
+                    observed_receipt = read_terminal_receipt()
+                    if observed_receipt is None:
+                        continue
+                    terminal_receipt = observed_receipt
+                    terminal_receipt["detected_after_seconds"] = (
+                        time.monotonic() - started
+                    )
+                    terminal_receipt["exit_grace_seconds"] = (
+                        terminal_receipt_exit_grace_seconds
+                    )
+                    termination_requested = True
+                    if terminal_receipt["valid"] is not True:
+                        returncode = TERMINAL_RECEIPT_INVALID_RETURN_CODE
+                    elif terminal_receipt["status"] == "failed":
+                        returncode = TERMINAL_RECEIPT_FAILURE_RETURN_CODE
+                    else:
+                        returncode = 0
+                    try:
+                        completed_output, _ = process.communicate(
+                            timeout=terminal_receipt_exit_grace_seconds
+                        )
+                        output = text_output(completed_output) or output
+                        cleanup_confirmed = not group_exists()
+                        cleanup_note = "terminal-receipt-process-exited"
+                    except subprocess.TimeoutExpired as receipt_wait_error:
+                        output = text_output(receipt_wait_error.stdout) or output
+                        cleanup_confirmed = False
+                    if not cleanup_confirmed:
+                        terminal_receipt_triggered_cleanup = True
+                        used_termination_grace_seconds = (
+                            terminal_receipt_termination_grace_seconds
+                        )
+                        used_kill_reap_seconds = terminal_receipt_kill_reap_seconds
+                        (
+                            output,
+                            term_sent,
+                            kill_sent,
+                            cleanup_confirmed,
+                            cleanup_note,
+                        ) = terminate_process_group(
+                            output,
+                            terminal_receipt_termination_grace_seconds,
+                            terminal_receipt_kill_reap_seconds,
+                        )
+                    if (
+                        terminal_receipt["valid"] is True
+                        and terminal_receipt["status"] == "pass"
+                        and not terminal_receipt_triggered_cleanup
+                        and process.returncode != 0
+                    ):
+                        terminal_receipt["validation_error"] = (
+                            "pass receipt disagrees with process return code"
+                        )
+                        terminal_receipt["valid"] = False
+                        returncode = TERMINAL_RECEIPT_INVALID_RETURN_CODE
+                    break
+                else:
+                    output = text_output(completed_output)
+                    returncode = int(process.returncode)
+                    observed_receipt = read_terminal_receipt()
+                    if observed_receipt is not None:
+                        terminal_receipt = observed_receipt
+                        terminal_receipt["detected_after_seconds"] = (
+                            time.monotonic() - started
+                        )
+                        terminal_receipt["exit_grace_seconds"] = 0.0
+                        if terminal_receipt["valid"] is not True:
+                            returncode = TERMINAL_RECEIPT_INVALID_RETURN_CODE
+                        elif terminal_receipt["status"] == "failed":
+                            returncode = TERMINAL_RECEIPT_FAILURE_RETURN_CODE
+                        elif returncode != 0:
+                            terminal_receipt["validation_error"] = (
+                                "pass receipt disagrees with process return code"
+                            )
+                            terminal_receipt["valid"] = False
+                            returncode = TERMINAL_RECEIPT_INVALID_RETURN_CODE
+                    break
         except _CaptureTerminationRequested as error:
             external_signal = error.signum
             returncode = 128 + error.signum
@@ -604,14 +788,33 @@ def _run_logged(
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
 
-    if timed_out or external_signal is not None:
+    if terminal_receipt is not None:
+        if output and not output.endswith("\n"):
+            output += "\n"
+        if terminal_receipt["valid"] is True:
+            output += (
+                "[capture] terminal receipt detected: "
+                f"status={terminal_receipt['status']} "
+                f"after={terminal_receipt['detected_after_seconds']:.3f}s\n"
+            )
+        else:
+            output += (
+                "[capture] invalid terminal receipt detected: "
+                f"{terminal_receipt['validation_error']}\n"
+            )
+    if timed_out or external_signal is not None or terminal_receipt_triggered_cleanup:
         if output and not output.endswith("\n"):
             output += "\n"
         if timed_out:
             output += f"[capture] timed out after {timeout_seconds} seconds\n"
-        else:
+        elif external_signal is not None:
             output += (
                 f"[capture] received {signal.Signals(external_signal).name}; "
+                "cleaning active process group\n"
+            )
+        else:
+            output += (
+                "[capture] terminal receipt ended useful waiting; "
                 "cleaning active process group\n"
             )
         if term_sent:
@@ -643,6 +846,8 @@ def _run_logged(
             else None
         ),
         "timeout_seconds": timeout_seconds,
+        "terminal_receipt": terminal_receipt,
+        "terminal_receipt_triggered_cleanup": terminal_receipt_triggered_cleanup,
         "process_group": {
             "id": process_group_id,
             "term_sent": term_sent,

@@ -112,6 +112,95 @@ class LoggedSubprocessTests(unittest.TestCase):
             self.assertTrue(result["process_group"]["cleanup_confirmed"])
             self.assertEqual(log_path.read_text(encoding="utf-8"), "stdout\nstderr\n")
 
+    def _run_terminal_receipt_hang(
+        self, root: Path, payload: dict[str, object]
+    ) -> tuple[dict[str, object], Path]:
+        receipt_path = root / "terminal-receipt.json"
+        log_path = root / "terminal-receipt.log"
+        script = "\n".join(
+            (
+                "import json, os, signal, sys, time",
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)",
+                "receipt, payload = sys.argv[1], json.loads(sys.argv[2])",
+                "temporary = receipt + '.tmp'",
+                "with open(temporary, 'x', encoding='utf-8') as stream:",
+                "    json.dump(payload, stream, sort_keys=True)",
+                "    stream.flush()",
+                "    os.fsync(stream.fileno())",
+                "os.link(temporary, receipt)",
+                "os.unlink(temporary)",
+                "print('receipt-published-before-jvm-hang', flush=True)",
+                "time.sleep(60)",
+            )
+        )
+        result = _run_logged(
+            [sys.executable, "-c", script, str(receipt_path), json.dumps(payload)],
+            environment=dict(os.environ),
+            log_path=log_path,
+            timeout_seconds=5,
+            terminal_receipt_path=receipt_path,
+            terminal_receipt_schema="fidb-test-terminal/v1",
+            terminal_receipt_poll_seconds=0.02,
+            terminal_receipt_exit_grace_seconds=0.05,
+            terminal_receipt_termination_grace_seconds=0.05,
+            terminal_receipt_kill_reap_seconds=1,
+        )
+        return result, log_path
+
+    def test_failed_terminal_receipt_ends_useful_waiting_and_kills_hang(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            result, log_path = self._run_terminal_receipt_hang(
+                Path(temporary),
+                {
+                    "schema_version": "fidb-test-terminal/v1",
+                    "status": "failed",
+                    "error": {"type": "NativeThreadError", "message": "exhausted"},
+                },
+            )
+
+            self.assertEqual(result["returncode"], 2)
+            self.assertFalse(result["timed_out"])
+            self.assertLess(result["wall_seconds"], 3)
+            self.assertTrue(result["terminal_receipt"]["valid"])
+            self.assertEqual(result["terminal_receipt"]["status"], "failed")
+            self.assertTrue(result["terminal_receipt_triggered_cleanup"])
+            self.assertTrue(result["process_group"]["term_sent"])
+            self.assertTrue(result["process_group"]["kill_sent"])
+            self.assertTrue(result["process_group"]["cleanup_confirmed"])
+            log = log_path.read_text(encoding="utf-8")
+            self.assertIn("terminal receipt detected: status=failed", log)
+            self.assertIn("terminal receipt ended useful waiting", log)
+
+    def test_pass_terminal_receipt_can_finish_despite_jvm_shutdown_hang(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            result, _ = self._run_terminal_receipt_hang(
+                Path(temporary),
+                {
+                    "schema_version": "fidb-test-terminal/v1",
+                    "status": "pass",
+                },
+            )
+
+            self.assertEqual(result["returncode"], 0)
+            self.assertFalse(result["timed_out"])
+            self.assertTrue(result["terminal_receipt"]["valid"])
+            self.assertEqual(result["terminal_receipt"]["status"], "pass")
+            self.assertTrue(result["terminal_receipt_triggered_cleanup"])
+            self.assertTrue(result["process_group"]["cleanup_confirmed"])
+
+    def test_invalid_terminal_receipt_fails_closed_and_cleans_process(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            result, _ = self._run_terminal_receipt_hang(
+                Path(temporary),
+                {"schema_version": "wrong/v1", "status": "failed"},
+            )
+
+            self.assertEqual(result["returncode"], 125)
+            self.assertFalse(result["terminal_receipt"]["valid"])
+            self.assertIn("schema differs", result["terminal_receipt"]["validation_error"])
+            self.assertTrue(result["terminal_receipt_triggered_cleanup"])
+            self.assertTrue(result["process_group"]["cleanup_confirmed"])
+
     def test_timeout_terminates_cooperative_process_group(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             log_path = Path(temporary) / "cooperative.log"

@@ -94,6 +94,7 @@ _validate_profile = _capture_support._validate_profile
 
 RESULT_SCHEMA = "fidb-bsim-project-capture-result/v1"
 CAPTURE_METHOD = "fresh-sealed-object-import/v1"
+FRESH_IMPORT_RECEIPT_SCHEMA = "fidb-bsim-fresh-project-import/v1"
 _LOWER_HEX = frozenset("0123456789abcdef")
 _REQUIRED_CODE_IDENTITY = {
     "capture_driver": "scripts/capture_bsim_objects.py",
@@ -800,6 +801,8 @@ def main(argv: list[str] | None = None) -> int:
             environment=environment,
             log_path=output / "logs/fresh-import.log",
             timeout_seconds=arguments.timeout_seconds,
+            terminal_receipt_path=import_receipt_path,
+            terminal_receipt_schema=FRESH_IMPORT_RECEIPT_SCHEMA,
         )
         result["fresh_import_run"] = import_run
         if import_run["returncode"] != 0:
