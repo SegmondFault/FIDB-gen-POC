@@ -1,7 +1,9 @@
 # RELIC migration bridge
 
-`fidb-relic-manifest` translates one sealed FIDB-POC binary into the unsigned
-JSON accepted by RELIC's client-side signer. This bridge belongs to
+`fidb-relic-manifest` translates sealed FIDB-POC evidence into the unsigned
+JSON accepted by RELIC's client-side signer. It supports both the original
+one-binary manifest and the aggregate manifest used by current FIDBF files.
+This bridge belongs to
 FIDB-POC-unified; it is intentionally not part of the RELIC repository or its
 public ingestion API.
 
@@ -15,6 +17,14 @@ The bridge accepts both the one-program diagnostic export and the retained
 `fid-signatures` ledger. For a ledger it selects the program by exact Ghidra
 `domain_path`; if the binary basename is not unique, pass `--domain-path`
 explicitly. It refuses to guess.
+
+For an aggregate manifest, `--aggregate` reads the ordered binary object paths
+and SHA-256 values sealed into `cell-seal.json`, then binds every retained
+function row to its exact Ghidra `domain_path`. It emits `binaries[]`, a
+contiguous `memberships[]` list and functions with explicit `binary_id` values.
+No binary bytes are required for historical sealed cells: absent MD5 and size
+remain null instead of being fabricated. The FIDBF object hash is still checked
+against the seal before output.
 
 It does not connect to PostgreSQL, upload an object, or read a private key.
 Signing is a separate action on the analyst's machine. Only the signed manifest,
@@ -34,6 +44,24 @@ uv run fidb-relic-manifest \
   --storage-path objects/program.fidbf \
   --output program.relic-unsigned.json
 ```
+
+Current aggregate FIDBF:
+
+```sh
+uv run fidb-relic-manifest \
+  --aggregate \
+  --cell-seal path/to/cell-seal.json \
+  --functions path/to/fid-signatures.jsonl \
+  --fidbf path/to/aggregate.fidbf \
+  --analyst-user-id "$ANALYST_USER_ID" \
+  --storage-path objects/aggregate.fidbf \
+  --output aggregate.relic-unsigned.json
+```
+
+One aggregate FIDBF remains one atomic RELIC admission. Its source, batch,
+ordered binaries, membership, FIDBF row, functions and integrity row either
+commit together or not at all. Sealed-unvalidated corpus labels remain part of
+the evidence boundary; translation does not promote them to validated data.
 
 The migration output contains no credential, password, passphrase or private
 key. Review it before signing.

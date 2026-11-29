@@ -7,7 +7,11 @@ import tempfile
 import unittest
 import uuid
 
-from fidb_poc.relic_migration import RelicMigrationError, build_relic_manifest
+from fidb_poc.relic_migration import (
+    RelicMigrationError,
+    build_aggregate_relic_manifest,
+    build_relic_manifest,
+)
 
 
 class RelicMigrationTests(unittest.TestCase):
@@ -143,3 +147,80 @@ class RelicMigrationTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--cell-seal", result.stdout)
+
+    def test_aggregate_translation_binds_ordered_members_and_functions(self):
+        second = self.root / "other.o"
+        member_paths = ["build/sample.o", "build/other.o"]
+        member_hashes = [self.binary_sha, hashlib.sha256(b"other").hexdigest()]
+        seal = json.loads(self.seal.read_text(encoding="utf-8"))
+        seal["evidence"] = {
+            "analysis_artifact_path": ";".join(member_paths),
+            "analysis_artifact_sha256": ";".join(member_hashes),
+            "object_count": 2,
+        }
+        seal["artifacts"] = {
+            "fidbf": {
+                "path": "artifacts/libs/fidb/sample.fidbf",
+                "sha256": hashlib.sha256(self.fidbf.read_bytes()).hexdigest(),
+                "bytes": self.fidbf.stat().st_size,
+            }
+        }
+        self.seal.write_text(json.dumps(seal), encoding="utf-8")
+        rows = [
+            {
+                "language": "x86:LE:64:default",
+                "domain_path": domain,
+                "name": name,
+                "code_unit_size": 7,
+                "full_hash": "aaaaaaaaaaaaaaaa",
+                "specific_hash": "bbbbbbbbbbbbbbbb",
+            }
+            for domain, name in (("/0001-sample.o", "first"), ("/0002-other.o", "second"))
+        ]
+        self.functions.write_text(
+            "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8"
+        )
+
+        manifest = build_aggregate_relic_manifest(
+            cell_seal=self.seal,
+            function_jsonl=self.functions,
+            fidbf_path=self.fidbf,
+            analyst_user_id=self.analyst,
+            storage_path="objects/sample.fidbf",
+        )
+
+        self.assertNotIn("binary", manifest)
+        self.assertEqual(len(manifest["binaries"]), 2)
+        self.assertEqual(
+            [member["domain_path"] for member in manifest["memberships"]],
+            ["/0001-sample.o", "/0002-other.o"],
+        )
+        self.assertEqual(
+            {function["binary_id"] for function in manifest["functions"]},
+            {binary["binary_id"] for binary in manifest["binaries"]},
+        )
+        self.assertTrue(all(binary["content_md5"] is None for binary in manifest["binaries"]))
+        self.assertTrue(all(binary["size_bytes"] is None for binary in manifest["binaries"]))
+
+    def test_aggregate_translation_rejects_unsealed_function_domain(self):
+        seal = json.loads(self.seal.read_text(encoding="utf-8"))
+        seal["evidence"] = {
+            "analysis_artifact_path": "build/sample.o",
+            "analysis_artifact_sha256": self.binary_sha,
+            "object_count": 1,
+        }
+        seal["artifacts"] = {
+            "fidbf": {
+                "path": "sample.fidbf",
+                "sha256": hashlib.sha256(self.fidbf.read_bytes()).hexdigest(),
+            }
+        }
+        self.seal.write_text(json.dumps(seal), encoding="utf-8")
+        with self.assertRaisesRegex(RelicMigrationError, "unsealed domain_path"):
+            build_aggregate_relic_manifest(
+                cell_seal=self.seal,
+                function_jsonl=self.functions,
+                fidbf_path=self.fidbf,
+                analyst_user_id=self.analyst,
+                storage_path="objects/sample.fidbf",
+            )
