@@ -1429,6 +1429,10 @@ def main(argv: list[str] | None = None) -> int:
         from .external_workers import main as external_worker_main
 
         return external_worker_main(tokens[1:])
+    if tokens and tokens[0] == "relic":
+        from .relic_client_cli import main as relic_client_main
+
+        return relic_client_main(tokens[1:])
     if tokens and tokens[0] in _HUNT_SUBCOMMANDS:
         from .hunt_cli import main as hunt_main
 

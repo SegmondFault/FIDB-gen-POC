@@ -14,7 +14,6 @@ from fidb_poc.relic_publications import (
     record_publication,
 )
 
-
 SHA256 = "ab" * 32
 
 
@@ -160,3 +159,74 @@ class RelicPublicationTests(unittest.TestCase):
         self.assertEqual(json.loads(status.stdout), [])
         with sqlite3.connect(self.database) as connection:
             self.assertEqual(connection.execute("PRAGMA user_version").fetchone()[0], 1)
+
+    def test_command_provider_records_and_queries_receipts(self):
+        request_id = "6bb137df-3a03-4552-adf0-0cf512c6103b"
+        local_id = "f31d8ddd-917a-4495-b097-28bcc41adeb0"
+        record = {
+            "protocol": "relic-publication-store-v1",
+            "request_id": request_id,
+            "operation": "record",
+            "payload": {
+                "local_publication_id": local_id,
+                "object_type": "bsim",
+                "object_sha256": SHA256,
+                "server_url": "https://relic.example",
+                "submission_id": "submission-1",
+                "remote_object_id": None,
+                "state": "staged",
+                "posted_at": "2026-11-26T12:00:00Z",
+                "confirmed_at": None,
+                "last_checked_at": "2026-11-26T12:00:00Z",
+                "integrity_id": None,
+                "error": None,
+            },
+        }
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "fidb_poc.relic_publications",
+                "--database",
+                str(self.database),
+                "provider",
+            ],
+            input=json.dumps(record) + "\n",
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response = json.loads(result.stdout)
+        self.assertTrue(response["ok"])
+        self.assertEqual(response["request_id"], request_id)
+        self.assertEqual(response["records"][0]["local_publication_id"], local_id)
+
+        lookup = {
+            "protocol": "relic-publication-store-v1",
+            "request_id": request_id,
+            "operation": "lookup",
+            "payload": {
+                "object_type": "bsim",
+                "object_sha256": SHA256,
+                "server_url": "https://relic.example",
+            },
+        }
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "fidb_poc.relic_publications",
+                "--database",
+                str(self.database),
+                "provider",
+            ],
+            input=json.dumps(lookup) + "\n",
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response = json.loads(result.stdout)
+        self.assertTrue(response["ok"])
+        self.assertEqual(len(response["records"]), 1)

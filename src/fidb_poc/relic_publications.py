@@ -19,8 +19,8 @@ import sys
 from typing import Iterable, Mapping
 import uuid
 
-
 SCHEMA_VERSION = 1
+STORE_PROTOCOL = "relic-publication-store-v1"
 STATES = ("staged", "admitted", "rejected", "revoked")
 DEFAULT_DATABASE = Path("var/relic-publications.sqlite3")
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
@@ -65,8 +65,7 @@ def initialise_database(path: Path = DEFAULT_DATABASE) -> Path:
             raise RelicPublicationError(
                 f"unsupported publication database schema version {version}"
             )
-        connection.executescript(
-            """
+        connection.executescript("""
             CREATE TABLE IF NOT EXISTS relic_publication (
                 local_publication_id TEXT PRIMARY KEY,
                 object_type TEXT NOT NULL,
@@ -112,8 +111,7 @@ def initialise_database(path: Path = DEFAULT_DATABASE) -> Path:
                     integrity_id,
                     error
                 FROM relic_publication;
-            """
-        )
+            """)
         connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     os.chmod(database, 0o600)
     return database
@@ -265,15 +263,25 @@ def record_publication(
 def list_publications(
     path: Path,
     *,
+    local_publication_id: str | None = None,
     object_type: str | None = None,
     object_sha256: str | None = None,
     server_url: str | None = None,
+    submission_id: str | None = None,
+    state: str | None = None,
 ) -> list[dict[str, object]]:
     """Return local posting attempts, newest check first."""
 
     database = initialise_database(path)
     clauses: list[str] = []
     values: list[str] = []
+    if local_publication_id is not None:
+        try:
+            local_publication_id = str(uuid.UUID(local_publication_id))
+        except ValueError as exc:
+            raise RelicPublicationError("local publication ID must be a UUID") from exc
+        clauses.append("local_publication_id = ?")
+        values.append(local_publication_id)
     if object_type is not None:
         clauses.append("object_type = ?")
         values.append(object_type.strip().lower())
@@ -288,6 +296,15 @@ def list_publications(
     if server_url is not None:
         clauses.append("server_url = ?")
         values.append(server_url.strip().rstrip("/"))
+    if submission_id is not None:
+        clauses.append("submission_id = ?")
+        values.append(submission_id)
+    if state is not None:
+        normalized_state = state.strip().lower()
+        if normalized_state not in STATES:
+            raise RelicPublicationError(f"state must be one of: {', '.join(STATES)}")
+        clauses.append("state = ?")
+        values.append(normalized_state)
     query = "SELECT * FROM relic_posting_status"
     if clauses:
         query += " WHERE " + " AND ".join(clauses)
@@ -303,6 +320,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--database", type=Path, default=DEFAULT_DATABASE)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init", help="create or validate the local sidecar")
+    commands.add_parser(
+        "provider", help="serve the RELIClient JSON-lines backend protocol"
+    )
 
     record = commands.add_parser("record", help="record or update one posting attempt")
     record.add_argument("--local-publication-id")
@@ -322,10 +342,108 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _provider_response(
+    request_id: str,
+    *,
+    records: list[dict[str, object]] | None = None,
+    error: str | None = None,
+) -> dict[str, object]:
+    return {
+        "protocol": STORE_PROTOCOL,
+        "request_id": request_id,
+        "ok": error is None,
+        "records": records or [],
+        "error": error,
+    }
+
+
+def _optional_string(payload: Mapping[str, object], name: str) -> str | None:
+    value = payload.get(name)
+    if value is not None and not isinstance(value, str):
+        raise RelicPublicationError(f"{name} must be a string or null")
+    return value
+
+
+def _handle_provider_request(
+    path: Path, request: Mapping[str, object]
+) -> dict[str, object]:
+    request_id = str(request.get("request_id", ""))
+    if request.get("protocol") != STORE_PROTOCOL:
+        return _provider_response(request_id, error="unsupported store protocol")
+    try:
+        request_id = str(uuid.UUID(request_id))
+    except ValueError:
+        return _provider_response(request_id, error="request_id must be a UUID")
+    operation = request.get("operation")
+    payload = request.get("payload")
+    if not isinstance(payload, Mapping):
+        return _provider_response(request_id, error="payload must be an object")
+    try:
+        if operation == "initialise":
+            initialise_database(path)
+            return _provider_response(request_id)
+        if operation == "lookup":
+            rows = list_publications(
+                path,
+                local_publication_id=_optional_string(payload, "local_publication_id"),
+                object_type=_optional_string(payload, "object_type"),
+                object_sha256=_optional_string(payload, "object_sha256"),
+                server_url=_optional_string(payload, "server_url"),
+                submission_id=_optional_string(payload, "submission_id"),
+                state=_optional_string(payload, "state"),
+            )
+            return _provider_response(request_id, records=rows)
+        if operation == "record":
+            required = ("object_type", "object_sha256", "server_url", "state")
+            missing = [
+                name for name in required if not isinstance(payload.get(name), str)
+            ]
+            if missing:
+                raise RelicPublicationError(
+                    "record payload is missing: " + ", ".join(missing)
+                )
+            identifier = record_publication(
+                path,
+                local_publication_id=_optional_string(payload, "local_publication_id"),
+                object_type=payload["object_type"],
+                object_sha256=payload["object_sha256"],
+                server_url=payload["server_url"],
+                state=payload["state"],
+                submission_id=_optional_string(payload, "submission_id"),
+                remote_object_id=_optional_string(payload, "remote_object_id"),
+                integrity_id=payload.get("integrity_id"),
+                error=_optional_string(payload, "error"),
+                checked_at=_optional_string(payload, "last_checked_at"),
+            )
+            rows = list_publications(path, local_publication_id=identifier)
+            return _provider_response(request_id, records=rows)
+        return _provider_response(request_id, error=f"unknown operation: {operation}")
+    except (OSError, sqlite3.Error, RelicPublicationError, TypeError) as error:
+        return _provider_response(request_id, error=str(error))
+
+
+def run_provider(path: Path) -> int:
+    """Serve the versioned publication-store protocol on stdin/stdout."""
+
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            if not isinstance(request, Mapping):
+                raise ValueError("request must be an object")
+            response = _handle_provider_request(path, request)
+        except (json.JSONDecodeError, ValueError) as error:
+            print(f"error: invalid provider request: {error}", file=sys.stderr)
+            return 1
+        print(json.dumps(response, sort_keys=True), flush=True)
+    return 0
+
+
 def main(argv: Iterable[str] | None = None) -> int:
     parser = _parser()
     arguments = parser.parse_args(argv)
     try:
+        if arguments.command == "provider":
+            return run_provider(arguments.database)
         if arguments.command == "init":
             database = initialise_database(arguments.database)
             print(
@@ -347,9 +465,7 @@ def main(argv: Iterable[str] | None = None) -> int:
                 error=arguments.error,
             )
             rows = list_publications(arguments.database)
-            row = next(
-                row for row in rows if row["local_publication_id"] == identifier
-            )
+            row = next(row for row in rows if row["local_publication_id"] == identifier)
             print(json.dumps(row, sort_keys=True))
         else:
             rows = list_publications(
