@@ -1,0 +1,54 @@
+schema_version = "fidb-bsim-worker-scaling-policy/v1"
+id = "reference-host-bsim-large-openssl-scaling-v1"
+state = "diagnostic-qualified-production-disarmed"
+created_on = "2026-10-08"
+selection = "only fully passing measured large-cell cohort, capped by live hardware"
+
+[workload]
+id = "large-openssl-1100-plus-programs"
+minimum_programs_per_cell = 1100
+qualification = "diagnostic-only"
+
+[jvm]
+active_processor_count = 4
+expected_ghidra_shared_pool_threads = 5
+nested_parallelism = true
+outer_worker_unit = "one independent cell capture process"
+
+[benchmark]
+result = "bsim/concurrency-canary-openssl-large-2026-10-08.json"
+result_sha256 = "85a383dfc9fbb852f8dc9e305923c7ad5ed5fd36390d6968bd03c798b89e82e1"
+cells = 32
+workers_tested = [10, 32, 28]
+workers_completed = [10, 32]
+workers_censored = [28]
+winner_workers = 10
+winner_wall_seconds = 3860.0568071870075
+winner_cells_per_minute = 0.497402003484955
+workers_10_passed = 32
+workers_10_failed = 0
+workers_32_passed = 6
+workers_32_failed = 26
+workers_32_rejection = "Ghidra fixed 30-second per-function timeouts caused two missing AVX-512 signatures in every affected cell"
+
+[limits]
+hard_max_workers = 10
+reserve_logical_cpus = 4
+reserve_memory_gib = 12
+minimum_worker_rss_mib = 2048
+observed_rss_safety_factor = 2.0
+minimum_free_disk_gib = 200
+maximum_load_per_logical_cpu = 1.0
+maximum_start_temperature_c = 90.0
+throughput_floor_fraction = 1.0
+max_active_chunks = 1
+auto_advance = false
+
+[decision]
+current_reference_host_target = 10
+current_reference_host_ceiling = 10
+production_authorized = false
+reason = "Ten workers passed 32/32 OpenSSL cells. Thirty-two workers passed only 6/32 because contention crossed Ghidra's fixed per-function decompiler timeout and produced incomplete signature populations. Twenty-eight workers were censored before interpretation."
+
+[limits_of_inference]
+note = "This cap applies to the measured 1100-plus-Program OpenSSL class on the reference host. It does not override the separately qualified small- and medium-cell policies, and it does not qualify GMP or other large classes."

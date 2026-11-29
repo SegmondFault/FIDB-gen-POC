@@ -1,0 +1,972 @@
+schema_version = "fidb-fid-build-policy/v4"
+default_analysis_policy = "ghidra-fid-safe-analysis-v1"
+default_diagnostic_policy = "ghidra-default-diagnostics-v1"
+
+[[rule]]
+id = "protobuf-mips-lsda-diagnostic-bound-v1"
+enabled = true
+libraries = ["protobuf"]
+route_prefixes = ["linux-mips32-be-", "linux-mips32-le-"]
+artifact_shapes = ["static-archive-members"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[[rule]]
+id = "protobuf-mips-relocatable-exception-analysis-experiment-v1"
+enabled = false
+libraries = ["protobuf"]
+route_prefixes = ["linux-mips32-be-", "linux-mips32-le-"]
+artifact_shapes = ["static-archive-members"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[[rule]]
+id = "harfbuzz-mips-object-progress-v1"
+enabled = true
+libraries = ["harfbuzz"]
+route_prefixes = ["linux-mips32-be-", "linux-mips32-le-"]
+artifact_shapes = ["static-archive-members"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[[rule]]
+id = "poppler-superh-object-progress-v1"
+enabled = true
+libraries = ["poppler"]
+route_prefixes = ["linux-sh32-"]
+artifact_shapes = ["static-archive-members"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[[object_override]]
+id = "poppler-superh-frame-pointer-gfxfont-clear-flow-v1"
+enabled = true
+libraries = ["poppler"]
+routes = ["linux-sh32-gcc"]
+treatments = ["frame_pointer_omitted"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "8059eadb6805340768f138c465b57f8164c92b4a0773c37ef031ea6c0d987b2e"
+object_name = "GfxFont.cc.o"
+observed_object_sha256s = ["4b2b18b0d9b45f538f47d04dbcd7c4d8ed91bc63d4ef59476ac823ccdb05fa0e"]
+analysis_policy = "ghidra-fid-safe-superh-clear-flow-repair-analyzers-disabled-after-timeout-v1"
+progress_stall_seconds = 600
+reason = "canonical analysis exceeded both 9000- and 14400-second stage bounds; the retained object oracle did not converge, while the established SuperH clear-flow recovery completed in 71 seconds"
+
+[[object_override]]
+id = "harfbuzz-mips-be-gcc12-o0-aggregate-v1"
+enabled = true
+libraries = ["harfbuzz"]
+routes = ["linux-mips32-be-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+object_name = "harfbuzz.cc.o"
+observed_object_sha256s = ["5c26fb013d007feddada8423560da622ca9ecdbf2467b2ae9aee4fe64a86a79d"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+progress_stall_seconds = 4800
+reason = "retained canonical production evidence completed this exact aggregate member in 3826 seconds; the standard 2400-second object boundary is too short"
+
+[[object_override]]
+id = "harfbuzz-mips-be-gcc14-o0-aggregate-v1"
+enabled = true
+libraries = ["harfbuzz"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+object_name = "harfbuzz.cc.o"
+observed_object_sha256s = [
+  "5d999ef1d791bdcfa1e8eaf1647865d07dd3c1fcb9a70352b08de1a65f8510b9",
+  "0998ba5d9236a753afa6beb39016d5bcbe80f5f41d80d4941b5ee4e5296ca405",
+]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+progress_stall_seconds = 4800
+reason = "retained canonical production evidence completed this exact aggregate member in 4140 seconds; the standard 2400-second object boundary is too short"
+
+[[object_override]]
+id = "harfbuzz-mips-le-gcc12-o0-aggregate-v1"
+enabled = true
+libraries = ["harfbuzz"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+object_name = "harfbuzz.cc.o"
+observed_object_sha256s = ["bae4c67811c425c6ec23c113a60eb20385f26ca2e2b9acf8085c3dee6181f612"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+progress_stall_seconds = 4800
+reason = "retained canonical production evidence completed this exact aggregate member in 4328 seconds; the standard 2400-second object boundary is too short"
+
+[[object_override]]
+id = "harfbuzz-mips-le-gcc13-o0-aggregate-v1"
+enabled = true
+libraries = ["harfbuzz"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+object_name = "harfbuzz.cc.o"
+observed_object_sha256s = ["0a065de58e07dda07b510547b9d91c24054d362dc9e938081669ffb54b85c79a"]
+analysis_policy = "ghidra-fid-safe-analysis-v1"
+progress_stall_seconds = 4800
+reason = "retained canonical production evidence completed this exact aggregate member in 4166 seconds; the standard 2400-second object boundary is too short"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc12-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = ["796607f1a9f3944bd13b7762f73ae054fab6b440a010632393b6ddfc3bb85964"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc13-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = ["5bda553ac16b885a96206bed46cb8b43ab08adcb7765bb028952cd9766403dd3"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = [
+  "8aad3e0f63c07c092f4b032c64d85ade0bcaa813896c1eb117be1e7de378bb3d",
+  "6f1031c7bb2951b16962e74cebb0b4607005fe79f66bb52b290cabf7bc7a87f6",
+]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-compiler-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0001-parser.cc.o"
+observed_object_sha256s = ["d057339092078a9de48c17bf3cd0ed0fc1c7c69618aba776797efa7f4374dd15"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "bounded oracle completed in 1139 seconds after the standard 600-second object stall boundary"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-descriptor-database-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor_database.cc.o"
+observed_object_sha256s = ["ef7bf958a87162dc89cf4c24c81dff860489189167a863914c07edd30b6d0cdc"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 130 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 329 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message.cc.o"
+observed_object_sha256s = ["392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 108 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "scheduled canonical oracle made no progress for 650 seconds; bounded fallback completed in 112 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = ["7181c3fa393f5c31e93dc9da79e822c9ac97b6469f64367ce15b8870d9b5103f"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = ["0935c828ea5625ad001fb126b0e41566629f2c869c2d86b19a1074eacfa2167b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0002-parser.cc.o"
+observed_object_sha256s = ["9297ffc9981aa03b0ea60ab935f83b7bd3d5ab041567c5be8f8d5fd655e1b1dd"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-compiler-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0001-parser.cc.o"
+observed_object_sha256s = ["24bfaf9585df941716bda02d108f30677b0971c585a0aeff732038c297be536f"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime retry made no object progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 95 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["5c03c74ee043c8020eaced5b4d423531fdfd68ded0af6247ee0318439888fd7f"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "bounded oracle completed in 1115 seconds after the standard 600-second object stall boundary"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-descriptor-pb-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.pb.cc.o"
+observed_object_sha256s = ["48b4337d54c8985adcf1cf1c32f025ad9a76136abbb4f9de36b05a2f67480fd8"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 58 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-extension-set-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "extension_set.cc.o"
+observed_object_sha256s = ["6f62849db844fde2fb8a5bfdfb253e435a4848c74cd7a621da3fc2be8b8c6107"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 51 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["8787f2afb6c7acd3f949c752a056c078385ae16e099e7dbb7431cf1675e6a886"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 318 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["21919bb3582c0609795ae4bc4499271c76a0c8bac172d9491f29e28d3ea4c00b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 54 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message.cc.o"
+observed_object_sha256s = ["a6d09a63efd2da948efcdd445fe8bbb8827f4551c070e907a4be4d49df8be3d6"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 93 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["9395020512aab5e98192947c0ffab1ab547a6c1b50f1bb172dda7d2878474f65"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle did not complete; exception-disabled fallback completed in 108 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-printer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "printer.cc.o"
+observed_object_sha256s = ["eb53dbb1258deec216375f24670d85539faf7c50d49ff29a5bd4dab88a891876"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 65 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-text-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "text_format.cc.o"
+observed_object_sha256s = ["d820cb3d7fc1c951a8524516cf0e0ed7f0297d82518945d91255f3a99f631ed3"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 108 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["96eaeacd6334fe4027d955efcfcaff3cd3c14dd86a6b56ae386e36d9b15c8661"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 88 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-untyped-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "untyped_message.cc.o"
+observed_object_sha256s = ["6b335942eeeecc6079de9fee14ed275caca6fd0ffa3d918850c39d93b94e1b04"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "full-cell canary made no progress for 600 seconds in canonical GCC exception analysis; bounded fallback completed in 111 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc14-o0-wire-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "wire_format.cc.o"
+observed_object_sha256s = ["1b53c7beac90afa2db4eac56ba33a8d687dedc5baa75021976629ba6b59a619b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle did not complete; exception-disabled fallback completed in 34 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc14-o2-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc"]
+treatments = ["baseline_o2"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["d20fbc8b4fbd7497e9ea8260cd03f9101a579e9fb3709824e52596fa6992d83c"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis made no progress within the bounded full-object-set oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o2-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["baseline_o2"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = [
+  "56b93c7ec99b08dfe7c85da78e1b6f7c0bcdae4d93f91ecb260f7a94897f32d7",
+  "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a",
+]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "canonical GCC exception analysis did not converge within the bounded object oracle"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-sps-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["stack_protector_strong"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["2873e4c3352638266d6d5d983f35833421aaacc39ff7c7ddb7e077319b84dc07"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "runtime canary made no progress for 600 seconds in canonical GCC exception analysis"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-compiler-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0001-parser.cc.o"
+observed_object_sha256s = ["976266eaad94e542c32a8055b28bc08acc7a2814287b680c82a6eb4fda6f08aa"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 141 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-compiler-parser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "0001-parser.cc.o"
+observed_object_sha256s = ["bd424372212630d966c28db7b01f7583dad22dd713587eeeadc7e6275b7350cf"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 93 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["9073ee1f1a58b20537238d5e27c856acda589452cb8385782f9c3a94b285eea5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1800
+reason = "exact full-cell canary made no object progress for 2400 seconds after the compiler parser recovered; bounded fallback completed in 1456 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-descriptor-pb-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.pb.cc.o"
+observed_object_sha256s = ["db3a8170e8b7e02497194570046d2e1bdeb9dbb9b76435218676b624aa7adba2"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after both compiler parser and descriptor recovered; bounded fallback completed in 78 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-descriptor-database-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor_database.cc.o"
+observed_object_sha256s = ["6da48af9a6e54295e8b9ddf93b74bd1a2f3d9cae63ca07ef4bdf24c2a1332a86"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser, descriptor and generated descriptor recovered; bounded fallback completed in 148 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-extension-set-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "extension_set.cc.o"
+observed_object_sha256s = ["ba167bd53dba75c20ab72ca3920d2c41447cafde9559ff90bac0109bf1a29bf8"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser and descriptor-family recovery; bounded fallback completed in 76 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["3f309cc59a77ababac7e85ccca0c2f71a285f2bce88e907c74b9a65588f769a1"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after extension-set recovery; bounded fallback completed in 460 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["49e0cbdc4c3d9f09d5697d7709392f763f449126a6f8f5f5f8a405bb6a06e6b2"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "exact full-cell canary made no object progress for 2400 seconds after the compiler parser recovered; bounded fallback completed in 1310 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-descriptor-pb-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.pb.cc.o"
+observed_object_sha256s = ["a93a52bbe01b903e915631e7df7d9c70035b465b8ffef42b09b2b47940482dde"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after both compiler parser and descriptor recovered; bounded fallback completed in 77 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-descriptor-database-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor_database.cc.o"
+observed_object_sha256s = ["79af2e0f9a1c8a49bb9b381bf5543f8ab7e4a6a1da8ad1ce32a89ce212568f72"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser, descriptor and generated descriptor recovered; bounded fallback completed in 134 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-extension-set-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "extension_set.cc.o"
+observed_object_sha256s = ["53dfe9209c09c34bdedf8969ecea4b186e8383c233aa910dc0474a687439b7be"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after compiler parser and descriptor-family recovery; bounded fallback completed in 74 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-generated-message-reflection-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_reflection.cc.o"
+observed_object_sha256s = ["303e2dc1707a305747b5002cf914329b02b915b38b79737cfc801e9f12d3f00b"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after extension-set recovery; bounded fallback completed in 472 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["94f0dad30c93ecc0774e1ac8b638dfa1ab71839027f9607109afa95a840fd734"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after generated-message reflection recovery; bounded fallback completed in 77 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["bc5043af73bbf1ac4362d18197d4abd00576a4e48950938db25afe2c371ddc07"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after generated-message reflection recovery; bounded fallback completed in 78 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message.cc.o"
+observed_object_sha256s = ["60a87978f28eed1a32de22ef1eb80944cedfa6d8686d67a5d95a6900d9cc9914"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after lite-table recovery; bounded fallback completed in 139 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message.cc.o"
+observed_object_sha256s = ["1477af7c49d744d9e89a961038cd82c2436240233b79c73f710adda9b485ab54"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after lite-table recovery; bounded fallback completed in 133 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["b8923a45036aa5fa2198739893177d4756b6cc8dcf4995dc81b3f1c2b099ab77"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after message recovery; bounded fallback completed in 127 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-message-differencer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "message_differencer.cc.o"
+observed_object_sha256s = ["4dfe24f4530163cc745e94696e6740793ffffd8a800e3c8e8f8c08875c70f47a"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after message recovery; bounded fallback completed in 113 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-printer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "printer.cc.o"
+observed_object_sha256s = ["bcc367e6519db881031bdc5fda22f12b93db687df05ea37bba2a8682e716cfc8"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 119 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-printer-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "printer.cc.o"
+observed_object_sha256s = ["0e6a7416b90780787cf0a48c0cb1aef0d57491376e093695d61c459e0857c6ad"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 107 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-text-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "text_format.cc.o"
+observed_object_sha256s = ["1941e177c7cf2fabf1dcdf3350028e6ea64deac64dd292082c436bdacc4072cf"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 170 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-text-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "text_format.cc.o"
+observed_object_sha256s = ["b661387416069429167f586a499951ba2e4e6d13ef8bf074fbef3961ba4c5202"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 161 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["6a075416ef512960df8d5f6779adb827c7ac8866474e640813f7c11ffc94ccc5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 157 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-unparser-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "unparser.cc.o"
+observed_object_sha256s = ["06a55a8ee7ac81349b626df7cedb5e849456453da9775edae1755fb7b2e41d1c"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 149 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-untyped-message-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "untyped_message.cc.o"
+observed_object_sha256s = ["1220578d40fa22f7cfa9687ffcfeb222be062f944201093696a58939644f17c3"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 600 seconds; exception-disabled fallback completed in 166 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-o0-wire-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "wire_format.cc.o"
+observed_object_sha256s = ["95ee28fe62d93f0227f3cb5bef7c61fedd9b6406ecc4f94af8acedba043fce67"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 650 seconds; exception-disabled fallback completed in 58 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-o0-wire-format-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "wire_format.cc.o"
+observed_object_sha256s = ["a722c5a38cd8bb0801fc99cf703af8b024a5c5c11cbcde27610b87f4b19e37e5"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "bounded canonical oracle made no object progress for 650 seconds; exception-disabled fallback completed in 54 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-sps-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["stack_protector_strong"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["58e3cf3775bbf7e4db9880e7bf21c08c3e4a2a06364469ee1ca097e834a6d713"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 54 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc12-fpo-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-12"]
+treatments = ["frame_pointer_omitted"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["506bc5a3c6ee2b42182c7a4f379131a873ff62970fc774ef05e58d705ac37f9d"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 53 seconds"
+
+[[object_override]]
+id = "protobuf-mips-le-gcc13-fpo-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-le-gcc-13"]
+treatments = ["frame_pointer_omitted"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["39f086b8c59c8e937651caf9c05983e16f4866ac2293103b40bdbc4d0c21337f"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 50 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc13-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-13"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["8d721b48dc447c49a740c792800c4e02171638f303e122f7c04de3bf8b700414"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1500
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 1146 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc12-o0-descriptor-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "descriptor.cc.o"
+observed_object_sha256s = ["0d316ffd1206e0e12c1b1a722c9a2ed767a34e2ff55151b6b698d9a754b76f1a"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 1800
+reason = "production made no object progress for 2400 seconds; bounded fallback completed in 1304 seconds"
+
+[[object_override]]
+id = "protobuf-mips-be-gcc12-o0-generated-message-tctable-lite-lsda-v1"
+enabled = true
+libraries = ["protobuf"]
+routes = ["linux-mips32-be-gcc-12"]
+treatments = ["optimization_o0"]
+artifact_shapes = ["static-archive-members"]
+source_sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+object_name = "generated_message_tctable_lite.cc.o"
+observed_object_sha256s = ["58eb74eea363bd3bfbb43397cb790530a9a166d59cfe02d36387966b3d93cfb1"]
+analysis_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+progress_stall_seconds = 600
+reason = "exact full-cell canary made no object progress for 2400 seconds after the descriptor recovered; bounded fallback completed in 75 seconds"

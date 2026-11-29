@@ -1,0 +1,23 @@
+[server]
+url = "https://relic.example"
+token_environment = "RELIC_ACCESS_TOKEN"
+
+# For normal use, RELIClient obtains a short-lived token by proving possession
+# of the analyst's Ed25519 key. Keep the private key and passphrase file local.
+[identity]
+key = "/home/analyst/.ssh/relic_ed25519"
+key_passphrase_file = "/home/analyst/.config/relic/key-passphrase"
+
+# RELIClient talks to this checkout through a versioned JSON-lines provider.
+# It never opens FIDB-gen's SQLite database itself.
+[publication_store]
+backend = "command"
+program = "uv"
+arguments = [
+  "run",
+  "fidb-relic-posting",
+  "--database",
+  "var/relic-publications.sqlite3",
+  "provider",
+]
+working_directory = "."

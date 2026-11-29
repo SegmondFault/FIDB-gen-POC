@@ -1,0 +1,360 @@
+schema_version = "fidb-worker/v3"
+recipe_directory = "recipes"
+requested_libraries = ["zlib@1.3.1", "bzip2@1.0.7"]
+
+[[routes]]
+id = "linux-x86_64-gnu-gcc"
+target_os = "linux"
+architecture = "x86_64"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler = ["/usr/bin/gcc"]
+archiver = ["/usr/bin/ar"]
+ranlib = ["/usr/bin/ranlib"]
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF", "x86-64", "relocatable"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF", "x86-64", "shared object"]
+ghidra_language = "x86:LE:64:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["Free Software Foundation"]
+
+# Managed routes persist only stable authority IDs. Their executable paths and
+# qualification digests are recovered from var/fidb-toolchains at load time.
+
+[[routes]]
+id = "linux-x86-64-gcc"
+managed_toolchain_route = "linux-x86-64-gcc"
+target_os = "linux"
+architecture = "x86_64"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "x86-64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "x86-64", "shared object"]
+ghidra_language = "x86:LE:64:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "windows-x86-64-llvm-mingw"
+managed_toolchain_route = "windows-x86-64-llvm-mingw"
+target_os = "windows"
+architecture = "x86_64"
+binary_format = "PE/COFF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["x86-64 COFF object file"]
+linked_suffix = ".dll"
+linked_file_markers = ["PE32+", "x86-64", "DLL"]
+ghidra_language = "x86:LE:64:default"
+ghidra_compiler_spec = "clangwindows"
+compiler_version_markers = ["clang version 23.1.0"]
+
+[[routes]]
+id = "linux-arm32-gcc"
+managed_toolchain_route = "linux-arm32-gcc"
+target_os = "linux"
+architecture = "arm"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "ARM", "EABI5"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "ARM", "shared object"]
+ghidra_language = "ARM:LE:32:v7"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-aarch64-gcc"
+managed_toolchain_route = "linux-aarch64-gcc"
+target_os = "linux"
+architecture = "aarch64"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "ARM aarch64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "ARM aarch64", "shared object"]
+ghidra_language = "AARCH64:LE:64:v8A"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-mips32-be-gcc"
+managed_toolchain_route = "linux-mips32-be-gcc"
+target_os = "linux"
+architecture = "mips"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit MSB", "relocatable", "MIPS"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit MSB", "MIPS", "shared object"]
+ghidra_language = "MIPS:BE:32:default"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-mips32-le-gcc"
+managed_toolchain_route = "linux-mips32-le-gcc"
+target_os = "linux"
+architecture = "mipsel"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "MIPS"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "MIPS", "shared object"]
+ghidra_language = "MIPS:LE:32:default"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-powerpc32-be-gcc"
+managed_toolchain_route = "linux-powerpc32-be-gcc"
+target_os = "linux"
+architecture = "powerpc"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit MSB", "relocatable", "PowerPC"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit MSB", "PowerPC", "shared object"]
+ghidra_language = "PowerPC:BE:32:default"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-sh32-gcc"
+managed_toolchain_route = "linux-sh32-gcc"
+target_os = "linux"
+architecture = "sh4"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "Renesas SH"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "Renesas SH", "shared object"]
+ghidra_language = "SuperH4:LE:32:default"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+[[routes]]
+id = "linux-m68k-gcc"
+managed_toolchain_route = "linux-m68k-gcc"
+target_os = "linux"
+architecture = "m68k"
+binary_format = "ELF"
+compiler_family = "gcc"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit MSB", "relocatable", "Motorola m68k"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit MSB", "Motorola m68k", "shared object"]
+ghidra_language = "68000:BE:32:default"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["14.3.0", "Free Software Foundation"]
+
+# Android routes retain ABI, NDK build and API level in their stable IDs while
+# resolving executable paths only from qualification records.
+
+[[routes]]
+id = "android-arm64-ndk-r27d-clang-api21"
+managed_toolchain_route = "android-arm64-ndk-r27d-clang-api21"
+target_os = "android"
+architecture = "aarch64"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "ARM aarch64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "ARM aarch64", "shared object"]
+ghidra_language = "AARCH64:LE:64:v8A"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["clang version 18.0.4", "r522817d"]
+
+[[routes]]
+id = "android-arm32-ndk-r27d-clang-api21"
+managed_toolchain_route = "android-arm32-ndk-r27d-clang-api21"
+target_os = "android"
+architecture = "arm"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "ARM", "EABI5"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "ARM", "shared object"]
+ghidra_language = "ARM:LE:32:v7"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["clang version 18.0.4", "r522817d"]
+
+[[routes]]
+id = "android-x86-64-ndk-r27d-clang-api21"
+managed_toolchain_route = "android-x86-64-ndk-r27d-clang-api21"
+target_os = "android"
+architecture = "x86_64"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "x86-64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "x86-64", "shared object"]
+ghidra_language = "x86:LE:64:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["clang version 18.0.4", "r522817d"]
+
+[[routes]]
+id = "android-x86-32-ndk-r27d-clang-api21"
+managed_toolchain_route = "android-x86-32-ndk-r27d-clang-api21"
+target_os = "android"
+architecture = "i686"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "Intel 80386"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "Intel 80386", "shared object"]
+ghidra_language = "x86:LE:32:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["clang version 18.0.4", "r522817d"]
+
+[[routes]]
+id = "android-arm64-ndk-r29-clang-api21"
+managed_toolchain_route = "android-arm64-ndk-r29-clang-api21"
+target_os = "android"
+architecture = "aarch64"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "ARM aarch64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "ARM aarch64", "shared object"]
+ghidra_language = "AARCH64:LE:64:v8A"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["clang version 21.0.0", "r563880c"]
+
+[[routes]]
+id = "android-arm32-ndk-r29-clang-api21"
+managed_toolchain_route = "android-arm32-ndk-r29-clang-api21"
+target_os = "android"
+architecture = "arm"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "ARM", "EABI5"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "ARM", "shared object"]
+ghidra_language = "ARM:LE:32:v7"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["clang version 21.0.0", "r563880c"]
+
+[[routes]]
+id = "android-x86-64-ndk-r29-clang-api21"
+managed_toolchain_route = "android-x86-64-ndk-r29-clang-api21"
+target_os = "android"
+architecture = "x86_64"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 64-bit LSB", "relocatable", "x86-64"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 64-bit LSB", "x86-64", "shared object"]
+ghidra_language = "x86:LE:64:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["clang version 21.0.0", "r563880c"]
+
+[[routes]]
+id = "android-x86-32-ndk-r29-clang-api21"
+managed_toolchain_route = "android-x86-32-ndk-r29-clang-api21"
+target_os = "android"
+architecture = "i686"
+binary_format = "ELF"
+compiler_family = "llvm-clang"
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector"]
+object_file_markers = ["ELF 32-bit LSB", "relocatable", "Intel 80386"]
+linked_suffix = ".so"
+linked_file_markers = ["ELF 32-bit LSB", "Intel 80386", "shared object"]
+ghidra_language = "x86:LE:32:default"
+ghidra_compiler_spec = "gcc"
+compiler_version_markers = ["clang version 21.0.0", "r563880c"]
+
+[[routes]]
+id = "macos-arm64-apple-clang"
+target_os = "macos"
+architecture = "arm64"
+binary_format = "Mach-O"
+compiler_family = "apple-clang"
+compiler = ["/usr/bin/xcrun", "--sdk", "macosx", "clang"]
+archiver = ["/usr/bin/xcrun", "--sdk", "macosx", "ar"]
+ranlib = ["/usr/bin/xcrun", "--sdk", "macosx", "ranlib"]
+compiler_flags = ["-O2", "-fPIC", "-fno-lto", "-fno-omit-frame-pointer", "-fno-stack-protector", "-arch", "arm64", "-mmacosx-version-min=11.0"]
+object_file_markers = ["Mach-O", "arm64", "object"]
+linked_suffix = ".dylib"
+linked_file_markers = ["Mach-O", "arm64", "dynamically linked shared library"]
+ghidra_language = "AARCH64:LE:64:v8A"
+ghidra_compiler_spec = "default"
+compiler_version_markers = ["Apple clang version"]
+
+[[treatments]]
+id = "baseline_o2"
+factor = "baseline"
+description = "O2, compiled without -g or LTO, frame pointer retained"
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "O2", frame-pointer = "retained", stack-protection = "off" }
+factor_variants = ["optimization:o2", "frame-pointer:retained", "stack-protection:off"]
+
+[[treatments]]
+id = "optimization_o0"
+factor = "optimization-level"
+description = "O0 control with baseline frame and stack policies"
+remove_flags = ["-O2"]
+append_flags = ["-O0"]
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "O0", frame-pointer = "retained", stack-protection = "off" }
+factor_variants = ["optimization:o0", "frame-pointer:retained", "stack-protection:off"]
+
+[[treatments]]
+id = "optimization_o3"
+factor = "optimization-level"
+description = "O3 optimization with baseline frame and stack policies"
+remove_flags = ["-O2"]
+append_flags = ["-O3"]
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "O3", frame-pointer = "retained", stack-protection = "off" }
+factor_variants = ["optimization:o3", "frame-pointer:retained", "stack-protection:off"]
+
+[[treatments]]
+id = "optimization_os"
+factor = "optimization-level"
+description = "Os size optimization with baseline frame and stack policies"
+remove_flags = ["-O2"]
+append_flags = ["-Os"]
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "Os", frame-pointer = "retained", stack-protection = "off" }
+factor_variants = ["optimization:os", "frame-pointer:retained", "stack-protection:off"]
+
+[[treatments]]
+id = "frame_pointer_omitted"
+factor = "frame-pointer"
+description = "O2 with frame pointer omission enabled"
+remove_flags = ["-fno-omit-frame-pointer"]
+append_flags = ["-fomit-frame-pointer"]
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "O2", frame-pointer = "omitted", stack-protection = "off" }
+factor_variants = ["optimization:o2", "frame-pointer:omitted", "stack-protection:off"]
+
+[[treatments]]
+id = "stack_protector_strong"
+factor = "stack-protection"
+description = "O2 with strong stack protection enabled"
+remove_flags = ["-fno-stack-protector"]
+append_flags = ["-fstack-protector-strong"]
+artifact_shape = "static-archive-members"
+factor_values = { optimization-level = "O2", frame-pointer = "retained", stack-protection = "strong" }
+factor_variants = ["optimization:o2", "frame-pointer:retained", "stack-protection:strong"]
+
+[profiles]
+smoke = ["baseline_o2"]
+c-route-toolchain-canary-v1 = ["baseline_o2", "optimization_o0", "optimization_o3", "optimization_os", "frame_pointer_omitted", "stack_protector_strong"]

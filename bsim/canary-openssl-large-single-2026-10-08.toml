@@ -1,0 +1,52 @@
+schema_version = "fidb-bsim-large-single-canary/v1"
+id = "openssl-large-single-windows-x86-64-clang19-fpo-2026-10-08"
+state = "diagnostic-capacity-canary-not-production-admission"
+status = "pass"
+created_at = "2026-10-08T15:12:07.441500+00:00"
+
+[source]
+source_cell_id = "job-2ec10b27a918969e3567b4c0b724fd9db90e0c79e626de37b5f177f095bb3ba3/attempt-1"
+exact_identity = "openssl@3.5.8:windows-x86-64-llvm-mingw-clang-19:frame_pointer_omitted"
+cell_seal_sha256 = "d48fcfb569d5f0d5fec3b3351be351723536871f73f7d3f6b531bae0024be4ba"
+project_tree_sha256 = "1d3cefcb751509c68abe64d44ef607492e3a9b591fc68cc94261b754aaae38e3"
+project_apparent_bytes = 1437930768
+input_programs = 1139
+fid_attempted_functions = 10938
+
+[execution]
+capture_driver_sha256 = "a575240862645f26779d40544e2c9521c8ab1011ecc5b51baad7be590967778a"
+outer_workers = 1
+timeout_seconds = 1800
+generation_wall_seconds = 928.5180339929939
+inventory_wall_seconds = 4.53729120301432
+h2_round_trip = false
+prune_validated_work = true
+
+[result]
+programs_expected = 1139
+programs_vectorized = 1032
+programs_zero_signature = 107
+functions_total = 31455
+functions_eligible = 10804
+signatures_emitted = 10804
+function_errors = 0
+unique_vectors = 6088
+vector_hash_full_content_collisions = 0
+callgraph_edges = 34293
+semantic_sha256 = "d700ed27e97dd38d47216bc7ddf1ecb2178562ebb28f39548ca15fc3fc4b32e3"
+copied_work_exists_after = false
+
+[evidence]
+capture_result = "var/diagnostics/bsim-large-class-openssl-single-20261008/capture-result.json"
+capture_result_sha256 = "22c1e7c845b44b2651b785b54fb5a16c3a5a7623da24fe3b09fd0249e91591cf"
+capture_result_bytes = 444538
+reconciliation = "var/diagnostics/bsim-large-class-openssl-single-20261008/evidence/reconciliation.json"
+reconciliation_sha256 = "e5953fad2ac79a172299206c01836e483237de187e21f99be33f64e2d5a4319b"
+semantic_summary = "var/diagnostics/bsim-large-class-openssl-single-20261008/evidence/semantic-summary.json"
+semantic_summary_sha256 = "e721dc9c21e64cfc2e972110369328f51e9ce5cc0190c25d962ddebb3d8e32ba"
+bundle = "var/diagnostics/bsim-large-class-openssl-single-20261008/objects/bsim-signatures.tar.zst"
+bundle_sha256 = "4dd4cd2a91b80e9221c14c241476a00c2ad5aeed3b0bd4d2f9ac5a7772567207"
+bundle_bytes = 1466695
+
+[limits]
+note = "This proves the large-cell capture, reconciliation, bundle and cleanup path for one retained OpenSSL PE/COFF cell. It does not qualify H2 round-trip, repeatability, outer-worker concurrency, other lanes or production admission."

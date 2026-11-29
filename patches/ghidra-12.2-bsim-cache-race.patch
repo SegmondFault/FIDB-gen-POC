@@ -1,0 +1,20 @@
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/SettingsDBAdapterV1.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/SettingsDBAdapterV1.java
+index 9972516..ac4741f 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/SettingsDBAdapterV1.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/SettingsDBAdapterV1.java
+@@ -194,7 +194,7 @@ class SettingsDBAdapterV1 extends SettingsDBAdapter {
+-	private void initNameMaps() throws IOException {
++	private synchronized void initNameMaps() throws IOException {
+ 		if (nameIndexMap != null) {
+ 			return;
+ 		}
+diff --git a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/CallingConventionDBAdapterV0.java b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/CallingConventionDBAdapterV0.java
+index 606872d..0a02c8a 100644
+--- a/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/CallingConventionDBAdapterV0.java
++++ b/Ghidra/Framework/SoftwareModeling/src/main/java/ghidra/program/database/data/CallingConventionDBAdapterV0.java
+@@ -109,7 +109,7 @@ class CallingConventionDBAdapterV0 extends CallingConventionDBAdapter {
+-	private void populateCache() throws IOException {
++	private synchronized void populateCache() throws IOException {
+ 		if (callingConventionNameToIDMap != null) {
+ 			return;
+ 		}

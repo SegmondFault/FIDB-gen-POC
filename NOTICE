@@ -1,0 +1,36 @@
+FIDB Factory
+
+This product is licensed under the Apache License, Version 2.0.  The complete
+license text is in LICENSE.  The notices below are informational and do not
+modify that license.
+
+The BSim bulk-processing work incorporates and adapts ideas and public API
+usage from these Apache-2.0 projects:
+
+* BSimVis (https://github.com/MISP/bsimvis), pinned for this work at commit
+  43fcb47ff559c088de1cf683789da53f28e6b02d (2026-09-29).  The persistent
+  in-process Ghidra/PyGhidra worker pattern and crash-isolated job boundary
+  informed the FIDB Factory BSim adapter.
+
+  Copyright 2026 CIRCL - Computer Incident Response Center Luxembourg
+  Copyright 2026 Thomas Caillet
+
+* Ghidra (https://github.com/NationalSecurityAgency/ghidra), release 12.2,
+  tag Ghidra_12.2_build, commit 8ca9077040cc43cd790babcfccf19475622a3e9a.
+  The bulk adapter follows the BSimLaunchable and BulkSignatures database-dump
+  flow while batching multiple executable identities through one Ghidra
+  process and database connection.  Ghidra source files carry the marker
+  "IP: GHIDRA" and are distributed under Apache-2.0.
+
+  The sealed v38 BSim runtime applies the repository patch
+  `patches/ghidra-12.2-bsim-cache-race.patch` to two Ghidra 12.2
+  SoftwareModeling lazy-cache initializers.  Each change adds Java method
+  synchronization; the corresponding patched source remains embedded in the
+  runtime's `SoftwareModeling-src.zip`.  The original and patched JAR/source
+  digests and the controlled repeatability result are retained in the v38
+  runtime and campaign authorities.
+
+The production baseline against which this adapter is qualified remains the
+separately sealed Ghidra 12.1.2 DEV runtime until a successor authority admits
+a newer release.  Version references in this notice identify the reused design
+source; they do not silently change the runtime used to produce evidence.

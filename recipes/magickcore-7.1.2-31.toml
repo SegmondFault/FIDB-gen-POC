@@ -1,0 +1,12 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "magickcore"
+version = "7.1.2-31"
+url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-31/ImageMagick-7.1.2-31.7z"
+sha256 = "a050a1f6b632cf3a5b326fe6fb863790ce4d52d55fba9c6a7645b42599660e18"
+source_directory = "ImageMagick-7.1.2-31"
+project_markers = ["configure", "MagickCore/MagickCore.h"]
+allowed_build_systems = ["magickcore-autoconf", "autoconf"]
+preferred_build_system = "magickcore-autoconf"
+static_archives = ["libMagickCore-7.Q16HDRI.a"]
+

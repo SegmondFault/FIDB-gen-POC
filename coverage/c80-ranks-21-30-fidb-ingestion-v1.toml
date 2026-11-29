@@ -1,0 +1,80 @@
+schema_version = "fidb-priority-overlay/v1"
+id = "c80-ranks-21-30-fidb-ingestion-v1"
+label = "C80 four-source ranks 21–30 · reviewed FIDB ingestion subjects"
+state = "planned-disarmed"
+language_id = "c"
+cohort_size = 10
+selection_basis = "Published four-source ranks 21–30 screened in rank order. Meson rank 22 is excluded because it is a Python build system rather than a reusable native library; rank 31 krb5 supplies the replacement subject. Readline is normalized to the exact upstream 8.3 payload behind the registry's 8.3.3 package label, and libtiff reuses a byte-equivalent operational release archive documented by the source crosswalk."
+component_policy = "Treat ImageMagick as its reusable MagickCore library, krb5 as libkrb5, and build only reusable static library targets. Exclude command-line tools, daemons, tests, documentation and optional delegate/surface stacks from the subject definitions."
+scheduling_policy = "Reuse exact already-sealed ncurses, readline and libkrb5 evidence. Build the seven missing subjects, keep the batch disarmed, and require target-edge qualification plus a full-path canary before admission."
+
+[[subject]]
+order = 1
+id = "magickcore"
+source_family = "imagemagick"
+aliases = ["imagemagick", "libmagickcore"]
+research_key = "imagemagick"
+
+[[subject]]
+order = 2
+id = "ncurses"
+source_family = "ncurses"
+aliases = []
+research_key = "ncurses"
+
+[[subject]]
+order = 3
+id = "fmt"
+source_family = "fmt"
+aliases = ["libfmt"]
+research_key = "fmt"
+
+[[subject]]
+order = 4
+id = "expat"
+source_family = "expat"
+aliases = ["libexpat"]
+research_key = "expat"
+
+[[subject]]
+order = 5
+id = "fontconfig"
+source_family = "fontconfig"
+aliases = ["libfontconfig"]
+research_key = "fontconfig"
+
+[[subject]]
+order = 6
+id = "cairo"
+source_family = "cairo"
+aliases = ["libcairo"]
+research_key = "cairo"
+
+[[subject]]
+order = 7
+id = "bzip2"
+source_family = "bzip2"
+aliases = ["libbz2"]
+research_key = "bzip2"
+
+[[subject]]
+order = 8
+id = "readline"
+source_family = "readline"
+aliases = ["libreadline"]
+research_key = "readline"
+
+[[subject]]
+order = 9
+id = "libtiff"
+source_family = "libtiff"
+aliases = ["tiff"]
+research_key = "libtiff"
+
+[[subject]]
+order = 10
+id = "libkrb5"
+source_family = "krb5"
+aliases = ["krb5"]
+research_key = "krb5"
+

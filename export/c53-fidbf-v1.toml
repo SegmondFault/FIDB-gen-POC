@@ -1,0 +1,183 @@
+schema_version = "fidb-export/v1"
+id = "c53-fidbf-v1"
+label = "C53 portable raw FID package with cohort-local validation evidence"
+state = "defined"
+release_id = "fidb-c53-fidbf-v1"
+language_id = "c"
+package_format = "tar.zst"
+compression_level = 3
+output_root = "artifacts/exports"
+
+[safeguard]
+required = true
+require_idle_ledger = true
+receipt = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-source-receipt.json"
+ledger_snapshot = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-ledger.sqlite3"
+retention_authority = "retention/policy.toml"
+package_path = "evidence/source-safeguard.json"
+
+[population]
+label = "selected C53 corpus"
+ledger = "var/fidb-coordinator/ledger.sqlite3"
+artifact_kind = "fidbf"
+expected_libraries = 53
+expected_artifacts = 9750
+include_inactive_completed_jobs = true
+require_unique_exact_identities = true
+require_ledger_sha256 = true
+
+[[population.groups]]
+id = "c10-full-width"
+source_pack = "sources/c-top10-v1.toml"
+width_authority = "coverage/c-width-v2.toml"
+expected_libraries = 10
+expected_identities_per_library = 222
+expected_artifacts = 2220
+
+[[population.groups]]
+id = "malware-priority-applicable-width"
+source_pack = "sources/c-malware-priority-native-v1.toml"
+campaign_manifest = "plans/auto-materialized/c-malware-priority-native-v1-auto-30m-45m/manifest.toml"
+expected_libraries = 21
+expected_artifacts = 3426
+
+[[population.groups]]
+id = "c80-011-020-five-new-applicable-width"
+source_pack = "sources/c80-011-020-new-fidb-v1.toml"
+campaign_manifest = "plans/auto-materialized/c80-011-020-new-fidb-auto-30m-45m/manifest.toml"
+expected_libraries = 5
+expected_artifacts = 876
+
+[[population.groups]]
+id = "c80-021-030-seven-new-applicable-width"
+source_pack = "sources/c80-021-030-new-fidb-v1.toml"
+campaign_manifest = "plans/auto-materialized/c80-021-030-new-fidb-auto-30m-45m/manifest.toml"
+expected_libraries = 7
+expected_artifacts = 1536
+
+[[population.groups]]
+id = "c80-031-040-ten-new-applicable-width"
+source_pack = "sources/c80-031-040-new-fidb-v1.toml"
+campaign_manifest = "plans/auto-materialized/c80-031-040-new-fidb-auto-30m-45m/manifest.toml"
+expected_libraries = 10
+expected_artifacts = 1692
+
+[catalogue]
+path = "index/catalogue.sqlite3"
+schema_version = "fidb-export-catalogue/v1"
+
+[hash_quality]
+authority = "validation/corpus-hash-index-c80-031-040-v1.toml"
+database = "artifacts/hash-discrimination/corpus-index-c80-031-040-v1.sqlite3"
+package_path = "index/hash-quality.sqlite3"
+required_generation_owners = 10
+required = true
+scope = "cohort-local-c80-ranks-31-40"
+
+[validation]
+required = true
+
+[[validation.reports]]
+id = "c10-reference-form"
+report = "artifacts/fid-matching-runs/c10-archive-linked-fid-methodology-v1/full-report.json"
+package_path = "validation/c10-reference-form.json"
+
+[[validation.reports]]
+id = "c80-011-020-machine-validation"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/report.json"
+package_path = "validation/c80-011-020-machine-validation.json"
+
+[[validation.reports]]
+id = "c80-011-020-hash-discrimination"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/hash-report.json"
+package_path = "validation/c80-011-020-hash-discrimination.json"
+
+[[validation.reports]]
+id = "c80-011-020-corpus-lookup"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/corpus-lookup.json"
+package_path = "validation/c80-011-020-corpus-lookup.json"
+
+[[validation.reports]]
+id = "c80-011-020-link-qualification"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/link-qualification.json"
+package_path = "validation/c80-011-020-link-qualification.json"
+
+[[validation.reports]]
+id = "c80-011-020-retention"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/retention.json"
+package_path = "validation/c80-011-020-retention.json"
+
+[[validation.reports]]
+id = "c80-011-020-run-status"
+report = "artifacts/validation-runs/c80-011-020-fidb-cohort/20260924T010000Z-gray-area-6w-igpu-full/status.json"
+package_path = "validation/c80-011-020-run-status.json"
+
+[[validation.reports]]
+id = "c80-021-030-machine-validation"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/report.json"
+package_path = "validation/c80-021-030-machine-validation.json"
+
+[[validation.reports]]
+id = "c80-021-030-hash-discrimination"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/hash-report.json"
+package_path = "validation/c80-021-030-hash-discrimination.json"
+
+[[validation.reports]]
+id = "c80-021-030-corpus-lookup"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/corpus-lookup.json"
+package_path = "validation/c80-021-030-corpus-lookup.json"
+
+[[validation.reports]]
+id = "c80-021-030-link-qualification"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/link-qualification.json"
+package_path = "validation/c80-021-030-link-qualification.json"
+
+[[validation.reports]]
+id = "c80-021-030-retention"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/retention.json"
+package_path = "validation/c80-021-030-retention.json"
+
+[[validation.reports]]
+id = "c80-021-030-run-status"
+report = "artifacts/validation-runs/c80-021-030-fidb-cohort/20260925T083000Z-gray-area-6w-igpu-full/status.json"
+package_path = "validation/c80-021-030-run-status.json"
+
+[[validation.reports]]
+id = "c80-031-040-machine-validation"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/report.json"
+package_path = "validation/c80-031-040-machine-validation.json"
+
+[[validation.reports]]
+id = "c80-031-040-hash-discrimination"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/hash-report.json"
+package_path = "validation/c80-031-040-hash-discrimination.json"
+
+[[validation.reports]]
+id = "c80-031-040-corpus-lookup"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/corpus-lookup.json"
+package_path = "validation/c80-031-040-corpus-lookup.json"
+
+[[validation.reports]]
+id = "c80-031-040-link-qualification"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/link-qualification.json"
+package_path = "validation/c80-031-040-link-qualification.json"
+
+[[validation.reports]]
+id = "c80-031-040-retention"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/retention.json"
+package_path = "validation/c80-031-040-retention.json"
+
+[[validation.reports]]
+id = "c80-031-040-run-status"
+report = "artifacts/validation-runs/c80-031-040-fidb-cohort/c80-031-040-fidb-cohort-20261001-full/status.json"
+package_path = "validation/c80-031-040-run-status.json"
+
+[compatibility]
+lane_registry = "lanes/registry.toml"
+package_path = "authority/lanes.toml"
+
+[verification]
+sqlite_quick_check = true
+verify_every_fidbf_sha256 = true
+reopen_archive = true
+require_exact_member_set = true

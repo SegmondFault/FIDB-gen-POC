@@ -1,0 +1,91 @@
+schema_version = "fidb-source-pack/v1"
+id = "c80-021-030-new-fidb-v1"
+label = "C80 four-source ranks 21-30 seven new FIDB subjects"
+language_id = "c"
+study_path = "coverage/c80-ranks-21-30-fidb-ingestion-v1.toml"
+selection_date = "2026-09-24"
+release_policy = "The seven reviewed subjects absent from the sealed C36 corpus. Exact source rows are retained from the reviewed ten-subject operational source pack sources/c80-021-030-v1.toml."
+
+[[source]]
+rank = 1
+id = "magickcore"
+label = "ImageMagick MagickCore"
+version = "7.1.2-31"
+release_page = "https://github.com/ImageMagick/ImageMagick/releases/tag/7.1.2-31"
+url = "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-31/ImageMagick-7.1.2-31.7z"
+sha256 = "a050a1f6b632cf3a5b326fe6fb863790ce4d52d55fba9c6a7645b42599660e18"
+download_bytes = 10238219
+filename = "ImageMagick-7.1.2-31.7z"
+source_directory = "ImageMagick-7.1.2-31"
+
+[[source]]
+rank = 2
+id = "fmt"
+label = "fmt"
+version = "12.2.0"
+release_page = "https://github.com/fmtlib/fmt/releases/tag/12.2.0"
+url = "https://github.com/fmtlib/fmt/releases/download/12.2.0/fmt-12.2.0.zip"
+sha256 = "a2f4a8d51178f954e4c339007f77edd76ba0cb2e36f87a48e5a5403d9be5878f"
+download_bytes = 1486029
+filename = "fmt-12.2.0.zip"
+source_directory = "fmt-12.2.0"
+
+[[source]]
+rank = 3
+id = "expat"
+label = "Expat"
+version = "2.8.4"
+release_page = "https://github.com/libexpat/libexpat/releases/tag/R_2_8_4"
+url = "https://github.com/libexpat/libexpat/releases/download/R_2_8_4/expat-2.8.4.tar.xz"
+sha256 = "656ae1cc8da3b4ea513bb4e254f33e6243938084c0ec6239da873376b09985a7"
+download_bytes = 519688
+filename = "expat-2.8.4.tar.xz"
+source_directory = "expat-2.8.4"
+
+[[source]]
+rank = 4
+id = "fontconfig"
+label = "Fontconfig"
+version = "2.18.3"
+release_page = "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/tags/2.18.3"
+url = "https://gitlab.freedesktop.org/fontconfig/fontconfig/-/archive/2.18.3/fontconfig-2.18.3.tar.gz"
+sha256 = "9ae01e1d53acdef56010c5451cd34aa41d325b2faccd8606448d8fa01b2496b3"
+download_bytes = 666753
+filename = "fontconfig-2.18.3.tar.gz"
+source_directory = "fontconfig-2.18.3"
+
+[[source]]
+rank = 5
+id = "cairo"
+label = "Cairo"
+version = "1.18.4"
+release_page = "https://cairographics.org/releases/"
+url = "https://cairographics.org/releases/cairo-1.18.4.tar.xz"
+sha256 = "445ed8208a6e4823de1226a74ca319d3600e83f6369f99b14265006599c32ccb"
+download_bytes = 32578804
+filename = "cairo-1.18.4.tar.xz"
+source_directory = "cairo-1.18.4"
+
+[[source]]
+rank = 6
+id = "bzip2"
+label = "bzip2"
+version = "1.0.8"
+release_page = "https://sourceware.org/pub/bzip2/"
+url = "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
+sha256 = "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+download_bytes = 810029
+filename = "bzip2-1.0.8.tar.gz"
+source_directory = "bzip2-1.0.8"
+
+[[source]]
+rank = 7
+id = "libtiff"
+label = "libtiff"
+version = "4.7.2"
+release_page = "https://gitlab.com/libtiff/libtiff/-/tags/v4.7.2"
+url = "https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz"
+sha256 = "4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88"
+download_bytes = 2409652
+filename = "tiff-4.7.2.tar.xz"
+source_directory = "tiff-4.7.2"

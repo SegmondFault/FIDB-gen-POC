@@ -1,0 +1,49 @@
+# Three-cell end-to-end MIPS recovery proof. Keep disarmed in Git; arming and
+# execution use an isolated runtime copy and ledger.
+schema_version = "fidb-queue/v1"
+name = "c-protobuf-mips-object-recovery-canary"
+
+[queue]
+armed = false
+max_workers = 2
+batch_order = ["c-protobuf-mips-object-recovery-canary"]
+poll_seconds = 1
+lease_seconds = 3600
+max_attempts = 1
+retry_backoff_seconds = 0
+retry_backoff_max_seconds = 0
+authority_failure_threshold = 1
+
+[schedule]
+enabled = false
+timezone = "Europe/Luxembourg"
+days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+start = "00:00"
+stop_claiming = "05:30"
+finish_started_batch = true
+
+[resources]
+min_available_memory_gib = 12
+min_free_disk_gib = 200
+max_load_per_cpu = 1.0
+max_temperature_c = 90
+
+[notifications]
+events = ["job-failed", "queue-drained", "resource-blocked"]
+outbox = "var/fidb-notifications/protobuf-mips-recovery-canary.jsonl"
+timeout_seconds = 10
+
+[watchdog]
+enabled = true
+cancel_grace_seconds = 30
+
+[[watchdog.stages]]
+stage = "ghidra-import-analysis"
+ceiling_seconds = 3600
+progress_stall_seconds = 600
+
+[[batch]]
+id = "c-protobuf-mips-object-recovery-canary"
+name = "Protobuf MIPS exact-object recovery canary"
+plan = "plans/materialized/canaries/c-protobuf-mips-object-recovery.toml"
+executions = 3

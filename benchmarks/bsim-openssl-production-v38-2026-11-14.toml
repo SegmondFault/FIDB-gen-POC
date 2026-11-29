@@ -1,0 +1,149 @@
+schema_version = "fidb-bsim-v38-production-observation/v1"
+status = "terminal-partial"
+recorded_at = "2026-11-14T16:30:00+01:00"
+campaign_id = "c10-bsim-fresh-sealed-generation-v38"
+batch_id = "production-01-openssl"
+library = "openssl"
+library_version = "3.5.8"
+terminal_queue_status = "idle"
+terminal_queue_counts = { complete = 3, failed = 3, queued = 0, leased = 0, running = 0 }
+pathological_quarantines = 3
+active_workers = 0
+worker_services_stopped = 6
+
+[authority]
+plan_path = "bsim/backfill-c10-fresh-v38.toml"
+plan_sha256 = "a01daa2921adc8ad6a89eae109f7f789ffea0c41d7d6f17b52670ba247ea8391"
+materialized_manifest_path = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/materialized-plan.json"
+materialized_manifest_sha256 = "b221e2c5d438d2c7e443092360dd50656100e90f34a7ab10ed9e89c5d35102b2"
+armed_queue_path = "bsim/backfill-c10-fresh-v38.armed.queue.toml"
+armed_queue_sha256 = "f49ce2d70b93d1b93879204a48214c1005bf1556ced7ba29f2a379a2f54c165e"
+arm_authority_id = "af96d344f1e89b3a33594cc46a44b9392126f6e8facd6daa8a6b3e236aef07c3"
+arm_receipt_sha256 = "f881fb897887e6889ae7e78cba694e1799d9b93ee841ef8a1f2a4798ad2fe887"
+admission_id = "f86f88d26f42ef5df92062e1577b01f66354158020b32408b40df152f1e091a9"
+admission_receipt_sha256 = "431e70f8267e2550d55c9f900929bd985e88fa6cd2b206745164e0554f24b4c2"
+runtime_manifest_sha256 = "b1cda80627f471da993492212e576c6e6d717fc83a9b3642b1f3cc57c2318a85"
+ghidra_patch_sha256 = "f771f91ac09f879aa7e706c7904511ce86788faff4ffb5a856b2e247495e6ebd"
+patched_software_modeling_jar_sha256 = "537f4e462b524083bba237989ded7a3574aa25184bfc6c0442f7e774161aa132"
+
+[population]
+reviewed_openssl_cells = 222
+complete_before_v38 = 216
+selected_v38_cells = 6
+published_by_v38 = 3
+quarantined_by_v38 = 3
+complete_after_v38 = 219
+coverage_after_v38_ppm = 986486
+
+[timing]
+initial_six_cell_wave_seconds = 1711
+successful_cell_seconds_min = 1660
+successful_cell_seconds_max = 1665
+failed_cell_seconds_min = 1708
+failed_cell_seconds_max = 1711
+retry_three_cell_wave_seconds = 1710
+campaign_execution_seconds = 3479
+initial_wave_cell_attempts_per_hour = 12.6
+published_cells_per_campaign_hour = 3.1
+
+[resources]
+host_physical_cores = 16
+workers = 6
+active_processor_count_per_java = 4
+successful_worker_cpu_seconds_min = 526
+successful_worker_cpu_seconds_max = 532
+two_attempt_worker_cpu_seconds_min = 1111
+two_attempt_worker_cpu_seconds_max = 1121
+worker_memory_peak_gib_min = 4.1
+worker_memory_peak_gib_max = 6.0
+worker_swap_peak_gib_max = 1.1
+hpc_planning_memory_gib_per_active_worker_min = 6
+hpc_planning_memory_gib_per_active_worker_max = 8
+
+[storage]
+v38_runtime_root_gib = 17
+production_attempt_evidence_gib = 15
+qualification_evidence_gib = 1.8
+successful_job_evidence_gib = 1.8
+two_attempt_failed_job_evidence_gib = 3.1
+sealed_publication_mib_per_cell = 15
+signature_bundle_mib_per_cell = 1.6
+interpretation = "Retained analyzed projects dominate storage; a retention tier is mandatory before wide HPC production."
+
+[[published_cells]]
+job_id = "job-210997f9bd6d0e157d28e6524fad4441a3982d98bf6356015adadf97838134a1"
+identity = "openssl@3.5.8:linux-mips32-be-gcc-12:optimization_o0"
+signature_count = 21711
+unique_vector_count = 9086
+semantic_sha256 = "ac475e685f274a40f593681f0c83154b64ae55564e6432a878af26ab29e5599a"
+cell_seal_sha256 = "bb82dcfc29b4bc2d5b809ac0b26d34de5b0a91f059c4a1eed358da5c966fc22a"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/production/production-01-openssl/coordinator-cells/job-210997f9bd6d0e157d28e6524fad4441a3982d98bf6356015adadf97838134a1/attempt-1"
+
+[[published_cells]]
+job_id = "job-4bf6b0f35032e75320da60c21db942b4098c818f7a576098b9d79d5076e92448"
+identity = "openssl@3.5.8:linux-mips32-be-gcc-13:optimization_o0"
+signature_count = 21711
+unique_vector_count = 9086
+semantic_sha256 = "f314d2cf2dbd4f3ff7b0b5dec9d0c07a8ad80c663ffecdf58287da996653b517"
+cell_seal_sha256 = "f94568a3a475c7e5666cc45cfba839df2bcf0a3d21399cd3849fb72cf2fdfe91"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/production/production-01-openssl/coordinator-cells/job-4bf6b0f35032e75320da60c21db942b4098c818f7a576098b9d79d5076e92448/attempt-1"
+
+[[published_cells]]
+job_id = "job-4b2cd4b865de0568e045f8ea38b3d34bad9574b4029c129b38f86f63089c18f0"
+identity = "openssl@3.5.8:linux-mips32-be-gcc:optimization_o0"
+signature_count = 21711
+unique_vector_count = 9081
+semantic_sha256 = "704605e0cc1c77e0760b8751126878849c16c1ed2859adb4fb9ba99ba62a2f76"
+cell_seal_sha256 = "b283ad94c6c4d732d25647bc0b2c14103e0aa2ca24aa52f3137d9047e40a9457"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/production/production-01-openssl/coordinator-cells/job-4b2cd4b865de0568e045f8ea38b3d34bad9574b4029c129b38f86f63089c18f0/attempt-1"
+
+[[quarantined_cells]]
+job_id = "job-aebb76b2c5163a847dc0a617ee946710bd6371aaac841bc6cea5ca8dbb4b233d"
+identity = "openssl@3.5.8:linux-arm32-gcc-12:optimization_o3"
+attempts = 2
+signature_count = 15102
+semantic_sha256_attempt_1 = "dd9da0d6f0ad5dd4eb47998619d86704ec9e943e4763f742f6e2b05453c78af4"
+semantic_sha256_attempt_2 = "dd9da0d6f0ad5dd4eb47998619d86704ec9e943e4763f742f6e2b05453c78af4"
+semantic_repeat = true
+explicit_omissions = ["default_fixup_args"]
+unexplained_missing = ["ASN1_ITEM_get", "EVP_PKEY_meth_get0", "ssl3_ctrl", "ssl3_ctx_ctrl"]
+missing_set_repeat = true
+failure_class = "Ghidra Bad instruction count exceeded / no pcode"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/coordinator-evidence/job-aebb76b2c5163a847dc0a617ee946710bd6371aaac841bc6cea5ca8dbb4b233d"
+
+[[quarantined_cells]]
+job_id = "job-b6fe7b6f7442993d2761b7063ea99a57907b596b35e5a080bea5473fa5228533"
+identity = "openssl@3.5.8:linux-arm32-gcc-13:optimization_o3"
+attempts = 2
+signature_count = 15102
+semantic_sha256_attempt_1 = "d5f3b38d55e86f9e49d46005d21ef5acef8206e7a669f4056320a0bda3df305b"
+semantic_sha256_attempt_2 = "d5f3b38d55e86f9e49d46005d21ef5acef8206e7a669f4056320a0bda3df305b"
+semantic_repeat = true
+explicit_omissions = ["default_fixup_args"]
+unexplained_missing = ["ASN1_ITEM_get", "EVP_PKEY_meth_get0", "ssl3_ctrl", "ssl3_ctx_ctrl"]
+missing_set_repeat = true
+failure_class = "Ghidra Bad instruction count exceeded / no pcode"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/coordinator-evidence/job-b6fe7b6f7442993d2761b7063ea99a57907b596b35e5a080bea5473fa5228533"
+
+[[quarantined_cells]]
+job_id = "job-e27551e8639e3536697ad2f2bcaea3b3012659a45e97b59ca103ee67efc3b70d"
+identity = "openssl@3.5.8:linux-arm32-gcc:optimization_o3"
+attempts = 2
+signature_count = 15093
+semantic_sha256_attempt_1 = "33608788f3c983be7dfce83af7be00272ae5c04e91599e80fbb417db0d975a0a"
+semantic_sha256_attempt_2 = "b1b96d10affe0f8f10302ad6217b037116d35fd9ee384d808dfb7e383e726441"
+semantic_repeat = false
+semantic_difference_program = "0542-libcrypto-lib-p8_pkey.o"
+semantic_difference_function = "d2i_PKCS8_PRIV_KEY_INFO"
+semantic_difference = "one vector feature entry; emitted function and edge counts unchanged"
+explicit_omissions = ["default_fixup_args.part.0"]
+unexplained_missing = ["ASN1_ITEM_get", "EVP_PKEY_meth_get0", "fix_ecdh_cofactor", "ssl3_ctrl", "ssl3_ctx_ctrl"]
+missing_set_repeat = true
+failure_class = "Ghidra Bad instruction count exceeded / no pcode, plus residual vector variation"
+evidence = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v38/coordinator-evidence/job-e27551e8639e3536697ad2f2bcaea3b3012659a45e97b59ca103ee67efc3b70d"
+
+[interpretation]
+race_patch_result = "The named Ghidra 12.2 lazy-cache race remained fixed on the MIPS sentinel and all three MIPS production cells passed."
+arm_result = "All ARM missing-function sets repeated exactly; one ARM lane nevertheless changed one full vector between attempts."
+admission_result = "No ARM output was published. The strict reconciliation gate and two-attempt quarantine policy worked."
+reporting_defect = "The v38 reconciler labelled partially emitted Programs zero-signature and inflated unexplained counts. It did not weaken admission. The post-campaign implementation records exact incomplete-vectorized rows and writes reconciliation before admission."

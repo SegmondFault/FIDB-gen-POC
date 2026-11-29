@@ -1,0 +1,48 @@
+schema_version = "fidb-bsim-materialized-preview-receipt/v1"
+id = "c53-bsim-materialized-preview-2026-10-08"
+status = "preview-only-disarmed"
+
+[authority]
+plan = "bsim/backfill-c53-v1.toml"
+plan_sha256 = "1890ca318f246b644de2a830a0d8e89aa68b848be814c389ef619ecc9154f427"
+source_population_sha256 = "a72c136ed70e1d18e7f0288e50bf8a906740b2879e96fdc666c53781a73b944a"
+planner = "scripts/plan_bsim_backfill.py"
+planner_sha256 = "34ed9d0aefc61e81b0dee5ea3f4a98c706b7c56eaf43b9541dc362ad69284690"
+
+[manifest]
+path = "var/diagnostics/c53-bsim-materialized-work-plan-20261008-v8.json"
+sha256 = "77052ba6481991392cab8ae981a0e6fc0ba66a953b1ee6b10efb2f116331058b"
+bytes = 17626142
+work_items = 9750
+compatibility_lanes = 10
+project_apparent_bytes = 1866278379276
+input_apparent_bytes = 49241480428
+filesystem_free_bytes_at_preview = 829670821888
+
+[canary_chunks]
+chunks = 11
+cells = 43
+max_cells_observed = 5
+max_project_apparent_bytes_observed = 4849529977
+max_fid_attempted_functions_observed = 298819
+oversized_single_cells = 1
+
+[production_chunks]
+chunks = 459
+cells = 9707
+max_cells_observed = 32
+max_project_apparent_bytes_observed = 9995473038
+max_fid_attempted_functions_observed = 345990
+oversized_single_cells = 16
+
+[execution_contract]
+require_explicit_chunk_id = true
+max_active_chunks = 1
+auto_advance = false
+production_authorized = false
+note = "Bounds are conservative planning units, not a wall-time claim. Worker count is resolved from a workload-specific benchmark and live hardware gates; only the small-cell class is currently qualified. Completing a chunk never starts another."
+
+[provenance_limit]
+cells_with_analysis_policy_from_sealed_timing = 7704
+cells_with_analysis_policy_inferred_from_sealed_default_profile_and_current_policy_authority = 2046
+note = "The 2,046 older cells are bound by the explicit C10 analysis-policy compatibility bridge; the bridge is not represented as historical timing proof and remains production-disallowed until the larger canaries pass."

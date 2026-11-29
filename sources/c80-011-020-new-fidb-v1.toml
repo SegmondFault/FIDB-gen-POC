@@ -1,0 +1,67 @@
+schema_version = "fidb-source-pack/v1"
+id = "c80-011-020-new-fidb-v1"
+label = "C80 four-source ranks 11-20 five new FIDB subjects"
+language_id = "c"
+study_path = "coverage/c80-ranks-11-20-fidb-ingestion-v1.toml"
+selection_date = "2026-09-22"
+release_policy = "The five reviewed subjects absent from the sealed C31 corpus. Exact source rows are retained from the reviewed ten-subject operational source pack sources/c80-011-020-v1.toml."
+
+[[source]]
+rank = 1
+id = "libltdl"
+label = "GNU libltdl (from libtool)"
+version = "2.6.2"
+release_page = "https://formulae.brew.sh/formula/libtool"
+url = "https://mirrors.kernel.org/gnu/libtool/libtool-2.6.2.tar.xz"
+sha256 = "2ef1067c16c97db930fd740cc9bc3d3ba9a583804ae5ac42cc3e8719e49e191e"
+download_bytes = 1093564
+filename = "libtool-2.6.2.tar.xz"
+source_directory = "libtool-2.6.2"
+
+[[source]]
+rank = 2
+id = "freetype"
+label = "FreeType"
+version = "2.14.3"
+release_page = "https://sourceforge.net/projects/freetype/files/freetype2/2.14.3/"
+url = "https://sourceforge.net/projects/freetype/files/freetype2/2.14.3/freetype-2.14.3.tar.xz/download"
+sha256 = "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
+download_bytes = 2670220
+filename = "freetype-2.14.3.tar.xz"
+source_directory = "freetype-2.14.3"
+
+[[source]]
+rank = 3
+id = "harfbuzz"
+label = "HarfBuzz"
+version = "14.4.0"
+release_page = "https://github.com/harfbuzz/harfbuzz/releases/tag/14.4.0"
+url = "https://github.com/harfbuzz/harfbuzz/releases/download/14.4.0/harfbuzz-14.4.0.tar.xz"
+sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+download_bytes = 20107692
+filename = "harfbuzz-14.4.0.tar.xz"
+source_directory = "harfbuzz-14.4.0"
+
+[[source]]
+rank = 4
+id = "libxcb"
+label = "XCB client library"
+version = "1.17.0"
+release_page = "https://formulae.brew.sh/formula/libxcb"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz"
+sha256 = "599ebf9996710fea71622e6e184f3a8ad5b43d0e5fa8c4e407123c88a59a6d55"
+download_bytes = 455208
+filename = "libxcb-1.17.0.tar.xz"
+source_directory = "libxcb-1.17.0"
+
+[[source]]
+rank = 5
+id = "libdbus"
+label = "D-Bus client library"
+version = "1.16.2"
+release_page = "https://formulae.brew.sh/formula/dbus"
+url = "https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz"
+sha256 = "0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2"
+download_bytes = 1115644
+filename = "dbus-1.16.2.tar.xz"
+source_directory = "dbus-1.16.2"

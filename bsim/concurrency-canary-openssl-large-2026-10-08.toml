@@ -1,0 +1,82 @@
+schema_version = "fidb-bsim-capture-concurrency-canary/v1"
+id = "reference-host-openssl-large-10-32-28-2026-10-08"
+status = "pass-10-reject-32-censor-28-diagnostic-not-production-admission"
+executed_on = "2026-10-08"
+
+[authority]
+plan_sha256 = "1890ca318f246b644de2a830a0d8e89aa68b848be814c389ef619ecc9154f427"
+materialized_work_plan_sha256 = "77052ba6481991392cab8ae981a0e6fc0ba66a953b1ee6b10efb2f116331058b"
+selection_sha256 = "8b76f9d009b1da414116d90dfeef6d0cc9af05b243d8e66b1aa13380291a8e27"
+benchmark_engine_sha256 = "c791b6597768cb96933b834dbd4034751c3849623dd90bc51697b55bdce3d56c"
+workload_driver_sha256 = "75b26ef200a6fab5d7988f9dc73e27ea20070bf4405bd753791d2b6287d96e25"
+
+[selection]
+library = "openssl"
+cells = 32
+minimum_programs_per_cell = 1100
+rule = "smallest project apparent bytes, then exact identity"
+outer_worker_unit = "one independent cell capture process"
+jvm_active_processor_count_per_worker = 4
+expected_ghidra_shared_pool_threads_per_worker = 5
+
+[result]
+compact_result = "bsim/concurrency-canary-openssl-large-2026-10-08.json"
+compact_result_sha256 = "85a383dfc9fbb852f8dc9e305923c7ad5ed5fd36390d6968bd03c798b89e82e1"
+workers_tested = [10, 32, 28]
+workers_qualified = [10]
+workers_rejected = [32]
+workers_censored = [28]
+semantic_equality_for_common_passing_cells = true
+
+[result.workers_10]
+status = "pass"
+cohort_result = "var/diagnostics/bsim-capture-concurrency-openssl-large-20261008-v1/workers-10/cohort-result.json"
+cohort_result_sha256 = "fb767075a65a7067f7b1c6b62c7050afaf8272d0ef9361f2a581709ce6852423"
+cells_passed = 32
+cells_failed = 0
+wall_seconds = 3860.0568071870075
+cells_per_minute = 0.497402003484955
+peak_matching_rss_bytes = 6836264960
+maximum_cpu_temperature_c = 93.875
+
+[result.workers_32]
+status = "reject"
+cohort_result = "var/diagnostics/bsim-capture-concurrency-openssl-large-20261008-v1/workers-32/cohort-result.json"
+cohort_result_sha256 = "46a3f213af98daa65e7fc999a9bb18b56491974c1e7b449e592d3207099c5406"
+cells_passed = 6
+cells_failed = 26
+wall_seconds = 1036.7823225219909
+passing_cells_per_minute = 0.3472281372568898
+peak_matching_rss_bytes = 18615541760
+maximum_cpu_temperature_c = 89.75
+function_errors_per_failed_cell = 2
+failed_functions = ["ossl_aes_gcm_encrypt_avx512", "ossl_aes_gcm_decrypt_avx512"]
+reason = "contention crossed Ghidra's fixed 30-second per-function decompiler timeout and made the affected signature populations incomplete"
+
+[result.workers_28]
+status = "censored-no-interpretation"
+exit_code = 130
+capture_results = 0
+signature_files_observed = 97
+reason = "operator interruption immediately after the 32-worker result to return the workstation for interactive use"
+
+[hardware_resolution]
+policy = "bsim/worker-scaling-large-openssl-v1.toml"
+policy_sha256 = "fa0007cc8ea101d1a718ad3d435b648a5d2f4acd451eac8410f09df5a803d53e"
+receipt = "var/diagnostics/bsim-capture-concurrency-openssl-large-20261008-v1/hardware-resolution-large.json"
+receipt_sha256 = "f3bd8887e052ecbdcbb6b90a97121092bbf69db85b54b8236c3c1920fa7eea3f"
+resolved_workers = 10
+production_authorized = false
+
+[retained_diagnostics]
+workers_10_apparent_bytes = 766869030
+workers_32_apparent_bytes = 38547263880
+workers_28_apparent_bytes = 40676551002
+note = "The rejected 32-worker and censored 28-worker trees remain diagnostic/failure evidence. They are not source projects or production assets and were not deleted during this qualification."
+
+[decision]
+workload_class = "large-openssl-1100-plus-programs"
+reference_host_workers = 10
+hard_ceiling = 10
+production_authorized = false
+note = "This is a workload-specific semantic-safety ceiling. It does not replace the separate small-cell and exact 26-Program libssh2 policies, qualify GMP, or arm the C53 campaign."

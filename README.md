@@ -1,279 +1,200 @@
-# FIDB worker proof of concept
+# FIDB Factory
 
-This repository is a small, inspectable proof of concept that builds Ghidra
-Function ID databases for two pinned C libraries on one native Linux toolchain.
-It demonstrates a constrained path from a library name to a non-empty FIDB and a
-CSV evidence manifest:
+FIDB Factory is an inspectable research system for building, validating and
+exporting Ghidra Function ID databases from pinned C-library source releases.
+It explores breadth across compilers, compiler generations, targets, ABIs and
+bounded build treatments while preserving the provenance of every result.
+
+The current project is larger than a demonstration script. It includes:
+
+- a TOML-authoritative build matrix and campaign programme;
+- host-scoped managed and external toolchain/emulator providers;
+- local and remote worker coordination with durable SQLite state;
+- Ghidra FID/FIDBF production and linked-image reference populations;
+- portable Ghidra BSim signature capture from sealed object evidence;
+- per-cohort machine validation and corpus-level hash-discrimination evidence;
+- dry-run-first retention and evidence-preserving recovery; and
+- safeguarded, checksum-verified database export.
+
+The active research programme is focused on C libraries. Some libraries contain
+or expose C++ code, but additional language programmes are future work.
+
+## How the pieces fit
 
 ```text
-library name
-  -> reviewed, hash-pinned recipe
-  -> source download and SHA-256 verification
-  -> fixed Python build adapter
-  -> native GNU GCC compilation and ELF validation
-  -> Ghidra analysis and FID generation
-  -> one FIDB and one manifest row per build cell
+reviewed source + recipe + target + toolchain + treatment
+                          │
+                          ▼
+                 exact resolved build cell
+                          │
+                compile and validate objects
+                          │
+                 Ghidra analysis and FID
+                          │
+                   sealed cell evidence
+                          │
+          validation ─────┼───── retention
+                          │
+                lane/index construction
+                          │
+                  safeguarded export
 ```
 
-The caller supplies a library name, the configured route and a treatment. It
-cannot supply a URL, compiler command or shell fragment.
+TOML records intent. The coordinator ledger records mutable execution state.
+Seals, checksums and manifests record what actually happened. None of those
+layers is inferred from another merely because a file exists.
 
-## Demonstrated scope
+## Start here
 
-The supported demonstration is deliberately narrow:
+The complete documentation map is in [`docs/README.md`](docs/README.md).
 
-- host and target: native Linux x86-64;
-- toolchain: `/usr/bin/gcc`, `/usr/bin/ar` and `/usr/bin/ranlib` (the validated
-  Fedora host used GNU GCC and GNU binutils);
-- Ghidra language and compiler specification: `x86:LE:64:default` and `gcc`;
-- libraries: zlib 1.3.1 and bzip2 1.0.7;
-- treatment: `baseline_o2` (`-O2`, compiled without `-g` or LTO, frame pointer
-  retained); and
-- profile: `smoke`.
+| Subject | Document |
+| --- | --- |
+| End-to-end build path | [`docs/architecture/pipeline.md`](docs/architecture/pipeline.md) |
+| Toolchain packs and targets | [`docs/architecture/toolchains.md`](docs/architecture/toolchains.md) |
+| Emulator providers | [`emulators/README.md`](emulators/README.md) |
+| Lane databases and compaction | [`docs/architecture/lane-databases.md`](docs/architecture/lane-databases.md) |
+| Machine/ecological validation | [`validation/README.md`](validation/README.md) |
+| Hash discrimination | [`docs/validation/hash-discrimination.md`](docs/validation/hash-discrimination.md) |
+| Retention and garbage collection | [`docs/operations/retention.md`](docs/operations/retention.md) |
+| Database export | [`docs/operations/export.md`](docs/operations/export.md) |
+| BSim evidence capture | [`docs/operations/agent-runbook.md#bsim-evidence-capture`](docs/operations/agent-runbook.md#bsim-evidence-capture) |
+| Operator recovery | [`operations/RECOVERY_RUNBOOK.md`](operations/RECOVERY_RUNBOOK.md) |
+| Maintainer and agent entrypoint | [`AGENTS.md`](AGENTS.md) |
+| Detailed agent handoff | [`docs/operations/agent-runbook.md`](docs/operations/agent-runbook.md) |
+| Generated artifact boundaries | [`docs/artifact-boundaries.md`](docs/artifact-boundaries.md) |
+| Proposed engineering improvements | [`dev_notes.md`](dev_notes.md) |
 
-The latest local end-to-end validation completed both libraries on Fedora Linux
-x86-64 with native GNU GCC. Its Ghidra installation metadata reported version
-12.1.2 and release name `DEV`; it must not be represented as an official Ghidra
-12.1.2 release. Evidence intended for sharing should identify the actual Ghidra
-build recorded by the generated manifest.
+Historical design notes live under `docs/history/`. They explain why decisions
+were made but are not current execution authority.
 
-macOS, Windows, cross-compilers, non-x86 processors, alternate optimization
-treatments and arbitrary upstream projects are outside this PoC's supported and
-validated scope. The GNU identity check uses the `Free Software Foundation`
-copyright marker instead of a distribution-specific first-line banner. This is
-compatible with conventional Fedora, Arch, Debian and Ubuntu GCC output, but the
-successful validation above is the claim being made—not a multi-distribution test
-matrix.
+## Repository layout
 
-The two reviewed recipes exercise different upstream build shapes:
+```text
+src/fidb_poc/       Python worker, coordinator, validation and export code
+ghidra_scripts/     Ghidra-side analysis and FID scripts
+control-panel/      Web control panel
+recipes/            Reviewed library and malware build recipes
+sources/            Source acquisition authorities and locks
+targets/            Target/ABI catalogue
+toolchains/         Toolchain routes, packs, profiles and qualifications
+emulators/          Host-scoped managed and external emulator providers
+performance/        Host detection and execution profiles
+bsim/               Reviewed BSim capture, dispatch and generation authorities
+batches/            Reviewed width-batch definitions
+campaigns/          Long-horizon corpus programmes
+plans/              Reviewed plans plus deterministic materialisations
+validation/         Validation methods, schedules and evidence contracts
+lanes/              Lane and sublane definitions
+retention/          Retention policy
+export/             Export authority
+operations/         Service templates and recovery procedures
+docs/               Stable documentation and historical records
+tests/              Backend regression tests
+```
 
-| Library | Version | Build shape | Worker adapter |
-| ------- | ------: | ----------- | -------------- |
-| zlib | 1.3.1 | Autoconf | fixed Autoconf adapter |
-| bzip2 | 1.0.7 | Make | fixed Make adapter |
+Generated `artifacts/`, `var/` and `work/` trees are local state. They are not
+part of a source-only checkout and must be transferred through their own
+evidence or export manifests.
 
-## Requirements
+## QEMU and host compatibility
 
-Run the PoC from the repository's source checkout. The Python wheel is not a
-standalone distribution: runtime configuration, recipes and Ghidra scripts remain
-checkout-local.
+The control plane is not tied to the host that performs compilation. Workers
+advertise their host, toolchain and emulator capabilities, and the scheduler
+must assign only compatible work. The first managed emulator provider is the
+standard static QEMU user-mode suite for an x86-64 Linux worker; it is one
+provider implementation, not a project-wide platform requirement.
 
-The host needs:
-
-- Linux x86-64;
-- Python 3.10 or newer and [`uv`][1];
-- native GNU GCC at `/usr/bin/gcc`, `ar` and `ranlib` at `/usr/bin/ar` and
-  `/usr/bin/ranlib`, plus `make`, a POSIX `sh`, and `file`;
-- Ghidra with `support/analyzeHeadless` plus the compatible PyGhidra components;
-  and
-- Java 21.
-
-`GHIDRA_HEADLESS` is required for the supported Linux run; the worker does not
-auto-discover Linux Ghidra installations. Set it to a path valid in the shell
-that runs the worker. A host installation might use:
+On a matching host, pull and inspect the checksum-pinned provider without a
+global package installation or `binfmt_misc` registration:
 
 ```sh
-export GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless
+uv run fidb-poc emulator status --project-root .
+uv run fidb-poc emulator pull --project-root .
+uv run fidb-poc emulator status --project-root . --probe
 ```
 
-If the same host installation is mounted into a Toolbx or other container, its
-path may instead be:
+An existing QEMU installation on another host can be declared in the ignored
+`emulators/local.toml` using [`emulators/local.example.toml`](emulators/local.example.toml).
+The resolved executable paths, versions and SHA-256 values become provenance.
+If a host has neither a matching managed provider nor an external one, the
+control plane remains usable and execution can be dispatched to a compatible
+worker.
 
-```sh
-export GHIDRA_HEADLESS=/run/host/opt/ghidra/support/analyzeHeadless
-```
+## Development setup
 
-The `/run/host` path is container-specific and should not be used from the host
-shell. If Java 21 is not on `PATH`, set `JAVA_HOME` to its JDK directory. Some
-containers may also require `JDK_JAVA_OPTIONS=-XX:-UseContainerSupport` for Java
-home discovery; it is not normally needed on the host.
-
-## Run the demonstration
-
-From the repository root, install the locked Python environment, inspect the plan
-and check the configured tools:
+Python 3.10 or newer is supported and the locked environment is managed with
+`uv`. The current complete production matrix is qualified on an x86-64 Linux
+worker; other hosts can operate the control plane, declare compatible local
+providers, or dispatch execution to remote workers.
 
 ```sh
 uv sync --locked
-
-uv run fidb-poc \
-  --plan \
-  --route linux-x86_64-gnu-gcc \
-  --profile smoke
-
-uv run fidb-poc \
-  --doctor \
-  --route linux-x86_64-gnu-gcc
+uv run fidb-poc --help
 ```
 
-Then run a clean end-to-end build:
+Read-only health checks:
 
 ```sh
-GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless \
-  uv run fidb-poc --fresh \
-    --route linux-x86_64-gnu-gcc \
-    --profile smoke
+uv run fidb-poc queue status --full
+uv run fidb-poc queue doctor --include-inactive --services
+uv run fidb-poc materialize-batches --project-root . --check
 ```
 
-With no `--library`, the worker uses the name-only request queue in `worker.json`
-and builds both libraries. To build only zlib, add `--library zlib`. A successful
-two-library run ends with:
-
-```text
-Result: complete=2
-Manifest: .../output/fidb_manifest.csv
-```
-
-A real build exits nonzero if any requested cell does not reach `complete`, so
-shell automation and CI cannot mistake a printed `build_failed` or `fid_failed`
-result for success. `--plan` performs no download, compilation or Ghidra work.
-
-## Run the notebook
-
-The walkthrough in `notebooks/demo.ipynb` uses the optional notebook dependency
-group. From the repository root, install that group and start Jupyter with the
-project environment and the host Ghidra path:
+Backend verification:
 
 ```sh
-uv sync --locked --group notebook
-
-GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless \
-  uv run --group notebook jupyter lab notebooks/demo.ipynb
-```
-
-Inside Toolbx, use
-`GHIDRA_HEADLESS=/run/host/opt/ghidra/support/analyzeHeadless` instead. If that
-container cannot discover Java correctly, also set
-`JDK_JAVA_OPTIONS=-XX:-UseContainerSupport` as described above. Start Jupyter
-from the repository root so the notebook uses this checkout and its locked
-environment.
-
-The notebook executes a real zlib build and a LanguageID diagnostic probe. It
-therefore recreates `work/` and `output/`, including a candidate FIDB, CSV
-reports and a PNG chart. Remove those generated directories after the demo when
-preparing a source-only handoff.
-
-## Inputs, evidence and temporary outputs
-
-`recipes/*.json` is the reviewed source catalogue. Each recipe declares the
-canonical name and version, archive URL and SHA-256, expected source markers,
-build system and expected static archive. A recipe cannot contain a command.
-
-`worker.json` is trusted operator configuration for the single Linux route, one
-treatment and one profile. It is not untrusted request data.
-
-A real run creates temporary working state and evidence:
-
-```text
-work/                         downloaded/extracted source, builds, logs, Ghidra projects
-output/fidb/                  generated per-cell FIDBs
-output/fidb_manifest.csv      result and provenance rows
-```
-
-`--fresh` removes `work/` and `output/` at the start and then recreates them during
-the run. It is a clean-build option, not a post-run cleanup option.
-
-Without `--fresh`, only a hash-verified downloaded source archive may be reused.
-Every real run still replaces the worker-managed extracted sources, builds, logs,
-Ghidra state, current FIDBs and manifest. Paths outside those managed locations
-are not part of the cleanup.
-
-These directories are intentionally ignored and are not source deliverables. A
-source-only handoff must omit `work/`, `output/`, `.venv/`, `.idea/`, Python caches
-and notebook execution outputs. Prefer producing a handoff from a real clean Git
-checkout or an explicit source allowlist rather than archiving an active working
-directory. At minimum, remove the generated roots after preserving any evidence
-that is meant to be reviewed:
-
-```sh
-rm -rf -- work output
-```
-
-The manifest and FIDBs are evidence for a particular execution, not permanent
-proof embedded in the source distribution. Share them separately when execution
-evidence is required.
-
-## Safety and authority boundary
-
-The worker resolves a library name through a deterministic catalogue, verifies the
-downloaded bytes, selects a fixed adapter, validates the compiler and output
-formats, and asks Ghidra to populate the FIDB. Unknown names, hash mismatches,
-missing markers, wrong compiler identities, wrong binary formats, population-count
-mismatches and empty FIDBs fail closed.
-
-An approved source archive still contains executable upstream build logic such as
-`configure` and Makefiles. A SHA-256 check establishes which bytes were run; it
-does not make those bytes safe. This PoC assumes reviewed pinned upstreams, a
-controlled environment without unreviewed compiler/linker overrides, and a
-least-privileged non-sensitive host.
-
-Production hardening is explicitly deferred. This PoC does not claim:
-
-- sandboxed hostile-source execution;
-- support for additional operating systems, architectures, compilers or projects;
-- byte-for-byte reproducibility across independent hosts;
-- signed releases, SBOM/SPDX output or an external authority database;
-- a standalone installable worker package;
-- continuous Ghidra integration in hosted CI; or
-- production publication, retention or merged route-pack workflows.
-
-This source snapshot does not contain a project `LICENSE` file or license
-metadata. Do not treat access to the files as permission to redistribute them;
-an external handoff needs owner-approved terms or a confirmed governing private
-agreement.
-
-## Requests without recipes
-
-If a requested library has no approved recipe, the worker fails closed and records
-the request in `recipe_requests/pending.csv`. This file is a human-review queue,
-not an executable recipe. For example:
-
-```sh
-uv run fidb-poc \
-  --plan \
-  --library libpng \
-  --route linux-x86_64-gnu-gcc \
-  --request-priority 1
-```
-
-Priorities are `0` for a campaign or analyst request, `1` for a ranked catalogue
-and `2` for discovery. Adding a recipe or adapter is an ordinary reviewed source
-change.
-
-## Verification
-
-The deterministic unit and formatting checks do not download library source or run
-Ghidra:
-
-```sh
-uv run python -m unittest discover -s tests -v
+uv run python -m unittest discover -s tests -q
 uv run black --check src tests ghidra_scripts
 ```
 
-GitHub Actions runs those checks on Python 3.14 only; it does not run Ghidra. The
-actual supported demonstration is the explicit host command in **Run the
-demonstration**. An opt-in live zlib check is also available when the host has
-network access, the native toolchain and Ghidra:
+Control-panel verification:
 
 ```sh
-GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless \
-FIDB_RUN_LIVE_SMOKE=1 \
-  uv run python -m unittest tests.test_live_smoke -v
+cd control-panel
+npm ci
+npm run test
+npm run lint
+npx tsc --noEmit
+npm run build
 ```
 
-## Code map
+Note: The control panel is mostly a collection of ideas of what a future control panel could/should look like. It needs a solid tidy up, though it is useful as an aide memoir on the many noving parts.
 
-| Path | Responsibility |
-| ---- | -------------- |
-| `src/fidb_poc/cli.py` | command-line boundary and exit status |
-| `src/fidb_poc/config.py` | recipe, route and treatment validation |
-| `src/fidb_poc/adapters.py` | fixed Autoconf/Make command construction |
-| `src/fidb_poc/pipeline.py` | retrieval, build isolation, validation, Ghidra and manifest output |
-| `ghidra_scripts/populate_library_fid_databases.py` | FID database population adapter |
-| `recipes/` | reviewed name-to-source catalogue |
+See [`operations/README.md`](operations/README.md) for installing and operating
+the coordinator, workers and control panel. Do not arm work merely to test the
+interface; use the read-only checks and disarmed materialisers first.
 
-The repository also contains an experimental `fidb-language-probe` analysis
-utility. It is not part of the supported worker demonstration or the validation
-claim above.
+## Authority and safety
 
-[1]: https://docs.astral.sh/uv/
+The caller selects reviewed identities. It cannot provide a compiler command,
+source URL or shell fragment. The worker resolves those identities through
+versioned TOML, validates pinned source bytes and compiler identity, checks
+output formats and rejects incomplete or mismatched provenance.
+
+Pinned source archives still contain upstream build logic such as `configure`
+scripts and Makefiles. A digest proves which bytes were used; it does not make
+them safe. The current system assumes reviewed upstreams and a controlled,
+least-privileged build host. It is not a sandbox for hostile source.
+
+Apple SDK material is never redistributed by this repository. Apple-targeted
+work crosses the documented external-worker boundary and remains subject to the
+applicable Apple agreements.
+
+## Generated data and rollback
+
+Never delete evidence-bearing output just to clean `git status` or recover disk
+space. Use the retention collector, review its dry run, honour holds and verify
+that lane/import/export relationships have durable receipts before applying a
+cleanup plan.
+
+Experimental database compaction, matching engines and validation policies keep
+their inputs and previous generations so that results can be ablated or rolled
+back. The stable contracts are documented; experiment histories are retained
+under `docs/history/`.
+
+## Licence
+
+The project is licensed under the Apache License, Version 2.0. See
+[`LICENSE`](LICENSE). Project lineage and contribution attribution are recorded
+in [`CONTRIBUTORS.md`](CONTRIBUTORS.md) and the Git history.

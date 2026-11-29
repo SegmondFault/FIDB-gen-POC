@@ -1,0 +1,37 @@
+schema_version = "fidb-bsim-cache-race-treatment/v1"
+recorded_at = "2026-11-14"
+classification = "stable-within-and-between-frozen-project-arms"
+scope = "openssl@3.5.8:linux-mips32-le-gcc:optimization_o0"
+sealed_objects = 1110
+trial_count = 6
+trials_per_frozen_project_arm = 3
+java_active_processor_count = 4
+ghidra_default_thread_pool_size = 5
+signatures_per_trial = 21711
+unique_vectors_per_trial = 9075
+explicit_omissions_per_trial = 1
+semantic_sha256 = "51270f1a3e69141df10d9e03d74715657332567f6b0350997b459b7e2ee4210b"
+experiment_root = "var/fidb-bsim/experiments/openssl-bsim-fixed-project-patched-v38-20261114"
+summary = "var/fidb-bsim/experiments/openssl-bsim-fixed-project-patched-v38-20261114/experiment-summary.json"
+
+[treatment]
+patch_id = "ghidra-12.2-software-modeling-cache-init-sync-v1"
+patch_file = "patches/ghidra-12.2-bsim-cache-race.patch"
+patch_file_sha256 = "f771f91ac09f879aa7e706c7904511ce86788faff4ffb5a856b2e247495e6ebd"
+changed_methods = ["SettingsDBAdapterV1.initNameMaps", "CallingConventionDBAdapterV0.populateCache"]
+change = "private to private synchronized"
+
+[runtime]
+original_software_modeling_jar_sha256 = "9bf753732d1bee51d0be655cbbfb55095a21b4d4ff9ddc965ee5c4c57faf50df"
+patched_software_modeling_jar_sha256 = "537f4e462b524083bba237989ded7a3574aa25184bfc6c0442f7e774161aa132"
+patched_software_modeling_source_zip_sha256 = "4c678f475978278b0621850693b0503ffc5c0cc226ef2ad44568b0c439149ad0"
+ghidra_execution_manifest_sha256 = "b1cda80627f471da993492212e576c6e6d717fc83a9b3642b1f3cc57c2318a85"
+ghidra_execution_regular_files = 5325
+ghidra_subtree_manifest_sha256 = "6f3e6b0f97ce9507f2cb8f70c2185edabe0414b362775f4ba6cc0f49c8b42c9a"
+
+[controls]
+untreated_four_core = "random extra omissions observed"
+active_processor_count_one = "random extra omissions remained"
+ghidra_pool_override_one = "random extra omissions remained"
+omission_threshold_changed = false
+passing_repeat_selected = false

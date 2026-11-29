@@ -1,0 +1,127 @@
+schema_version = "fidb-source-pack/v1"
+id = "c80-011-020-v1"
+label = "C80 four-source ranks 11–20 reviewed FIDB ingestion sources"
+language_id = "c"
+study_path = "coverage/c80-ranks-11-20-fidb-ingestion-v1.toml"
+selection_date = "2026-09-22"
+release_policy = "One exact reviewed operational source pin per reusable subject. zstd and PCRE2 intentionally retain the already-built operational archives after the extracted-tree equivalence review in sources/evidence/c80-011-020-operational-source-crosswalk-v1.json."
+
+[[source]]
+rank = 1
+id = "zstd"
+label = "Zstandard"
+version = "1.5.7"
+release_page = "https://github.com/facebook/zstd/releases/tag/v1.5.7"
+url = "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz"
+sha256 = "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+download_bytes = 2434947
+filename = "zstd-1.5.7.tar.gz"
+source_directory = "zstd-1.5.7"
+
+[[source]]
+rank = 2
+id = "libltdl"
+label = "GNU libltdl (from libtool)"
+version = "2.6.2"
+release_page = "https://formulae.brew.sh/formula/libtool"
+url = "https://mirrors.kernel.org/gnu/libtool/libtool-2.6.2.tar.xz"
+sha256 = "2ef1067c16c97db930fd740cc9bc3d3ba9a583804ae5ac42cc3e8719e49e191e"
+download_bytes = 1093564
+filename = "libtool-2.6.2.tar.xz"
+source_directory = "libtool-2.6.2"
+
+[[source]]
+rank = 3
+id = "freetype"
+label = "FreeType"
+version = "2.14.3"
+release_page = "https://sourceforge.net/projects/freetype/files/freetype2/2.14.3/"
+url = "https://sourceforge.net/projects/freetype/files/freetype2/2.14.3/freetype-2.14.3.tar.xz/download"
+sha256 = "36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f"
+download_bytes = 2670220
+filename = "freetype-2.14.3.tar.xz"
+source_directory = "freetype-2.14.3"
+
+[[source]]
+rank = 4
+id = "harfbuzz"
+label = "HarfBuzz"
+version = "14.4.0"
+release_page = "https://github.com/harfbuzz/harfbuzz/releases/tag/14.4.0"
+url = "https://github.com/harfbuzz/harfbuzz/releases/download/14.4.0/harfbuzz-14.4.0.tar.xz"
+sha256 = "2357ed966c6ced7bfa720b0640c0231065af01158fbea215093ffa15aed44371"
+download_bytes = 20107692
+filename = "harfbuzz-14.4.0.tar.xz"
+source_directory = "harfbuzz-14.4.0"
+
+[[source]]
+rank = 5
+id = "libxcb"
+label = "XCB client library"
+version = "1.17.0"
+release_page = "https://formulae.brew.sh/formula/libxcb"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz"
+sha256 = "599ebf9996710fea71622e6e184f3a8ad5b43d0e5fa8c4e407123c88a59a6d55"
+download_bytes = 455208
+filename = "libxcb-1.17.0.tar.xz"
+source_directory = "libxcb-1.17.0"
+
+[[source]]
+rank = 6
+id = "protobuf"
+label = "Protocol Buffers"
+version = "36.1"
+release_page = "https://formulae.brew.sh/formula/protobuf"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v36.1/protobuf-36.1.tar.gz"
+sha256 = "dc74fa582f559cbd31614ddfefb4868f43c919d7184bde514bb47f90c6025eb8"
+download_bytes = 7314419
+filename = "protobuf-36.1.tar.gz"
+source_directory = "protobuf-36.1"
+
+[[source]]
+rank = 7
+id = "gmp"
+label = "GMP"
+version = "6.3.0"
+release_page = "https://gmplib.org/"
+url = "https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz"
+sha256 = "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898"
+download_bytes = 2094196
+filename = "gmp-6.3.0.tar.xz"
+source_directory = "gmp-6.3.0"
+
+[[source]]
+rank = 8
+id = "pcre2"
+label = "PCRE2"
+version = "10.48"
+release_page = "https://github.com/PCRE2Project/pcre2/releases/tag/pcre2-10.48"
+url = "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.48/pcre2-10.48.tar.gz"
+sha256 = "ebcc25aadf2a51fa1fefa9b8bc9e7a79b3dae86870a0f1152a22e42befd46888"
+download_bytes = 2887260
+filename = "pcre2-10.48.tar.gz"
+source_directory = "pcre2-10.48"
+
+[[source]]
+rank = 9
+id = "lz4"
+label = "LZ4"
+version = "1.10.0"
+release_page = "https://github.com/lz4/lz4/releases/tag/v1.10.0"
+url = "https://github.com/lz4/lz4/releases/download/v1.10.0/lz4-1.10.0.tar.gz"
+sha256 = "537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b"
+download_bytes = 387114
+filename = "lz4-1.10.0.tar.gz"
+source_directory = "lz4-1.10.0"
+
+[[source]]
+rank = 10
+id = "libdbus"
+label = "D-Bus client library"
+version = "1.16.2"
+release_page = "https://formulae.brew.sh/formula/dbus"
+url = "https://dbus.freedesktop.org/releases/dbus/dbus-1.16.2.tar.xz"
+sha256 = "0ba2a1a4b16afe7bceb2c07e9ce99a8c2c3508e5dec290dbb643384bd6beb7e2"
+download_bytes = 1115644
+filename = "dbus-1.16.2.tar.xz"
+source_directory = "dbus-1.16.2"

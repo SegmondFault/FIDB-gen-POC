@@ -1,0 +1,79 @@
+schema_version = "fidb-priority-overlay/v1"
+id = "c80-ranks-11-20-fidb-ingestion-v1"
+label = "C80 four-source ranks 11–20 · reviewed FIDB ingestion subjects"
+state = "planned-disarmed"
+language_id = "c"
+cohort_size = 10
+selection_basis = "Published four-source ranks 11–20, screened as reusable native library subjects. The exact operational source decisions are pinned in sources/c80-011-020-v1.toml; zstd and PCRE2 reuse previously reviewed byte-equivalent source trees documented by sources/evidence/c80-011-020-operational-source-crosswalk-v1.json."
+component_policy = "Treat libtool as its reusable libltdl component and D-Bus as libdbus-1; exclude build tools, daemons and command-line programs from those subjects."
+scheduling_policy = "Reuse exact already-sealed FIDB evidence where the source SHA-256 matches. Build only missing subjects, keep the batch disarmed, and require target-edge qualification plus a full-path canary before admission."
+
+[[subject]]
+order = 1
+id = "zstd"
+source_family = "zstd"
+aliases = []
+research_key = "zstd"
+
+[[subject]]
+order = 2
+id = "libltdl"
+source_family = "libtool"
+aliases = ["libtool", "ltdl"]
+research_key = "libtool"
+
+[[subject]]
+order = 3
+id = "freetype"
+source_family = "freetype"
+aliases = []
+research_key = "freetype"
+
+[[subject]]
+order = 4
+id = "harfbuzz"
+source_family = "harfbuzz"
+aliases = []
+research_key = "harfbuzz"
+
+[[subject]]
+order = 5
+id = "libxcb"
+source_family = "libxcb"
+aliases = ["xcb"]
+research_key = "libxcb"
+
+[[subject]]
+order = 6
+id = "protobuf"
+source_family = "protobuf"
+aliases = ["libprotobuf"]
+research_key = "protobuf"
+
+[[subject]]
+order = 7
+id = "gmp"
+source_family = "gmp"
+aliases = ["libgmp"]
+research_key = "gmp"
+
+[[subject]]
+order = 8
+id = "pcre2"
+source_family = "pcre2"
+aliases = ["libpcre2-8"]
+research_key = "pcre2"
+
+[[subject]]
+order = 9
+id = "lz4"
+source_family = "lz4"
+aliases = ["liblz4"]
+research_key = "lz4"
+
+[[subject]]
+order = 10
+id = "libdbus"
+source_family = "dbus"
+aliases = ["dbus", "libdbus-1"]
+research_key = "dbus"

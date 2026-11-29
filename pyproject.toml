@@ -1,9 +1,16 @@
 [project]
 name = "fidb-poc"
 version = "0.1.0"
-description = "Small, inspectable Linux x86-64 GNU GCC Ghidra FIDB construction proof of concept"
+description = "Inspectable, provenance-preserving system for building, validating and exporting Ghidra Function ID databases across C libraries, compiler generations, targets and ABIs"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
-dependencies = ["pyghidra>=3.1.0,<4"]
+dependencies = [
+    "pyghidra>=3.1.0,<4",
+    # Only used by scripts/drive_source_vm_build.py, run as a subprocess of
+    # the same interpreter for the QEMU-isolated source-recipe build path.
+    "pexpect>=4.9,<5",
+]
 
 [dependency-groups]
 dev = ["black>=26.3.1"]
@@ -12,6 +19,15 @@ notebook = ["jupyterlab>=4,<5", "matplotlib>=3.10,<4"]
 [project.scripts]
 fidb-poc = "fidb_poc.cli:main"
 fidb-language-probe = "fidb_poc.language_probe:main"
+fidb-hunt = "fidb_poc.hunt_cli:main"
+fidb-relic-manifest = "fidb_poc.relic_migration:main"
+fidb-relic-posting = "fidb_poc.relic_publications:main"
+fidb-relic-campaign = "fidb_poc.relic_campaign:main"
+
+[project.optional-dependencies]
+gpu = [
+    "wgpu>=0.31.0",
+]
 
 [build-system]
 requires = ["hatchling"]

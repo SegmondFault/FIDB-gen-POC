@@ -1,0 +1,59 @@
+schema_version = "fidb-recipe/v3"
+mode = "native"
+name = "libx11"
+version = "1.8.13"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libX11-1.8.13.tar.gz"
+sha256 = "acf0e7cd7541110e6330ecb539441a2d53061f386ec7be6906dfde0de2598470"
+source_directory = "libX11-1.8.13"
+project_markers = ["configure", "include/X11/Xlib.h", "src/XlibInt.c"]
+allowed_build_systems = ["libx11-autoconf", "autoconf"]
+preferred_build_system = "libx11-autoconf"
+static_archives = ["libX11.a", "libX11-xcb.a"]
+# The pinned libxcb dependency is presently qualified only for Linux targets.
+# Widen this only after retained edge evidence proves the other ABIs.
+supported_target_os = ["linux"]
+
+[[build_inputs]]
+kind = "source-tree"
+name = "xorgproto"
+version = "2024.1"
+url = "https://xorg.freedesktop.org/archive/individual/proto/xorgproto-2024.1.tar.xz"
+sha256 = "372225fd40815b8423547f5d890c5debc72e88b91088fbfb13158c20495ccb59"
+filename = "xorgproto-2024.1.tar.xz"
+source_directory = "xorgproto-2024.1"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "xcb-proto"
+version = "1.17.0"
+url = "https://xorg.freedesktop.org/archive/individual/proto/xcb-proto-1.17.0.tar.xz"
+sha256 = "2c1bacd2110f4799f74de6ebb714b94cf6f80fb112316b1219480fd22562148c"
+filename = "xcb-proto-1.17.0.tar.xz"
+source_directory = "xcb-proto-1.17.0"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "libxau"
+version = "1.0.12"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libXau-1.0.12.tar.xz"
+sha256 = "74d0e4dfa3d39ad8939e99bda37f5967aba528211076828464d2777d477fc0fb"
+filename = "libXau-1.0.12.tar.xz"
+source_directory = "libXau-1.0.12"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "libxcb"
+version = "1.17.0"
+url = "https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz"
+sha256 = "599ebf9996710fea71622e6e184f3a8ad5b43d0e5fa8c4e407123c88a59a6d55"
+filename = "libxcb-1.17.0.tar.xz"
+source_directory = "libxcb-1.17.0"
+
+[[build_inputs]]
+kind = "source-tree"
+name = "xtrans"
+version = "1.6.0"
+url = "https://xorg.freedesktop.org/archive/individual/lib/xtrans-1.6.0.tar.xz"
+sha256 = "faafea166bf2451a173d9d593352940ec6404145c5d1da5c213423ce4d359e92"
+filename = "xtrans-1.6.0.tar.xz"
+source_directory = "xtrans-1.6.0"

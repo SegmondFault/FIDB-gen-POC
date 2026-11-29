@@ -1,0 +1,33 @@
+schema_version = "fidb-plan/v1"
+name = "c-protobuf-mips-le-gcc14-o0-recovery"
+
+[policy]
+max_cells = 1
+priority = "high"
+
+[coverage]
+factor_variants = []
+
+[queue]
+strategy = "recipe-then-variant"
+recipe_order = ["protobuf@36.1"]
+
+[[qualification_gate]]
+batch_id = "batch-c-malware-priority-native-v1"
+batch_digest = "82002e8f6bcb464cf9b5f79df047b7234a03ef9dd5ed23609bc827dacaa33a98"
+authority_path = "qualification/c-malware-priority-native-v1.toml"
+authority_sha256 = "ea149190b08330ab306a5d763adc09d30731c5b775bee148106f2ec4969449cb"
+pipeline_authority_path = "qualification/pipeline.toml"
+pipeline_authority_sha256 = "991bd21095c9ebbb546e0feb853b30390e011465bab60679159b8be733d0684a"
+input_digest = "9887d1c50aa9825136abc45026d110fdf6398fdffb17f52f2a8b2aa577ba5791"
+qualification_digest = "334ab61540e2290cda7770f6cd1be96a1baa30c33268f5637a749e2a540d07c5"
+evidence_path = "qualification/evidence/c-malware-priority-native-target-edges-v1.json"
+evidence_sha256 = "3da2b1b9770b03981a24ce4acafc84950d588483f5ddcce2de353fffb491ebec"
+
+[[matrix]]
+id = "protobuf-mips-le-gcc14-o0-compiler-parser"
+kind = "width-native"
+width_batch = "batches/c-malware-priority-native-v1.toml"
+recipes = ["protobuf@36.1"]
+routes = ["linux-mips32-le-gcc"]
+treatments = ["optimization_o0"]

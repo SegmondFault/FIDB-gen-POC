@@ -1,0 +1,36 @@
+schema_version = "fidb-width-batch/v1"
+id = "batch-c80-031-040-new-fidb"
+name = "c80-031-040-new-fidb-width"
+label = "C80 replenished ranks 31–40 · ten new FIDB subjects · exact non-Apple width v2"
+state = "defined-disarmed"
+language_id = "c"
+purpose = "Build ten genuinely new subjects absent from the sealed C43 corpus. Existing libcurl, libxml2, SQLite and XZ cells remain separate immutable evidence and are not rebuilt."
+source_pack = "sources/c80-031-040-v1.toml"
+source_pack_sha256 = "33697a80f1e89ec5bdadde6f449069ea5770de9b2ff4039accfe0fa4e13aa48c"
+source_ids = [
+  "libx11",
+  "libjpeg-turbo",
+  "poppler",
+  "libyaml",
+  "gdk-pixbuf",
+  "libiconv",
+  "brotli",
+  "libjpeg",
+  "qtbase",
+  "pango",
+]
+width_authority = "coverage/c-width-v2.toml"
+width_authority_sha256 = "228669026327dd6aee49af151167fa82e89dc3307bfdc795612682a73762d6f0"
+width_route_profile_digest = "2d2c7f74dff3fac244bc19f92c83885db8f9605ac2f3eca195a8b81ef1a3861d"
+width_study = "coverage/c80-ranks-31-40-fidb-ingestion-v1.toml"
+width_study_sha256 = "8edfaf49a83eb388d5a7191c95efcbdcc97b0288d53da76a0ee0193de30be80a"
+recipe_policy = "Resolve each selected subject as its reusable library component at the exact source pin. Target applicability is fail-closed and may widen only on retained target-edge qualification evidence."
+queue_policy = "Definition only. Keep disarmed until all ten subjects have reviewed recipes, a current qualification seal and a representative full-path FIDB canary."
+
+[expected]
+libraries = 10
+route_profiles = 37
+compiler_identities = 10
+executable_treatments = 6
+executions_per_library = 222
+total_executions = 2220

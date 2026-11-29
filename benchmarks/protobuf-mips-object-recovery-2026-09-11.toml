@@ -1,0 +1,545 @@
+schema_version = "fidb-performance-evidence/v1"
+id = "protobuf-mips-object-recovery-2026-09-11"
+host = "reference-host"
+subject = "protobuf-36.1-mips32-relocatable-object-recovery"
+ghidra_version = "12.1.2"
+java_major = 21
+decision = "Use the canonical FID analysis policy for every object except twenty-eight exact logical Protobuf/MIPS archive members whose GCC exception analysis did not converge. Bind the existing analyzer-disable fallback to the pinned source digest, exact route, treatment, artifact shape and collision-resolved member name; preserve the observed raw object digests, fallback identity and reviewed stall allowance in each cell seal."
+caveat = "A canonical semantic result does not exist for a non-converging object, so equality cannot be claimed for the twenty-eight fallbacks. The alternative is to omit the object entirely. Raw object SHA-256 is recorded but cannot be the runtime selector because absolute staging paths are embedded in the relocatable object and change that digest across equivalent rebuilds. Every other object retains canonical analysis. Four optimized sets completed canonically when isolated. Runtime canaries and production retries later demonstrated repeatable stalls in the GCC 13 stack-protector descriptor, both GCC 14 O0 compiler-parser members, and the big-endian GCC 14 O0 descriptor, descriptor-database, generated-message-reflection, message and message-differencer objects; these are narrow, independently recorded exceptions. The neighboring big-endian printer object completed canonically in 564 seconds, confirming that size or position alone is not a fallback criterion."
+
+[selector_canary]
+first_runtime_result = "failed_closed"
+reason = "raw object SHA-256 changed when the absolute staging root changed"
+stable_identity = "source_sha256 + route + treatment + artifact_shape + extracted_member_name"
+observed_mips_be_gcc14_o0_parser_sha256 = "6f1031c7bb2951b16962e74cebb0b4607005fe79f66bb52b290cabf7bc7a87f6"
+observed_mips_be_gcc14_o0_compiler_parser_sha256 = "d057339092078a9de48c17bf3cd0ed0fc1c7c69618aba776797efa7f4374dd15"
+observed_mips_be_gcc14_o0_descriptor_sha256 = "55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"
+observed_mips_be_gcc14_o0_descriptor_database_sha256 = "ef7bf958a87162dc89cf4c24c81dff860489189167a863914c07edd30b6d0cdc"
+observed_mips_be_gcc14_o0_generated_message_reflection_sha256 = "575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"
+observed_mips_be_gcc14_o0_message_sha256 = "392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"
+observed_mips_be_gcc14_o0_message_differencer_sha256 = "c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"
+observed_mips_le_gcc12_o2_descriptor_sha256 = "450e0c20059227c13107e766397011f50508938cffa1ad0d5457ce26705b724a"
+observed_mips_le_gcc14_o0_compiler_parser_sha256 = "24bfaf9585df941716bda02d108f30677b0971c585a0aeff732038c297be536f"
+
+[diagnostic]
+compile_only_tool = "scripts/prepare_fid_objects.py"
+object_set_oracle = "scripts/fid_build_object_set_oracle.py"
+single_object_oracle = "scripts/fid_build_policy_oracle.py"
+objects_per_cell = 86
+canonical_policy = "ghidra-fid-safe-analysis-v1"
+fallback_policy = "ghidra-fid-safe-relocatable-gcc-exception-disabled-v1"
+diagnostic_policy = "ghidra-lsda-burst-20-per-minute-v1"
+
+[runtime_canary]
+date = "2026-09-12"
+batch = "c-protobuf-mips-object-recovery-canary"
+ledger = "var/fidb-canary/protobuf-mips-object-recovery-v2/ledger.sqlite3"
+status = "sealed"
+complete_cells = 3
+failed_cells = 0
+job_id = "job-7fa7e7406767de4c8f252da6890a2f89c0b7965465e464ff26802ccee6b33a39"
+attempt = 7
+cell_seal = "artifacts/runs/job-7fa7e7406767de4c8f252da6890a2f89c0b7965465e464ff26802ccee6b33a39/attempt-7/artifacts/cell-seal.json"
+ghidra_import_analysis_wall_time_ns = 4626522710877
+programs = 86
+attempted = 85159
+added = 53084
+excluded = 32075
+object_override_count = 7
+object_overrides_applied = [
+  "0001-parser.cc.o",
+  "0002-parser.cc.o",
+  "descriptor.cc.o",
+  "descriptor_database.cc.o",
+  "generated_message_reflection.cc.o",
+  "message.cc.o",
+  "message_differencer.cc.o",
+]
+fidb_bytes = 4413209
+fidb_sha256 = "9fd13d74d8d58b922cfb9b066788c76eb55f2f4f7e49b6e9f108e845329b26e5"
+fidbf_bytes = 11829248
+fidbf_sha256 = "e750f1d9439d0e30939e4c4bb5eeb50982d33933e6c5fa86f76328903cf12682"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc-12"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "796607f1a9f3944bd13b7762f73ae054fab6b440a010632393b6ddfc3bb85964"
+object_bytes = 2475992
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 125828406341
+fallback_attempted = 3282
+fallback_added = 2587
+fallback_excluded = 695
+fallback_semantic_records = 2442
+fallback_semantic_sha256 = "3a07f639b202eb970671837959415becbf9ce4af240b1b5fe2e0243bfb8f2b32"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc-13"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "5bda553ac16b885a96206bed46cb8b43ab08adcb7765bb028952cd9766403dd3"
+object_bytes = 2410572
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 122130314015
+fallback_attempted = 3145
+fallback_added = 2493
+fallback_excluded = 652
+fallback_semantic_records = 2357
+fallback_semantic_sha256 = "52e18305c2cdbdfdeb5a7d7fe92c7ff27dd86c355f811fef12d695633ec50bcb"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "8aad3e0f63c07c092f4b032c64d85ade0bcaa813896c1eb117be1e7de378bb3d"
+object_bytes = 2412160
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 125697209356
+fallback_attempted = 3150
+fallback_added = 2495
+fallback_excluded = 655
+fallback_semantic_records = 2359
+fallback_semantic_sha256 = "767163ba13108d478a21706f1ca3f937a000b8a8a7f959dd73d53ddd5a978be9"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "0001-parser.cc.o"
+object_sha256 = "d057339092078a9de48c17bf3cd0ed0fc1c7c69618aba776797efa7f4374dd15"
+object_bytes = 2347752
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 94939517426
+fallback_attempted = 2963
+fallback_added = 2523
+fallback_excluded = 440
+fallback_semantic_records = 2390
+fallback_semantic_sha256 = "45159b16eaa161e398af6fb41ce703d32c5b574934af9b34b871904e0524d748"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+object_sha256 = "55fd2a161510e8926dedd9e7fd10ff8e057c8cbe199fd00fbaae3a9138ec1c99"
+object_bytes = 9838828
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 1139421030743
+fallback_attempted = 12934
+fallback_added = 11107
+fallback_excluded = 1827
+fallback_semantic_records = 10402
+fallback_semantic_sha256 = "f0f362d55c7b7229c395127b8d3ee87a5251e07a61157de056beb35203e0b01d"
+reviewed_progress_stall_seconds = 1500
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "descriptor_database.cc.o"
+object_sha256 = "ef7bf958a87162dc89cf4c24c81dff860489189167a863914c07edd30b6d0cdc"
+object_bytes = 3102632
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 129831369170
+fallback_attempted = 3605
+fallback_added = 2858
+fallback_excluded = 747
+fallback_semantic_records = 2595
+fallback_semantic_sha256 = "324c0e1692a78088eaff1c3ac64f9c6472f77692a64d47902082e2fcc24913e8"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "generated_message_reflection.cc.o"
+object_sha256 = "575fd3eccee38fdf59e77b1147f6fa4a460885a95bac5568ed8d2ebdcfeaa30d"
+object_bytes = 4030572
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 329121450043
+fallback_attempted = 5591
+fallback_added = 4633
+fallback_excluded = 958
+fallback_semantic_records = 4278
+fallback_semantic_sha256 = "275d4d07617fcc4047626d2b988397200732b4360b7bae0805896ad122f61b1e"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-12"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "7181c3fa393f5c31e93dc9da79e822c9ac97b6469f64367ce15b8870d9b5103f"
+object_bytes = 2474368
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 128569402718
+fallback_attempted = 3864
+fallback_added = 2586
+fallback_excluded = 1278
+fallback_semantic_records = 1858
+fallback_semantic_sha256 = "c94d41ab122e8fcdfcaa45cb963f82d42770aed4b752694fa992f3e299ecc9ae"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-13"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "0935c828ea5625ad001fb126b0e41566629f2c869c2d86b19a1074eacfa2167b"
+object_bytes = 2408936
+canonical_cutoff_seconds = 120
+canonical_completed = false
+fallback_wall_time_ns = 124475398076
+fallback_attempted = 3700
+fallback_added = 2492
+fallback_excluded = 1208
+fallback_semantic_records = 1800
+fallback_semantic_sha256 = "6463717b584724ee34aa6db1eddcd793c14884791e95c20e77d5dc3b18ac755e"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "0002-parser.cc.o"
+object_sha256 = "9297ffc9981aa03b0ea60ab935f83b7bd3d5ab041567c5be8f8d5fd655e1b1dd"
+object_bytes = 2410492
+canonical_cutoff_seconds = 180
+canonical_completed = false
+fallback_wall_time_ns = 94400456868
+fallback_attempted = 3705
+fallback_added = 2494
+fallback_excluded = 1211
+fallback_semantic_records = 1802
+fallback_semantic_sha256 = "4e72130d82e50a3c3a2436a37ddd44377265ae332ca5dd148292640fc0225970"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "0001-parser.cc.o"
+object_sha256 = "24bfaf9585df941716bda02d108f30677b0971c585a0aeff732038c297be536f"
+object_bytes = 2346484
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 95070166766
+fallback_attempted = 3427
+fallback_added = 2522
+fallback_excluded = 905
+fallback_semantic_records = 1924
+fallback_semantic_sha256 = "4be644c4d1555aed95eecc236241fcc56dd6cb9e5ab5ee8502989e5c621ab574"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "descriptor.cc.o"
+object_sha256 = "5c03c74ee043c8020eaced5b4d423531fdfd68ded0af6247ee0318439888fd7f"
+object_bytes = 9835824
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 1115216656262
+fallback_attempted = 15744
+fallback_added = 11106
+fallback_excluded = 4638
+fallback_semantic_records = 7590
+fallback_semantic_sha256 = "cbba66930f4d1f9f18a9ff665c3f72c81d6b8cadd285e1b20eae076554772df0"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "descriptor.pb.cc.o"
+object_sha256 = "48b4337d54c8985adcf1cf1c32f025ad9a76136abbb4f9de36b05a2f67480fd8"
+object_bytes = 1729580
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 58163429851
+fallback_attempted = 2984
+fallback_added = 2110
+fallback_excluded = 874
+fallback_semantic_records = 1588
+fallback_semantic_sha256 = "58ad38666fecde1c4bab6ef664bb2d8e7421fba7ec54e219a13f7d246a45f3d7"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "extension_set.cc.o"
+object_sha256 = "6f62849db844fde2fb8a5bfdfb253e435a4848c74cd7a621da3fc2be8b8c6107"
+object_bytes = 1594360
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 50644569416
+fallback_attempted = 2275
+fallback_added = 1810
+fallback_excluded = 465
+fallback_semantic_records = 1489
+fallback_semantic_sha256 = "2abf8bd71b429874d97c4e9b52d7ca25b92fa3fb15c422811e3ed0274adf9b3e"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "generated_message_reflection.cc.o"
+object_sha256 = "8787f2afb6c7acd3f949c752a056c078385ae16e099e7dbb7431cf1675e6a886"
+object_bytes = 4028632
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 318364900257
+fallback_attempted = 6394
+fallback_added = 4632
+fallback_excluded = 1762
+fallback_semantic_records = 3473
+fallback_semantic_sha256 = "bf07fc55690eb0682d48ec27b11d965aefa48883ec1a2623eb5559414b72060c"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "generated_message_tctable_lite.cc.o"
+object_sha256 = "21919bb3582c0609795ae4bc4499271c76a0c8bac172d9491f29e28d3ea4c00b"
+object_bytes = 1813976
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 53617542029
+fallback_attempted = 1694
+fallback_added = 1360
+fallback_excluded = 334
+fallback_semantic_records = 1106
+fallback_semantic_sha256 = "7b6b94312ecaf059ff645ec56e54d4414275f45450bb5bad8691ed0fec5c5198"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "message.cc.o"
+object_sha256 = "a6d09a63efd2da948efcdd445fe8bbb8827f4551c070e907a4be4d49df8be3d6"
+object_bytes = 2379036
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 93289943351
+fallback_attempted = 4211
+fallback_added = 2941
+fallback_excluded = 1270
+fallback_semantic_records = 2050
+fallback_semantic_sha256 = "49a4318466094d29ce00eed65b0afee713a26551d1a39030e862c80bd7106672"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "message_differencer.cc.o"
+object_sha256 = "9395020512aab5e98192947c0ffab1ab547a6c1b50f1bb172dda7d2878474f65"
+object_bytes = 2564868
+canonical_cutoff_seconds = 650
+canonical_completed = false
+fallback_wall_time_ns = 108492491000
+fallback_attempted = 4076
+fallback_added = 2767
+fallback_excluded = 1309
+fallback_semantic_records = 1928
+fallback_semantic_sha256 = "ab8665dd6d42069c378a93e7da00c717f75a41af5d2e3d68a25be431293a640f"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "printer.cc.o"
+object_sha256 = "eb53dbb1258deec216375f24670d85539faf7c50d49ff29a5bd4dab88a891876"
+object_bytes = 1881216
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 65015383582
+fallback_attempted = 3177
+fallback_added = 2133
+fallback_excluded = 1044
+fallback_semantic_records = 1568
+fallback_semantic_sha256 = "22ae55440ab688f128bccd1847f299678eee085895a5403cb928b2d7692b68ab"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "text_format.cc.o"
+object_sha256 = "d820cb3d7fc1c951a8524516cf0e0ed7f0297d82518945d91255f3a99f631ed3"
+object_bytes = 2584456
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 107863612247
+fallback_attempted = 4079
+fallback_added = 2749
+fallback_excluded = 1330
+fallback_semantic_records = 1922
+fallback_semantic_sha256 = "6c7e7399098b041a46f61abe58b1dde44330d4e3bcc9298a2f5d41c1abd31dc4"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "unparser.cc.o"
+object_sha256 = "96eaeacd6334fe4027d955efcfcaff3cd3c14dd86a6b56ae386e36d9b15c8661"
+object_bytes = 2300988
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 88162159720
+fallback_attempted = 3656
+fallback_added = 2471
+fallback_excluded = 1185
+fallback_semantic_records = 1767
+fallback_semantic_sha256 = "c9ee096e8a676fe06475961f1640924f9f301f0cbb8e2cfb52acc2adce368bf2"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "untyped_message.cc.o"
+object_sha256 = "6b335942eeeecc6079de9fee14ed275caca6fd0ffa3d918850c39d93b94e1b04"
+object_bytes = 2666300
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 110984821833
+fallback_attempted = 4103
+fallback_added = 2612
+fallback_excluded = 1491
+fallback_semantic_records = 1758
+fallback_semantic_sha256 = "f7d835aff5474d0be65114e114ad5356e0004bdf1e1aaf50a53472f04116e73c"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+name = "wire_format.cc.o"
+object_sha256 = "1b53c7beac90afa2db4eac56ba33a8d687dedc5baa75021976629ba6b59a619b"
+object_bytes = 977364
+canonical_cutoff_seconds = 650
+canonical_completed = false
+fallback_wall_time_ns = 34158391373
+fallback_attempted = 1537
+fallback_added = 1160
+fallback_excluded = 377
+fallback_semantic_records = 890
+fallback_semantic_sha256 = "9799642ae8c9d01ec3141f6624b6627ead83fbd4fa0950f61694217a9ca264d3"
+
+[[canonical_tail_objects]]
+route = "linux-mips32-le-gcc"
+treatment = "optimization_o0"
+names = [
+  "wire_format_lite.cc.o",
+  "wrappers.pb.cc.o",
+  "writer.cc.o",
+  "zero_copy_buffered_stream.cc.o",
+  "zero_copy_sink.cc.o",
+  "zero_copy_stream.cc.o",
+  "zero_copy_stream_impl.cc.o",
+  "zero_copy_stream_impl_lite.cc.o",
+]
+wall_time_ns = [7680388108, 8697606617, 5421542238, 5666307945, 3395816018, 6182175110, 5089989978, 8014838191]
+semantic_records = [212, 352, 61, 118, 2, 151, 83, 287]
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "baseline_o2"
+name = "descriptor.cc.o"
+object_sha256 = "d20fbc8b4fbd7497e9ea8260cd03f9101a579e9fb3709824e52596fa6992d83c"
+object_bytes = 1854888
+canonical_cutoff_seconds = 180
+canonical_completed = false
+fallback_wall_time_ns = 35150932523
+fallback_attempted = 1202
+fallback_added = 1175
+fallback_excluded = 27
+fallback_semantic_records = 1171
+fallback_semantic_sha256 = "1c80b1bcd956858b100acd5a4b199f9058afa4506ae580ab10d78a6b5e9f05eb"
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-12"
+treatment = "baseline_o2"
+name = "descriptor.cc.o"
+object_sha256 = "56b93c7ec99b08dfe7c85da78e1b6f7c0bcdae4d93f91ecb260f7a94897f32d7"
+object_bytes = 1862384
+canonical_cutoff_seconds = 150
+canonical_completed = false
+fallback_wall_time_ns = 35366737337
+fallback_attempted = 1409
+fallback_added = 1183
+fallback_excluded = 226
+fallback_semantic_records = 982
+fallback_semantic_sha256 = "3cc5f078fd570cc30216eba8a59d955620f39820c6d1a420f2971bc60611ee58"
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-12"
+treatment = "frame_pointer_omitted"
+wall_time_ns = 306035289791
+programs = 86
+attempted = 10658
+added = 7611
+excluded = 3047
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-12"
+treatment = "stack_protector_strong"
+wall_time_ns = 364167323482
+programs = 86
+attempted = 11668
+added = 7704
+excluded = 3964
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-13"
+treatment = "frame_pointer_omitted"
+wall_time_ns = 299982949340
+programs = 86
+attempted = 10559
+added = 7515
+excluded = 3044
+
+[[canonical_full_sets]]
+route = "linux-mips32-le-gcc-13"
+treatment = "stack_protector_strong"
+wall_time_ns = 360902195883
+programs = 86
+attempted = 11649
+added = 7643
+excluded = 4006
+
+[[exceptional_objects]]
+route = "linux-mips32-le-gcc-13"
+treatment = "stack_protector_strong"
+name = "descriptor.cc.o"
+object_sha256 = "2873e4c3352638266d6d5d983f35833421aaacc39ff7c7ddb7e077319b84dc07"
+object_bytes = 1920224
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 37153605073
+fallback_attempted = 1401
+fallback_added = 1172
+fallback_excluded = 229
+fallback_semantic_records = 969
+fallback_semantic_sha256 = "9e01b7945b321a1793016df46a3ec27aa7360f19459d720c297ecf6b07c7a05b"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "message.cc.o"
+object_sha256 = "392225daae9d5c9fbdf84d13299e252a82cc9df7efea623c3ecd4d294b380440"
+object_bytes = 2380500
+canonical_cutoff_seconds = 600
+canonical_completed = false
+fallback_wall_time_ns = 107772377792
+fallback_attempted = 3653
+fallback_added = 2942
+fallback_excluded = 711
+fallback_semantic_records = 2610
+fallback_semantic_sha256 = "3e501c05c9d9c7add4c2155e7f9a36cbdbf74d46756613685567c0e12c4ceffd"
+
+[[exceptional_objects]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "message_differencer.cc.o"
+object_sha256 = "c3808b26bd65ece1f7f936a8db55be362aefbc635fe16e6ea916cc9e1ddd799b"
+object_bytes = 2565620
+canonical_cutoff_seconds = 650
+canonical_completed = false
+fallback_wall_time_ns = 111601982919
+fallback_attempted = 3416
+fallback_added = 2768
+fallback_excluded = 648
+fallback_semantic_records = 2590
+fallback_semantic_sha256 = "0f670f2ed32d3bca2ccf91c1a46ed994691b721d1dac707b8e441ae9c6b8ace0"
+
+[[canonical_object_controls]]
+route = "linux-mips32-be-gcc"
+treatment = "optimization_o0"
+name = "printer.cc.o"
+object_bytes = 1882176
+wall_time_ns = 563722229632
+programs = 1
+attempted = 2993
+added = 744
+excluded = 2249

@@ -1,6 +1,7 @@
 import contextlib
 import csv
 import io
+import json
 import shutil
 import tempfile
 import unittest
@@ -12,6 +13,40 @@ from fidb_poc.pipeline import PipelineError
 
 
 class CommandLineTests(unittest.TestCase):
+    def test_lane_registry_is_available_without_building(self):
+        root = Path(__file__).resolve().parents[1]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = main(["lane", "--project-root", str(root), "registry"])
+
+        self.assertEqual(status, 0)
+        document = json.loads(output.getvalue())
+        self.assertEqual(document["schema_version"], "fidb-lanes/v1")
+        self.assertIn("linux-x86", {row["id"] for row in document["lanes"]})
+
+    def test_width_batch_preview_is_disarmed_and_exact(self):
+        root = Path(__file__).resolve().parents[1]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            status = main(
+                [
+                    "compile-width-batch",
+                    "batch-020",
+                    "--project-root",
+                    str(root),
+                ]
+            )
+
+        self.assertEqual(status, 0)
+        document = json.loads(output.getvalue())
+        self.assertEqual(document["state"], "defined-disarmed")
+        self.assertEqual(document["summary"]["libraries"], 9)
+        self.assertEqual(document["summary"]["total_executions"], 1_998)
+        self.assertEqual(document["readiness"]["recipe_ready_libraries"], 9)
+        self.assertEqual(document["readiness"]["materializable_executions"], 1_998)
+        self.assertEqual(document["readiness"]["blocked_executions"], 0)
+        self.assertEqual(document["readiness"]["queue_state"], "historical-sealed")
+
     def test_build_requires_an_explicit_route(self):
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
@@ -30,7 +65,7 @@ class CommandLineTests(unittest.TestCase):
                     str(root),
                     "--plan",
                     "--library",
-                    "zlib",
+                    "zlib@1.3.1",
                     "--route",
                     "linux-x86_64-gnu-gcc",
                 ]
@@ -44,7 +79,7 @@ class CommandLineTests(unittest.TestCase):
         source_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            shutil.copy(source_root / "worker.json", root / "worker.json")
+            shutil.copy(source_root / "worker.toml", root / "worker.toml")
             shutil.copytree(source_root / "recipes", root / "recipes")
             errors = io.StringIO()
             with contextlib.redirect_stderr(errors):
@@ -54,7 +89,7 @@ class CommandLineTests(unittest.TestCase):
                         str(root),
                         "--plan",
                         "--library",
-                        "libpng",
+                        "imaginary-lib",
                         "--route",
                         "linux-x86_64-gnu-gcc",
                         "--request-priority",
@@ -66,7 +101,7 @@ class CommandLineTests(unittest.TestCase):
             path = root / "recipe_requests/pending.csv"
             with path.open(newline="", encoding="utf-8") as stream:
                 rows = list(csv.DictReader(stream))
-            self.assertEqual(rows[0]["library_request"], "libpng")
+            self.assertEqual(rows[0]["library_request"], "imaginary-lib")
             self.assertEqual(rows[0]["priority"], "1")
             self.assertIn(str(path), errors.getvalue())
 
@@ -85,7 +120,7 @@ class CommandLineTests(unittest.TestCase):
                     "--project-root",
                     str(root),
                     "--library",
-                    "zlib",
+                    "zlib@1.3.1",
                     "--route",
                     "linux-x86_64-gnu-gcc",
                 ]
@@ -98,7 +133,7 @@ class CommandLineTests(unittest.TestCase):
         source_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            shutil.copy(source_root / "worker.json", root / "worker.json")
+            shutil.copy(source_root / "worker.toml", root / "worker.toml")
             shutil.copytree(source_root / "recipes", root / "recipes")
             errors = io.StringIO()
             with contextlib.redirect_stderr(errors):
@@ -121,12 +156,12 @@ class CommandLineTests(unittest.TestCase):
         source_root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            shutil.copy(source_root / "worker.json", root / "worker.json")
+            shutil.copy(source_root / "worker.toml", root / "worker.toml")
             shutil.copytree(source_root / "recipes", root / "recipes")
             work_marker = root / "work/keep.txt"
-            output_marker = root / "output/keep.txt"
+            output_marker = root / "artifacts/libs/keep.txt"
             work_marker.parent.mkdir()
-            output_marker.parent.mkdir()
+            output_marker.parent.mkdir(parents=True)
             work_marker.write_text("keep", encoding="utf-8")
             output_marker.write_text("keep", encoding="utf-8")
             errors = io.StringIO()
@@ -137,7 +172,7 @@ class CommandLineTests(unittest.TestCase):
                         str(root),
                         "--fresh",
                         "--library",
-                        "zlib",
+                        "zlib@1.3.1",
                         "--route",
                         "linux-x86_64-gnu-gcc",
                     ]

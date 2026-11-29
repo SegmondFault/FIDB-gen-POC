@@ -1,0 +1,31 @@
+{
+  "schema_version": "fidb-operational-source-crosswalk/v1",
+  "authority": "sources/locks/c80-four-source-n80-v1.toml",
+  "cohort": "c80-021-030",
+  "state": "reviewed-source-selection",
+  "decisions": [
+    {
+      "candidate": "meson@1.12.0",
+      "research_rank": 22,
+      "decision": "exclude-and-replenish",
+      "reason": "Python build system; no reusable native C/C++ library subject",
+      "replacement": "libkrb5@1.22.2",
+      "replacement_research_rank": 31
+    },
+    {
+      "subject": "readline@8.3",
+      "research_registry_version": "8.3.3",
+      "research_archive_sha256": "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
+      "operational_archive_sha256": "fe5383204467828cd495ee8d1d3c037a7eba1389c22bc6a041f627976f9061cc",
+      "decision": "normalize-package-label-to-upstream-release"
+    },
+    {
+      "subject": "libtiff@4.7.2",
+      "research_archive_sha256": "672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a",
+      "operational_archive_sha256": "4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88",
+      "comparison": "extract-both-strip-single-top-level-directory-then-diff-qr",
+      "differences": 0,
+      "decision": "reuse-existing-operational-pin"
+    }
+  ]
+}

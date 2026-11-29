@@ -1,0 +1,227 @@
+schema_version = "fidb-bsim-backfill-plan/v1"
+id = "c53-bsim-backfill-v1"
+label = "C53 sealed-cell BSim evidence backfill"
+state = "proposed-disarmed"
+created_on = "2026-10-08"
+
+[source_population]
+authority = "export/c53-fidbf-v1.toml"
+authority_sha256 = "dcb67d474fe40fbf9d4497a3d17ddfe8739e3712496c9fc12d41e58457af6328"
+safeguard_receipt = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-source-receipt.json"
+safeguard_receipt_sha256 = "1bdc905b12b5b685d1e0520ea220b2a1955ca61076123b3c931cdb0a5a4e71fb"
+population_sha256 = "a72c136ed70e1d18e7f0288e50bf8a906740b2879e96fdc666c53781a73b944a"
+ledger_snapshot = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-ledger.sqlite3"
+ledger_snapshot_sha256 = "17b2a62e4abe8f8715c9d59c99e350cc7d7a176120ede676fecc5943211e7fbb"
+expected_libraries = 53
+expected_exact_cells = 9750
+selection = "frozen-safeguard-receipt-artifact-list"
+unit = "library-version-route-treatment-cell"
+require_idle_production_ledger = true
+require_cell_seal = true
+require_pipeline_manifest = true
+require_retained_analyzed_project = true
+
+[analysis_policy_bridge]
+schema_version = "fidb-bsim-analysis-policy-bridge/v1"
+path = "bsim/c10-analysis-policy-bridge-v1.json"
+sha256 = "b08f22c79b52307f1f91839ae4a52cd05ac08efdb5e561bf1c1a09ee0ac0dbb4"
+entry_count = 2046
+state = "explicit-compatibility-admission-not-historical-timing-proof"
+production_admission = false
+materializer_sha256 = "1dc7828d5317f3ef63a7a653e4e5f8a9b3f3b953b302459fa8537d230aea5d59"
+
+[profile]
+id = "ghidra-12.1.2-dev-medium-nosize-callgraph-v1"
+ghidra_version = "12.1.2 DEV"
+ghidra_build = "2026-Jun-29 1514 GMT"
+ghidra_application_properties = "/opt/ghidra/Ghidra/application.properties"
+ghidra_application_properties_sha256 = "6c9c4c2ea57918ad96e14e85d0ecb37fe6ccb4648f972bc62392629dbec8b45d"
+ghidra_runtime_root = "/opt/ghidra/Ghidra"
+ghidra_runtime_manifest_schema = "fidb-ghidra-regular-file-sha256sum-manifest/v1"
+ghidra_runtime_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+ghidra_runtime_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+ghidra_runtime_manifest_sha256 = "ef835a147157030c8d7c0bf2241f736874f6a7a84d1e5d74e889aefc9f53d173"
+ghidra_runtime_manifest_object_key = "artifacts/bsim/profiles/sha256/ef/ef835a147157030c8d7c0bf2241f736874f6a7a84d1e5d74e889aefc9f53d173.manifest"
+ghidra_runtime_manifest_state = "materialized-and-sha256-verified"
+bsim_jar = "/opt/ghidra/Ghidra/Features/BSim/lib/BSim.jar"
+bsim_jar_sha256 = "4c5e50e4a86f77719df306ecd9b1362931fe07850a56ae17361ced899fca1b08"
+generic_jar = "/opt/ghidra/Ghidra/Framework/Generic/lib/Generic.jar"
+generic_jar_sha256 = "3bb204926407e3899b64548a4c018ea95e33d211b06be9f6d447d75e5707dd30"
+decompiler_jar = "/opt/ghidra/Ghidra/Features/Decompiler/lib/Decompiler.jar"
+decompiler_jar_sha256 = "c5f9f98a50716c58bcb31986ebd76ecef1faba90ea2396a1d536a7019a9e3bf8"
+software_modeling_jar = "/opt/ghidra/Ghidra/Framework/SoftwareModeling/lib/SoftwareModeling.jar"
+software_modeling_jar_sha256 = "9fb1dcfed9e069c53cf064bba5fab460abe8cf61d17ca22795a24f4d4e2b427b"
+base_jar = "/opt/ghidra/Ghidra/Features/Base/lib/Base.jar"
+base_jar_sha256 = "117a9d879fea644f9fc249e13505255681c17e0c4119ad6ab1961ea583b78f13"
+native_decompiler = "/opt/ghidra/Ghidra/Features/Decompiler/os/linux_x86_64/decompile"
+native_decompiler_sha256 = "8d327178460baae9811ea39b3e4ee2f06efd02fe35fb3d21e462891f923dfb25"
+configuration_name = "medium_nosize"
+configuration_path = "/opt/ghidra/Ghidra/Features/BSim/data/medium_nosize.xml"
+configuration_sha256 = "89188d38a93d8a3d77c5a10d8b49fb46c813332c156ebe2b9bb597951079012b"
+weights_path = "/opt/ghidra/Ghidra/Features/BSim/data/lshweights_nosize.xml"
+weights_sha256 = "3af6daef4a0f0c12de3dace9124092bc21e5c3a6c3943ccd8756d5485a4949ba"
+settings = "0x4d"
+decompiler_signature_major = 6
+decompiler_signature_minor = 1
+xml_layout_version = 5
+track_call_graph = true
+reference_form = "archive-object-programs"
+effective_function_timeout_seconds = 30
+function_timeout_source = "ghidra-decompile-options-default-not-cli-configurable"
+exporter_id = "ghidra-bsim-generatesigs-12.1.2-dev"
+exporter_sha256 = "4c5e50e4a86f77719df306ecd9b1362931fe07850a56ae17361ced899fca1b08"
+semantic_normalizer_id = "fidb-bsim-semantic-core/v1"
+semantic_normalizer_sha256 = "c8547555390330f1a6c62fc08acf5505015ae4563ee7be8247cf3d9b63de02b0"
+semantic_normalizer_state = "implemented-single-lane-canary-qualified"
+inventory_reconciler_id = "fidb-bsim-program-function-reconciler/v1"
+inventory_reconciler_sha256 = "c8547555390330f1a6c62fc08acf5505015ae4563ee7be8247cf3d9b63de02b0"
+inventory_reconciler_state = "implemented-single-lane-canary-qualified"
+program_inventory_exporter_sha256 = "37ec7a77795065d77702b5b914ae211e363e60f22e13e95520d8922fbfd072bc"
+capture_driver_sha256 = "a575240862645f26779d40544e2c9521c8ab1011ecc5b51baad7be590967778a"
+catalogue_builder_sha256 = "2a2521bc33c934a83015e96ce5678e0f9409f3fb268c40e4933e825667a46e21"
+
+[identity]
+program_inventory_schema = "fidb-bsim-program-inventory/v1"
+project_tree_digest_schema = "fidb-bsim-project-tree-sha256/v1"
+project_tree_digest_algorithm = "sha256-domain-separated-length-framed-sorted-posix-path-size-file-sha256"
+reject_project_symlinks = true
+require_source_and_initial_copy_tree_digest_equal = true
+require_source_tree_unchanged_after_capture = true
+
+[execution]
+mode = "separate-sealed-attempt-postprocess"
+project_open_mode = "copy-on-write-copy-then-exclusive-open"
+outer_worker_unit = "one independent cell capture process"
+jvm_active_processor_count_per_worker = 4
+expected_ghidra_shared_pool_threads_per_worker = 5
+initial_workers = 1
+production_workers = 0
+hardware_worker_policy = "bsim/worker-scaling-v1.toml"
+hardware_worker_policy_sha256 = "b6345a4b295839324f8aa59fcac51968824eb5918e2b59228637585f86d58346"
+hardware_worker_policy_state = "diagnostic-qualified-production-disarmed"
+hardware_worker_resolver_sha256 = "47121d5744675dc9dfaa8a0773aa1b28c23bb1b1f1599c252ce6a4c9ea30fe77"
+hardware_worker_module_sha256 = "025e9f4f269d53061202de8551f1603ee0c149168c1b63f8ae99330c0af0df71"
+work_ledger_schema = "bsim/work-ledger-v1.sql"
+work_ledger_schema_sha256 = "0c06720b29cad02318c1cd60166f9cc4ac34118019fb211ebc73398bbbc9cc68"
+work_runner = "scripts/bsim_work.py"
+work_runner_sha256 = "449d998201d11f0aa6301b6281e2ab4001ba3f0aead8dcfaea27b7a5f6170caa"
+work_module = "src/fidb_poc/bsim_work.py"
+work_module_sha256 = "034ff590b7710eb3c19d04622b0cd430e9ca4f914b7c77b07f635f54e7e2e822"
+production_requires_hardware_worker_resolution_receipt = true
+small_cell_diagnostic_workers = 10
+production_worker_target = 0
+hard_max_workers = 32
+ordering = "largest-retained-work-bytes-first-after-stratified-canaries"
+outer_cell_timeout_seconds = 0
+function_timeout_policy = "fail-cell-on-any-signature-generation-error"
+note = "Production workers and the outer cell timeout remain zero until representative canaries establish them; the official exporter still applies its recorded 30-second per-function timeout."
+
+[chunking]
+state = "proposed-bounded-no-auto-advance"
+require_explicit_chunk_id = true
+max_active_chunks = 1
+auto_advance = false
+canary_max_cells_per_chunk = 5
+canary_max_project_apparent_bytes_per_chunk = 10000000000
+canary_max_fid_attempted_functions_per_chunk = 250000
+production_max_cells_per_chunk = 32
+production_max_project_apparent_bytes_per_chunk = 10000000000
+production_max_fid_attempted_functions_per_chunk = 250000
+oversized_single_cell_allowed = true
+note = "Cell concurrency is resolved before each explicit chunk from the digest-bound hardware policy; live gates may reduce or block the measured 28-worker target. Completing one chunk never starts the next."
+
+[outputs]
+object_root = "artifacts/bsim/objects/sha256"
+profile_object_root = "artifacts/bsim/profiles/sha256"
+input_object_root = "artifacts/bsim/inputs/sha256"
+receipt_root = "artifacts/bsim/receipts/c53-bsim-backfill-v1"
+evidence_catalogue = "artifacts/bsim/catalogues/c53-bsim-backfill-v1.sqlite3"
+database_generation_catalogue_root = "artifacts/bsim/database-generations"
+work_ledger = "var/fidb-bsim/c53-bsim-backfill-v1.sqlite3"
+bundle_format = "fidb-bsim-signature-bundle/v1"
+bundle_scope = "content-only-no-source-cell-receipts-or-logs"
+archive_format = "tar.zst"
+proposed_zstd_level = 19
+content_address = "compressed-bundle-sha256"
+preserve_every_occurrence = true
+deduplicate_only_identical_bundle_bytes = true
+tar_member_order = "bytewise-path-sort"
+tar_mtime = "source-date-epoch"
+tar_owner = 0
+tar_group = 0
+tar_format = "posix-pax-delete-atime-ctime"
+tar_file_mode = "0644"
+tar_directory_mode = "0755"
+zstd_threads = 1
+record_packager_versions = true
+
+[catalogue]
+evidence_schema = "bsim/catalogue-v1.sql"
+evidence_schema_sha256 = "ef99276d204cf1d82a6f0d32eace51e2a3cb68cb94e3af9898de03b300b7d288"
+schema_version = "fidb-bsim-catalogue/v1"
+database_generation_schema = "bsim/database-generation-v1.sql"
+database_generation_schema_sha256 = "52a5f1e998117a9f3bf1ae0feffb65a5dac32e10a66d5c9fef28689e8efc5fed"
+database_generation_schema_version = "fidb-bsim-database-generation/v1"
+store_vectors_in_sqlite = false
+live_backend = "ghidra-owned-postgresql"
+live_materialization_state = "blocked-pending-capacity-and-shard-benchmark"
+single_global_database_allowed = false
+query_fanout_state = "blocked-unimplemented"
+local_round_trip_backend = "ghidra-h2-canary-only"
+
+[database_index]
+capture_template_name = "medium_nosize"
+capture_template_sha256 = "89188d38a93d8a3d77c5a10d8b49fb46c813332c156ebe2b9bb597951079012b"
+lsh_k = 17
+lsh_l = 146
+production_index_configuration_state = "blocked-pending-capacity-and-query-benchmark"
+note = "Index k/L are database-generation identity; they do not change raw exported vectors or cosine weights."
+
+[admission]
+require_source_project_tree_unchanged = true
+require_runtime_manifest_materialized_in_cas = true
+require_input_objects_in_cas = true
+require_expected_program_set_exact = true
+require_zero_signature_programs_explicit = true
+require_function_errors_zero = true
+require_xml_parse = true
+require_semantic_normalizer_implemented_and_digest_bound = true
+require_inventory_reconciler_implemented_and_digest_bound = true
+require_bundle_reopen = true
+require_h2_round_trip_for_canaries = true
+require_repeat_export_semantic_digest_for_canaries = true
+require_program_function_vector_count_reconciliation = true
+require_executable_md5_semantic_consistency_before_database_import = true
+require_vector_hash_full_content_uniqueness_before_database_import = true
+require_database_generation_cross_catalogue_verification = true
+
+[retention]
+bsim_alone_authorizes_prune = false
+require_relationship_complete_fid_evidence = true
+require_combined_analysis_evidence_receipt = true
+retention_authority = "retention/policy.toml"
+prunable_attempt_relative_paths = ["work"]
+
+[[canaries]]
+id = "small-stable-control"
+selection = "smallest retained project in one qualified lane"
+
+[[canaries]]
+id = "median-per-lane"
+selection = "median retained project bytes in every compatibility lane"
+
+[[canaries]]
+id = "large-per-lane"
+selection = "p95 retained project bytes in every compatibility lane"
+
+[[canaries]]
+id = "known-fid-repeatability-tail"
+selection = "retained Expat and SuperH repeatability sentinels"
+
+[[canaries]]
+id = "known-analysis-exceptions"
+selection = "every distinct reviewed Ghidra fallback analysis policy"
+
+[[canaries]]
+id = "format-boundaries"
+selection = "at least one ELF, PE-COFF and Android program set"

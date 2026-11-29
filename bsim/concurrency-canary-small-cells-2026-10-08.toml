@@ -1,0 +1,64 @@
+schema_version = "fidb-bsim-capture-concurrency-canary/v1"
+id = "reference-host-small-cell-10-32-28-2026-10-08"
+status = "pass-diagnostic-small-cell-not-production-admission"
+executed_on = "2026-10-08"
+
+[authority]
+executed_plan_sha256 = "d42f4e96a02d4388fca96841db58a298b32be4565dfea485196c80e38ad3780a"
+materialized_work_plan_sha256 = "8fcd4129b55dffe571959c370df3615350c223f2b3785d8d9bc2205c94a1819d"
+benchmark_driver_sha256 = "83032ee02945afa726f830a48bae2f7b9bc97da12a5eb57ba181115b704c1053"
+capture_driver_sha256 = "7d27beb6b2d366d73a65cee64d8347ec74473f52b6f3284ebb4319ded8e1ce96"
+
+[selection]
+cells = 32
+rule = "smallest project apparent bytes, then exact identity, policy-sealed only"
+library = "fmt"
+programs = 32
+fid_attempted_functions = 4826
+project_apparent_bytes = 114739280
+scope = "startup-dominated one-object cells across routes and treatments"
+
+[result]
+path = "var/diagnostics/bsim-capture-concurrency-20261008-v1/benchmark-result.json"
+sha256 = "72802163e773811e0f7f22cc14062be789fb08a6a5e296879e8cff583494533f"
+captures = 96
+failures = 0
+semantic_equality_across_cohorts = true
+measured_winner_workers = 28
+
+[[result.cohorts]]
+workers = 10
+wall_seconds = 39.74560269797803
+cells_per_minute = 48.307213289215305
+peak_matching_rss_bytes = 4258189312
+aggregate_cpu_percent = 63.884742530693906
+maximum_cpu_temperature_c = 88.625
+
+[[result.cohorts]]
+workers = 32
+wall_seconds = 38.102428207028424
+cells_per_minute = 50.390470168386585
+peak_matching_rss_bytes = 14573850624
+aggregate_cpu_percent = 80.65975232704608
+maximum_cpu_temperature_c = 87.125
+
+[[result.cohorts]]
+workers = 28
+wall_seconds = 36.38176842100802
+cells_per_minute = 52.773653608353804
+peak_matching_rss_bytes = 12357337088
+aggregate_cpu_percent = 84.78900463556901
+maximum_cpu_temperature_c = 80.0
+
+[hardware_resolution]
+policy = "bsim/worker-scaling-v1.toml"
+policy_sha256 = "b6345a4b295839324f8aa59fcac51968824eb5918e2b59228637585f86d58346"
+receipt = "var/diagnostics/bsim-capture-concurrency-20261008-v1/hardware-resolution-efficient-v2.json"
+receipt_sha256 = "298f84635e8f5cced47e9ca3c8f225c1002bfc171782c183d95723f7c87f9090"
+resolved_workers = 10
+hard_ceiling = 32
+production_authorized = false
+
+[limits]
+interpretation = "28 was only 9.2 percent faster than 10 on this startup-dominated cohort while aggregate cell-time rose 2.5x; the small-cell efficiency knee is 10, and this does not establish scaling for large multi-program cells."
+next_required = "repeat on representative medium and tail cells before production admission"

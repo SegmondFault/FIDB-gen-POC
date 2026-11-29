@@ -1,0 +1,19 @@
+schema_version = "fidb-source-pack/v1"
+id = "c80-021-030-build-inputs-v1"
+label = "C80 ranks 21–30 pinned host build inputs"
+language_id = "c"
+study_path = "coverage/c80-ranks-21-30-fidb-ingestion-v1.toml"
+selection_date = "2026-09-24"
+release_policy = "Pin host-side generators missing from accepted source snapshots. These inputs produce build-time tools only and are not corpus subjects or retained target libraries."
+
+[[source]]
+rank = 1
+id = "gperf"
+label = "GNU gperf host generator"
+version = "3.3"
+release_page = "https://ftp.gnu.org/gnu/gperf/"
+url = "https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz"
+sha256 = "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8"
+download_bytes = 1831294
+filename = "gperf-3.3.tar.gz"
+source_directory = "gperf-3.3"

@@ -1,0 +1,47 @@
+schema_version = "fidb-bsim-chunk-runner-canary/v1"
+id = "c53-bsim-backfill-canary-0001-2026-10-08"
+state = "diagnostic-disarmed-canary-not-production-authority"
+status = "pass"
+chunk_id = "canary-0001"
+started_at = "2026-10-08T15:11:34.581914+00:00"
+completed_at = "2026-10-08T15:11:47.873872+00:00"
+workers = 5
+timeout_seconds = 300
+h2_round_trip = true
+auto_advance = false
+next_chunk_started = false
+
+[authority]
+plan_sha256 = "1890ca318f246b644de2a830a0d8e89aa68b848be814c389ef619ecc9154f427"
+materialized_manifest_sha256 = "77052ba6481991392cab8ae981a0e6fc0ba66a953b1ee6b10efb2f116331058b"
+work_ledger_schema_sha256 = "0c06720b29cad02318c1cd60166f9cc4ac34118019fb211ebc73398bbbc9cc68"
+work_runner_sha256 = "449d998201d11f0aa6301b6281e2ab4001ba3f0aead8dcfaea27b7a5f6170caa"
+work_module_sha256 = "034ff590b7710eb3c19d04622b0cd430e9ca4f914b7c77b07f635f54e7e2e822"
+
+[result]
+cells_planned = 5
+cells_complete = 5
+cells_failed = 0
+programs_expected = 5
+programs_vectorized = 5
+programs_zero_signature = 0
+signatures_emitted = 1110
+unique_vectors_sum = 871
+vector_hash_full_content_collisions = 0
+bundle_bytes_sum = 320218
+copied_work_trees_remaining = 0
+chunks_complete_after = 1
+chunks_planned_after = 469
+jobs_complete_after = 5
+jobs_planned_after = 9745
+
+[evidence]
+work_ledger = "var/fidb-bsim/c53-bsim-backfill-v1.sqlite3"
+work_ledger_sha256_after_canary = "7589bcac0be7e25ce7d55f52a843c8b82b59befe5845f1585a9a011a7c1e9daf"
+work_ledger_bytes_after_canary = 3129344
+chunk_receipt = "var/diagnostics/bsim-chunk-runner-canary-20261008/canary-0001/chunk-receipt.json"
+chunk_receipt_sha256 = "1fa773493a7b547cd391cca43f3c67c9c25e993aa95ba666a148f72962756e8f"
+chunk_receipt_bytes = 3211
+
+[limits]
+note = "This verifies explicit disarmed-canary execution, H2 qualification, terminal job recording, copied-work cleanup and no auto-advance. It does not authorize production chunks or prove crash recovery under process kill."

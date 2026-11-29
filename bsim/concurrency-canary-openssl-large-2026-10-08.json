@@ -1,0 +1,69 @@
+{
+  "cells": 32,
+  "cohorts": [
+    {
+      "cell_seconds_sum": 30332.45199257703,
+      "completed": 32,
+      "failed": 0,
+      "resources": {
+        "aggregate_cpu_percent": 5.917399883106954,
+        "maximum_cpu_temperature_c": 93.875,
+        "maximum_load1": 8.77978515625,
+        "maximum_nvme_temperature_c": 36.85,
+        "minimum_memory_available_bytes": 105758494720,
+        "peak_matching_processes": 30,
+        "peak_matching_rss_bytes": 6836264960,
+        "sample_mean_cpu_percent": 5.908227051320303
+      },
+      "throughput_cells_per_minute": 0.497402003484955,
+      "wall_seconds": 3860.0568071870075,
+      "workers": 10
+    }
+  ],
+  "executed_worker_sequence": [
+    10,
+    32,
+    28
+  ],
+  "library": "openssl",
+  "rejected_cohorts": [
+    {
+      "common_passing_cell_semantics_equal_to_10_workers": true,
+      "completed": 6,
+      "failed": 26,
+      "failure_functions": [
+        "ossl_aes_gcm_encrypt_avx512",
+        "ossl_aes_gcm_decrypt_avx512"
+      ],
+      "failure_reason": "two fixed-30-second Ghidra decompiler timeouts per affected PE/COFF cell caused signature reconciliation failure",
+      "function_errors_per_failed_cell": 2,
+      "resources": {
+        "aggregate_cpu_percent": 19.58841292451964,
+        "maximum_cpu_temperature_c": 89.75,
+        "maximum_load1": 32.09814453125,
+        "maximum_nvme_temperature_c": 40.85,
+        "minimum_memory_available_bytes": 69044199424,
+        "peak_matching_processes": 96,
+        "peak_matching_rss_bytes": 18615541760,
+        "sample_mean_cpu_percent": 19.266588405873392
+      },
+      "throughput_passing_cells_per_minute": 0.3472281372568898,
+      "wall_seconds": 1036.7823225219909,
+      "workers": 32
+    }
+  ],
+  "schema_version": "fidb-bsim-capture-large-worker-qualification/v1",
+  "semantics_equal_across_cohorts": true,
+  "state": "diagnostic-large-cell-qualification-production-disarmed",
+  "status": "pass-with-10-workers-reject-32-workers-censor-28-workers",
+  "censored_cohorts": [
+    {
+      "capture_results": 0,
+      "exit_code": 130,
+      "interpretation": "none",
+      "reason": "operator interrupted immediately after the 32-worker result to return the workstation for interactive use",
+      "signature_files_observed": 97,
+      "workers": 28
+    }
+  ]
+}

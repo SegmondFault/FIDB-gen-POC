@@ -1,0 +1,96 @@
+schema_version = "fidb-batch-time-model/v1"
+id = "c80-031-040-new-fidb"
+label = "C80 replenished ranks 31–40 · ten new FIDB subjects"
+state = "draft-disarmed"
+language_id = "c"
+performance_profile = "reference-host-127g-throughput"
+campaign_batch_paths = ["batches/c80-031-040-new-fidb-width.toml"]
+target_block_hours = 4.5
+max_block_hours = 5.0
+uncertainty_fraction = 0.40
+reference_source_id = "poppler"
+library_complexity_exponent = 0.5
+minimum_complexity_factor = 0.35
+maximum_complexity_factor = 1.0
+
+[reference]
+evidence_path = "benchmarks/ghidra-concurrency-reference-host-127g-2026-09-09.toml"
+evidence_sha256 = "477bb1de4da6a1e00ca56050c3a2e4b3ef9735a6322311d8dd9835980b7baf86"
+case_id = "mixed-thirty-two-routes-thirty-two-workers"
+worker_scaling_exponent = 0.55
+
+# Physical source-line counts across C/C++/assembly/header members of each
+# checksum-pinned primary archive, measured from the verified source cache.
+[[libraries]]
+id = "libx11"
+rank = 32
+source_lines = 153299
+
+[[libraries]]
+id = "libjpeg-turbo"
+rank = 38
+source_lines = 160626
+
+[[libraries]]
+id = "poppler"
+rank = 39
+source_lines = 277712
+
+[[libraries]]
+id = "libyaml"
+rank = 41
+source_lines = 16978
+
+[[libraries]]
+id = "gdk-pixbuf"
+rank = 43
+source_lines = 45793
+
+[[libraries]]
+id = "libiconv"
+rank = 45
+source_lines = 162301
+
+[[libraries]]
+id = "brotli"
+rank = 46
+source_lines = 42932
+
+[[libraries]]
+id = "libjpeg"
+rank = 47
+source_lines = 52433
+
+[[libraries]]
+id = "qtbase"
+rank = 49
+source_lines = 4088153
+
+[[libraries]]
+id = "pango"
+rank = 50
+source_lines = 95825
+
+[[treatments]]
+id = "baseline_o2"
+relative_cost = 1.0
+
+[[treatments]]
+id = "optimization_o0"
+relative_cost = 0.83843
+
+[[treatments]]
+id = "optimization_o3"
+relative_cost = 0.99117
+
+[[treatments]]
+id = "optimization_os"
+relative_cost = 0.99467
+
+[[treatments]]
+id = "frame_pointer_omitted"
+relative_cost = 1.01167
+
+[[treatments]]
+id = "stack_protector_strong"
+relative_cost = 0.99937

@@ -1,0 +1,232 @@
+schema_version = "fidb-bsim-c10-generation-intent/v1"
+id = "c10-bsim-fresh-sealed-generation-v28"
+label = "First-ten-library BSim runtime-sealed production successor"
+state = "user-approved-awaiting-gates"
+authorized_local_start = "2026-10-25T00:00:00+02:00"
+timezone = "Europe/Luxembourg"
+portable_signatures_only = true
+postgresql_materialization = false
+
+[runtime]
+ghidra_execution_root = "/opt/ghidra"
+ghidra_execution_manifest_schema = "fidb-ghidra-regular-file-sha256sum-manifest/v1"
+ghidra_execution_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+ghidra_execution_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+ghidra_execution_manifest_symlink_policy = "reject-all-symlinks-and-special-files"
+ghidra_execution_manifest_sha256 = "e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee"
+ghidra_execution_manifest_object_key = "artifacts/bsim/profiles/sha256/e0/e0feaf9471f408fba25de5601f81cb15f94020a3139c030d91d7e2580c5ed5ee.manifest"
+ghidra_execution_manifest_state = "materialized-and-sha256-verified"
+java_home = "/usr/lib/jvm/java-21-openjdk"
+# java_home_manifest: 497 regular files
+java_home_manifest_schema = "fidb-java-home-regular-file-sha256sum-manifest/v1"
+java_home_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+java_home_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+java_home_manifest_symlink_policy = "follow-symlinks-to-regular-files-and-directories-reject-broken-special-and-cycles"
+java_home_manifest_excluded_paths = ["./man"]
+java_home_manifest_sha256 = "d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac"
+java_home_manifest_object_key = "artifacts/bsim/profiles/sha256/d1/d1477337147b17ff7aca568dcb0a7c478f18eec96b43c09097a1d574490c81ac.manifest"
+java_home_manifest_state = "materialized-and-sha256-verified"
+java_executable = "/usr/lib/jvm/java-21-openjdk/bin/java"
+java_executable_sha256 = "5bf34272ca8acb9cd00c0e0702e2c3080526dea8bd044b01666414373e69b9a3"
+java_runtime_version = "21.0.12.1+1"
+java_tool_options = "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+java_vm_args = []
+java_active_processor_count = 4
+python_executable = ".venv/bin/python"
+# python_stdlib_manifest: 2765 regular files
+python_stdlib_manifest_schema = "fidb-python-stdlib-regular-file-sha256sum-manifest/v1"
+python_stdlib_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+python_stdlib_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+python_stdlib_manifest_symlink_policy = "reject-all-symlinks-and-special-files"
+python_stdlib_manifest_excluded_paths = ["./site-packages"]
+python_stdlib_manifest_sha256 = "d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc"
+python_stdlib_manifest_object_key = "artifacts/bsim/profiles/sha256/d8/d8684d559b3abbf38237227985897c3cc2238a6a517ad41a8fc7cf021e7c1ffc.manifest"
+python_stdlib_manifest_state = "materialized-and-sha256-verified"
+python_resolved_executable = "/usr/bin/python3.14"
+python_executable_sha256 = "7579d289e4d95778305acd13fc71be2a3800f7f6a202619505875234659c2c60"
+python_stdlib_root = "/usr/lib/python3.14"
+python_stdlib_required_absent_paths = ["/usr/lib/python314.zip"]
+python_pycache_prefix = "/proc/fidb-bsim-disabled-pycache"
+native_runtime_libraries = [{ role = "libpython", path = "/usr/lib/libpython3.14.so.1.0", sha256 = "3af3675671f40e31c90a22e3ed159b5dfebd32d6719270c40c64bec7e096df3c" }, { role = "libsqlite3", path = "/usr/lib/libsqlite3.so.3.54.0", sha256 = "deb24fc9ed7a4ba2b60d6806bdef485358992c33736324e2b729dee963779c12" }, { role = "libcrypto", path = "/usr/lib/libcrypto.so.3", sha256 = "03526e3c2a358fb04de4297e0e89ac96af9d825c609c4ad752bde75adf64604b" }, { role = "libzstd", path = "/usr/lib/libzstd.so.1.5.7", sha256 = "c60355be9fecd6434fdf19b824d4fd6758191e19277fd8618f0e255196384e53" }]
+source_revision_executable = "/usr/bin/git"
+source_revision_executable_sha256 = "6ecf9d07e5243c833b603e1d4c9684b7f337b0db314c4ca5833db2dfea29e7a8"
+hardware_sensors_executable = "/usr/bin/sensors"
+hardware_sensors_executable_sha256 = "e0ced24cbe33a6c2709a0fd9909c1ce62b4decf2128f95706c7ea45284b3862f"
+systemctl_executable = "/usr/bin/systemctl"
+systemctl_executable_sha256 = "6e727451366c75070ab02f02d945e3c83f8774ddf7e1661c5d71cbbf0d59b3cc"
+source_git_tree = "cb299154e131603b5b66e0b06bab53230c023655"
+python_project_source = "src"
+# python_project_source_manifest: 114 regular files
+python_project_source_manifest_schema = "fidb-python-project-source-regular-file-sha256sum-manifest/v1"
+python_project_source_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+python_project_source_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+python_project_source_manifest_symlink_policy = "reject-all-symlinks-and-special-files"
+python_project_source_manifest_excluded_directory_names = ["__pycache__"]
+python_project_source_manifest_sha256 = "4d97430bc464f224a3b9cec8d00a62eb37cfb6ff0eaa52dd4541db7f9fa79861"
+python_project_source_manifest_object_key = "artifacts/bsim/profiles/sha256/4d/4d97430bc464f224a3b9cec8d00a62eb37cfb6ff0eaa52dd4541db7f9fa79861.manifest"
+python_project_source_manifest_state = "materialized-and-sha256-verified"
+python_venv_config = ".venv/pyvenv.cfg"
+python_venv_config_sha256 = "deb07c21213466bf6bd9aeab565fb87242953f42bbe2690b11a5fd73fea51d1b"
+python_site_packages = ".venv/lib/python3.14/site-packages"
+# python_site_packages_manifest: 186 regular files
+python_site_packages_manifest_schema = "fidb-python-site-packages-regular-file-sha256sum-manifest/v1"
+python_site_packages_manifest_algorithm = "sha256-of-bytewise-sorted-sha256sum-lines-over-relative-regular-file-paths"
+python_site_packages_manifest_path_spelling = "dot-slash-prefixed-posix-relative-paths"
+python_site_packages_manifest_symlink_policy = "reject-all-symlinks-and-special-files"
+python_site_packages_manifest_sha256 = "bcbb6422cfcc9a58ad7be172d9515366d1ea64c5f1927fe8499e23711a013e4e"
+python_site_packages_manifest_object_key = "artifacts/bsim/profiles/sha256/bc/bcbb6422cfcc9a58ad7be172d9515366d1ea64c5f1927fe8499e23711a013e4e.manifest"
+python_site_packages_manifest_state = "materialized-and-sha256-verified"
+zstd_executable = "/usr/bin/zstd"
+zstd_executable_sha256 = "416fe8c3624588f798c5141b69f603920eedb96495df9529ded27dd6f5714815"
+zstd_version = "1.5.7"
+zstd_shared_library_soname = "/usr/lib/libzstd.so.1"
+host_os_tcb_residual = ["linux-kernel", "elf-dynamic-loader", "glibc", "libm", "libstdc++", "libgcc_s", "ghidra-shell-and-coreutils", "systemd-manager-and-userland-tools", "remaining-distro-shared-library-and-locale-data-closure", "zstd-transitive-libraries-libz-liblzma-liblz4"]
+require_worker_cgroup_evidence = true
+
+[function_omissions]
+mode = "admit-explicit-vectorless-primary-descriptors"
+allow_explicit_function_omissions = true
+max_explicit_function_omissions_per_asset = 1
+max_explicit_function_omission_rate_ppm = 100
+require_zero_unexplained_function_errors = true
+require_h2_round_trip_omission_identity = true
+
+[inherit]
+profile_plan = "bsim/backfill-c53-v1.toml"
+profile_plan_sha256 = "1890ca318f246b644de2a830a0d8e89aa68b848be814c389ef619ecc9154f427"
+
+[source_population]
+authority = "export/c53-fidbf-v1.toml"
+authority_sha256 = "dcb67d474fe40fbf9d4497a3d17ddfe8739e3712496c9fc12d41e58457af6328"
+safeguard_receipt = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-source-receipt.json"
+safeguard_receipt_sha256 = "1bdc905b12b5b685d1e0520ea220b2a1955ca61076123b3c931cdb0a5a4e71fb"
+population_sha256 = "a72c136ed70e1d18e7f0288e50bf8a906740b2879e96fdc666c53781a73b944a"
+ledger_snapshot = "artifacts/exports/safeguards/fidb-c53-fidbf-v1-ledger.sqlite3"
+ledger_snapshot_sha256 = "17b2a62e4abe8f8715c9d59c99e350cc7d7a176120ede676fecc5943211e7fbb"
+expected_source_cells = 9750
+
+[selection]
+source_authority = "sources/c-top10-v1.toml"
+source_authority_sha256 = "97544e2c51d791be6ecfadbe5c493915914651a8db967070736333652be05c57"
+ordered_libraries = ["openssl", "sqlite", "xz", "zstd", "pcre2", "lz4", "gettext", "nghttp2", "readline", "gmp"]
+expected_libraries = 10
+expected_exact_cells = 2220
+expected_cells_per_library = 222
+selection = "ordered-source-authority-intersection-with-frozen-c53-safeguard"
+
+[sealed_inputs]
+mode = "fresh-sealed-object-import"
+authority = "cell-seal-evidence-analysis-artifacts"
+inventory_order = "cell-seal-semicolon-order"
+digest_algorithm = "sha256"
+rehash_before_import = true
+require_one_program_per_object = true
+retained_project_role = "comparison-only-optional"
+project_creation = "isolated-clean-create"
+
+[analysis_policy_bridge]
+schema_version = "fidb-bsim-analysis-policy-bridge/v1"
+path = "bsim/c10-analysis-policy-bridge-v1.json"
+sha256 = "b08f22c79b52307f1f91839ae4a52cd05ac08efdb5e561bf1c1a09ee0ac0dbb4"
+entry_count = 2046
+
+[dispatch]
+path = "bsim/workload-dispatch-c10-v1.toml"
+
+[execution]
+production_workers = 10
+hard_max_workers = 10
+capture_stage_timeout_seconds = 10800
+outer_cell_timeout_seconds = 14400
+resolver_timeout_seconds = 60
+coordinator_lease_seconds = 7200
+library_batch_timeout_seconds = 14700
+termination_grace_seconds = 30
+max_active_library_batches = 1
+initial_production_admission = "first-library-only"
+auto_advance = "disabled-explicit-library-admission"
+stop_on_first_failure = true
+max_attempts_per_cell = 2
+retry_backoff_seconds = 60
+retry_backoff_max_seconds = 300
+require_current_hardware_resolution_per_chunk = true
+require_idle_fid_ledger_before_arm = true
+require_historical_c53_ledger_disarmed = true
+historical_c53_work_ledger = "var/fidb-bsim/c53-bsim-backfill-v1.sqlite3"
+historical_c53_work_ledger_sha256 = "7589bcac0be7e25ce7d55f52a843c8b82b59befe5845f1585a9a011a7c1e9daf"
+historical_c53_campaign_id = "c53-bsim-backfill-v1"
+historical_c53_expected_plan_digest = "1890ca318f246b644de2a830a0d8e89aa68b848be814c389ef619ecc9154f427"
+historical_c53_expected_manifest_digest = "77052ba6481991392cab8ae981a0e6fc0ba66a953b1ee6b10efb2f116331058b"
+historical_c53_expected_source_population_digest = "a72c136ed70e1d18e7f0288e50bf8a906740b2879e96fdc666c53781a73b944a"
+main_fid_work_ledger = "var/fidb-coordinator/ledger.sqlite3"
+
+[worker_policy]
+global_hard_max_workers = 10
+fresh_concurrency_qualification_state = "unavailable-pending-reviewed-concurrent-fresh-path-qualification"
+openssl_max_workers = 10
+gmp_max_workers = 10
+large_unknown_timeout_sensitive_max_workers = 10
+small_medium_current_max_workers = 10
+small_medium_future_qualified_ceiling = 32
+future_raise_requires_reviewed_fresh_path_concurrent_qualification = true
+workers_parallelize_across_cells_only = true
+workers_within_one_cell = 1
+
+[chunking]
+mode = "library-granular"
+canary_max_cells_per_chunk = 1
+production_cells_per_library = 222
+expected_canary_chunks = 10
+expected_production_chunks = 10
+canaries_are_scratch_qualifications = true
+canary_cells_excluded_from_production = false
+oversized_single_cell_allowed = false
+homogeneous_library_required = true
+
+[qualification]
+canary_selection = "p95-sealed-object-bytes-per-exact-library-stratum"
+expected_canary_chunks = 10
+require_h2_round_trip = true
+require_exact_scheduled_path = true
+require_all_strata_before_arm = true
+systemd_unit = "fidb-bsim-qualification-v28.service"
+
+[typed_canary]
+mode = "isolated-one-cell-prearm"
+selection = "minimum-program-count-among-exact-p95-canary-chunks"
+chunk_id = "canary-02-sqlite"
+library_id = "sqlite"
+workload_stratum_id = "c10-sqlite"
+expected_cells = 1
+expected_programs = 1
+max_workers = 1
+require_h2_round_trip = true
+required_before_production_arm = true
+counts_toward_stratum_qualification = false
+require_terminal_evidence = true
+systemd_unit = "fidb-bsim-typed-canary-v28.service"
+
+[outputs]
+runtime_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28"
+work_ledger = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/qualification-ledger.sqlite3"
+coordinator_database = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/coordinator.sqlite3"
+materialized_manifest = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/materialized-plan.json"
+queue_authority = "bsim/backfill-c10-fresh-v28.queue.toml"
+armed_queue_authority = "bsim/backfill-c10-fresh-v28.armed.queue.toml"
+typed_canary_queue_authority = "bsim/backfill-c10-fresh-v28.typed-canary.queue.toml"
+canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/canaries"
+production_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/production"
+qualification_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/qualifications"
+worker_resolution_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/worker-resolutions"
+report_root = "var/fidb-bsim/scheduled-c10-20261025-v28"
+typed_canary_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v28/typed-canary"
+bundle_format = "fidb-bsim-signature-bundle/v1"
+proposed_zstd_level = 19
+zstd_threads = 1
+
+[retention]
+prune_disposable_copied_work_after_durable_pass_receipt = false
+require_all_existing_fid_retention_gates_before_prune = true
+preserve_bundle_receipt_logs_and_failure_evidence = true
+source_attempt_retention_changes_authorized = false
+scaling_diagnostic_retention_changes_authorized = false

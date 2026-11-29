@@ -1,0 +1,53 @@
+{
+  "cells": [
+    {
+      "attempt_count": 2,
+      "failure_class": "bsim-cell:BSimCaptureProcessError",
+      "failure_error_sha256": "b3f826ebfc445d3e280e181bbcb6b7fafc750d0360151d7fdc357559e8353f7d",
+      "job_id": "job-9797eb0f65f54fdbee9942f110c1b012afb93dbdd91d724a71ff5d4605e5e840",
+      "plan_digest": "89a5775f5bb6f66ca6042c32f80d2320f252ba75381e790bcc50daa54a51db2d",
+      "position": 1,
+      "predecessor_state": "quarantined",
+      "source_cell_id": "job-51b60ffe63937f59f27e3efaf9ee26b6091dc921a25ef666bda9476221709bda/attempt-1"
+    },
+    {
+      "attempt_count": 2,
+      "failure_class": "bsim-cell:BSimCaptureProcessError",
+      "failure_error_sha256": "b3f826ebfc445d3e280e181bbcb6b7fafc750d0360151d7fdc357559e8353f7d",
+      "job_id": "job-06cc94a57bbee2c24d81548825f7dee22d4a3cc85f1837c99c3796007b6040bc",
+      "plan_digest": "89a5775f5bb6f66ca6042c32f80d2320f252ba75381e790bcc50daa54a51db2d",
+      "position": 2,
+      "predecessor_state": "quarantined",
+      "source_cell_id": "job-aa76bb6de8efd5facc8baf7e678cf2c5d2570f4912cf2834e29da3474d52475c/attempt-1"
+    },
+    {
+      "attempt_count": 2,
+      "failure_class": "bsim-cell:BSimCaptureProcessError",
+      "failure_error_sha256": "b3f826ebfc445d3e280e181bbcb6b7fafc750d0360151d7fdc357559e8353f7d",
+      "job_id": "job-e2074df2ad57a592ba9caac5c83fb0ba84fa28376c2bc944397a3ac02a5749a8",
+      "plan_digest": "89a5775f5bb6f66ca6042c32f80d2320f252ba75381e790bcc50daa54a51db2d",
+      "position": 3,
+      "predecessor_state": "quarantined",
+      "source_cell_id": "job-9fb57b020ace60ddf5e6ebaee9692a47320cbc32c591fe6d11cd145de7d2e01a/attempt-1"
+    }
+  ],
+  "counts": {
+    "complete": 0,
+    "quarantined": 3,
+    "unfinished": 0
+  },
+  "implementation_commit": "c3db919eb111f608d240d44b8d3179b0f5a976dd",
+  "population_sha256": "89d0db929ae6d778c011289174a2a5b9cb93da2a4b99f90f424369bccacdd34b",
+  "predecessor": {
+    "admission_id": "9696665dbac1068c4768479a0ea0da11c60800c95b17007ff7d950a6ce7461a4",
+    "arm_authority_id": "cf550417fd04db59de12e7367bd8c095bcbee9c5c245e14548ad1a88b17a9a6d",
+    "batch_id": "c10-openssl",
+    "campaign_id": "c10-bsim-fresh-sealed-generation-v39",
+    "config_sha256": "b76d6147c4275ffcb7af46cd3ee10220b402b7514358926532b972eb21f3053e",
+    "state": "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v39/coordinator.sqlite3",
+    "terminal_event_id": 53,
+    "terminal_event_type": "batch.drained",
+    "terminal_policy": "success-or-active-quarantine"
+  },
+  "schema_version": "fidb-bsim-successor-population/v1"
+}

@@ -1,0 +1,152 @@
+schema_version = "fidb-bsim-repeatability-observation/v1"
+id = "bsim-openssl-repeatability-v35-v36-2026-11-13"
+recorded_at = "2026-11-13"
+status = "retrospective-paired-observation-not-controlled-experiment"
+classification = "observed-semantic-non-repeatability"
+causal_claim = "not-established"
+report = "docs/research/project-nondeterminism-report-2026-11-13.md"
+decision = "Preserve both complete roots, reject v36, and run a fixed-input prospective repeatability experiment before changing the omission authority or resuming this production boundary."
+caveat = "The source objects, Ghidra/Java runtime, relevant capture-module hashes, logical Program inventory, and BSim configuration match. The campaign source trees and byte-level fresh-project trees differ. This localizes the first observed semantic difference to signature generation for one Program but does not by itself prove an intrinsic Ghidra race or quantify its rate."
+
+[subject]
+exact_identity = "openssl@3.5.8:linux-mips32-le-gcc:optimization_o0"
+source_cell_id = "job-32869e36c0a778f6cadee8a2f66351ba35226a1d8104109382a2ebc28b407688/attempt-1"
+cell_seal_sha256 = "ee29a6dd4d00e20b5bd6b7f861134b3058bb8f092ca72653f17b900d4f797a22"
+resolved_cell_sha256 = "e5a8b2e6fe0a82e5b2715f312982169fe470550e4088c3f7bd21d0c9d41f3006"
+language_id = "MIPS:LE:32:default"
+compiler_spec_id = "default"
+analysis_policy_id = "ghidra-fid-safe-analysis-v1"
+analysis_policy_sha256 = "2477e41dcfb14503e84d70bbb6761c6c5d2840dd873b2f00def26bc707648695"
+
+[fixed_objects]
+object_count = 1110
+object_bytes = 14261692
+inventory_sha256 = "7101bc0e9e83231d4d8736931f60212bcd0975baa54d5152066afff1ff5169fb"
+inventory_file_sha256 = "fd67537af186aff5376a94bd0d49f3c6c85c8553ed2a5eff7ed603f038cfcac2"
+
+[runtime]
+ghidra_version = "12.2 PUBLIC"
+ghidra_build = "2026-Oct-16 1220 UTC"
+ghidra_execution_manifest_sha256 = "b581a28d54a37be54869d890fb0e30bf0c5b1596e565b468c0f366ef2965f0c6"
+ghidra_runtime_manifest_sha256 = "e80a1aaa1da9380dbe9f3865b616b55022ffee5897efeab72466b704d8d0e70f"
+java_version = "25.0.5+8-LTS"
+java_tool_options = "-Xms256m -Xmx4g -XX:ActiveProcessorCount=4"
+relevant_capture_module_hashes_equal = true
+campaign_source_trees_equal = false
+v35_source_commit = "3830af475ff9553cc15bf4522e066aefa2b5c28a"
+v35_source_tree = "1ee7ee4566bac95d4b4c90977e163aaf0a01fc12"
+v36_source_commit = "6e9091eefb9840efe92457e3823f169ff58fce24"
+v36_source_tree = "dc1723d7a75c0fe7c11dfa40bc615c77ba3fd690"
+
+[comparison]
+sealed_object_inventory_equal = true
+logical_program_inventory_equal = true
+logical_program_inventory_sha256 = "45202aefa4473f755f5951e61994c322142e74e21ee332bfe416911ff3af6bcc"
+logical_program_inventory_digest_algorithm = "sha256 of jq -S -c over .programs sorted by executable_md5"
+program_count = 1110
+fresh_project_tree_bytes_equal = false
+semantic_summary_equal = false
+vector_hash_collision_count_equal = true
+unique_vector_count_equal = true
+changed_semantic_programs = 1
+new_function_omissions = 1
+
+[v35]
+raw_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v35"
+raw_root_apparent_bytes_at_recording = 2238905190
+raw_root_regular_files_at_recording = 7864
+source_authority_commit = "3830af475ff9553cc15bf4522e066aefa2b5c28a"
+status = "pass"
+capture_result_sha256 = "53d7019cd1eff69117e139eda15224f3b0f183ba2a322ae23d39d6227d7e8de1"
+qualification_terminal_evidence_sha256 = "e752410180c80d3f86c107e3e8647ce9fd13b55d6d30ee65c90089ae0e9703e7"
+fresh_import_receipt_sha256 = "71206184e5d3ec84c8496bb7a4606ec8fef8bd854762574efd7e399fbb69f9c3"
+fresh_project_tree_sha256 = "d55462038a33556f1e826ed7c44034fbc0bc1e9b1cfc69a66f282f19f4b8412c"
+fresh_project_bytes = 1735551364
+fresh_project_files = 2228
+fresh_project_directories = 1183
+program_inventory_file_sha256 = "6615cf9a5a96f91786f56afa6d449877089c543a5f58bdbb8114fc3bd859a035"
+generation_log_sha256 = "39f24231eee1cf817552204e98fdf182001417f75d81de57a4795231728618dc"
+generation_wall_seconds = 1027.9275381749612
+semantic_summary_file_sha256 = "61e9b24fbaecfe45c4238725bdc17e34a4d810872270400ce25bcd0301a580e0"
+semantic_sha256 = "51270f1a3e69141df10d9e03d74715657332567f6b0350997b459b7e2ee4210b"
+vectorized_programs = 1088
+signature_count = 21711
+unique_vector_count = 9075
+omitted_function_count = 1
+vector_hash_collision_count = 0
+
+[v36]
+raw_root = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v36"
+raw_root_apparent_bytes_at_recording = 2167599649
+raw_root_regular_files_at_recording = 4560
+source_authority_commit = "6e9091eefb9840efe92457e3823f169ff58fce24"
+status = "failed"
+failure_type = "BSimEvidenceError"
+failure_message = "explicit function omission count exceeds authority"
+capture_result_sha256 = "8cc91d3b95df12d0c7a6eabbf650dc4fcffa594f80244bb3ce150519baf56a0d"
+qualification_terminal_evidence_sha256 = "ac2fa5083ca7d4b744eda50fd1cffe81fd5e5e7280466b328f4ef2311d098759"
+fresh_import_receipt_sha256 = "0abc1246a9b6893ee45ae07404c68d14bbec1d7ab03c4b2fdae074c6cb19f76b"
+fresh_project_tree_sha256 = "847a044cfc3fe62457af0e4722aec5f583b7420ea08be90374fc46c535fdbaf8"
+fresh_project_bytes = 1735518596
+fresh_project_files = 2228
+fresh_project_directories = 1183
+program_inventory_file_sha256 = "654ed66a6e5689f4307f7090a161d91fb3bd159fd252a65a07fe39620a7335d5"
+generation_log_sha256 = "e1e5094104b3745e4a66359cf13621f817d2e17ed6a3533ba85d08fcd7f15c61"
+generation_wall_seconds = 1027.6174204740673
+semantic_summary_file_sha256 = "87d3cc5fe1b9aa8585a721d932d8c8c413ccfe98dce6dfb36df61a4ed2f4106c"
+semantic_sha256 = "54d4f89ff1b19d41970e361527c01f15afbb8c87bdadeba7dc60e31ef4f54e0d"
+vectorized_programs = 1088
+signature_count = 21710
+unique_vector_count = 9075
+omitted_function_count = 2
+vector_hash_collision_count = 0
+
+[[affected_program]]
+input_name = "0915-libdefault-lib-drbg_ctr.o"
+executable_md5 = "bcfa2f0c47a6e7c0c1d7ddfd92c3d40a"
+function_name = "ctr_update"
+function_address = "0000000000010cd8"
+v35_signatures = 28
+v36_signatures = 28
+v35_omissions = 1
+v36_omissions = 1
+v35_program_semantic_sha256 = "3d90864d07ec7b427c495537fbcb39d303c3f44edca240d966b634854332d809"
+v36_program_semantic_sha256 = "3d90864d07ec7b427c495537fbcb39d303c3f44edca240d966b634854332d809"
+observation = "Stable known omission in both runs: Decompiler process died."
+
+[[affected_program]]
+input_name = "0932-libdefault-lib-endecoder_common.o"
+executable_md5 = "5de033f1b4e8035a1a1880c438102cb1"
+function_name = "ossl_prov_get_keymgmt_new"
+function_address = "00000000000100b0"
+v35_signatures = 11
+v36_signatures = 10
+v35_omissions = 0
+v36_omissions = 1
+v35_feature_entries = 144
+v36_feature_entries = 127
+v35_callgraph_edges = 12
+v36_callgraph_edges = 11
+v35_program_semantic_sha256 = "e2e3ebe29957bd9311f1fbffd562e8f4139cc8a4b81b08df7d644171308c4829"
+v36_program_semantic_sha256 = "d3dc8f3827292720c124d5897fa3f4dfdaf01cbf070c26b551d1c2d4f3df3f0e"
+observation = "New v36 omission. The generation log records a SettingsDBAdapterV1 nameStringMap null dereference on Analysis-pool-3-thread-5."
+
+[[evidence_file]]
+role = "v35 semantic summary"
+path = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v35/canaries/canary-01-openssl/cells/cell-0001-0fad1820b1d6/evidence/semantic-summary.json"
+sha256 = "61e9b24fbaecfe45c4238725bdc17e34a4d810872270400ce25bcd0301a580e0"
+
+[[evidence_file]]
+role = "v36 semantic summary"
+path = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v36/canaries/canary-01-openssl/cells/cell-0001-0fad1820b1d6/evidence/semantic-summary.json"
+sha256 = "87d3cc5fe1b9aa8585a721d932d8c8c413ccfe98dce6dfb36df61a4ed2f4106c"
+
+[[evidence_file]]
+role = "v35 signature-generation log"
+path = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v35/canaries/canary-01-openssl/cells/cell-0001-0fad1820b1d6/logs/generatesigs.log"
+sha256 = "39f24231eee1cf817552204e98fdf182001417f75d81de57a4795231728618dc"
+
+[[evidence_file]]
+role = "v36 signature-generation log"
+path = "var/fidb-bsim/c10-bsim-fresh-sealed-generation-v36/canaries/canary-01-openssl/cells/cell-0001-0fad1820b1d6/logs/generatesigs.log"
+sha256 = "e1e5094104b3745e4a66359cf13621f817d2e17ed6a3533ba85d08fcd7f15c61"

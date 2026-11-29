@@ -1,12 +1,40 @@
 .venv/
 work/
-output/
+artifacts/libs/
+artifacts/fidbs/
+# compiled malware corpus never gets pushed -- fidb/fidbf output + recipes do
+artifacts/malware/
+artifacts/runs/
+artifacts/width-runs/
+artifacts/benchmarks/
+artifacts/canaries/
+artifacts/validation-runs/
+# Durable, generated research evidence. These trees are retained and exported
+# through their own manifests; they are not source-control inputs.
+artifacts/exports/
+artifacts/fid-matching-runs/
+artifacts/hash-discrimination/
+artifacts/linked-reference-runs/
+artifacts/repository-safeguards/
+qualification/evidence/
+var/
+relic-client.toml
+emulators/local.toml
 dist/
 build/
 *.egg-info/
 __pycache__/
 *.py[cod]
+hs_err_pid*.log
 .DS_Store
 .idea/
+.codex/
+.agents/
 .pytest_cache/
 .coverage
+experiments/rust-staged/target/
+.claude/
+# Private chronological operator notes; stable findings belong in reviewed docs.
+docs/history/*-dev-notes.md
+# Internal BSim operating record; retained locally, not published as source.
+docs/operations/bsim-generation-runbook.md
