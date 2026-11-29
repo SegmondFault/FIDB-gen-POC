@@ -22,6 +22,7 @@ fidb-language-probe = "fidb_poc.language_probe:main"
 fidb-hunt = "fidb_poc.hunt_cli:main"
 fidb-relic-manifest = "fidb_poc.relic_migration:main"
 fidb-relic-posting = "fidb_poc.relic_publications:main"
+fidb-relic-campaign = "fidb_poc.relic_campaign:main"
 
 [project.optional-dependencies]
 gpu = [
